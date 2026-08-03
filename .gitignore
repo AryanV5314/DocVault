@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Design references and screenshots
+_pdf_pages/
+_shots/
+*.pdf
+
+# Logs and local files
+*.log
+.DS_Store
+.env
+.env.local
