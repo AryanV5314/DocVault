@@ -1,0 +1,69 @@
+import SettingsLayout from '../components/SettingsLayout'
+import { useUI } from '../ui'
+
+export default function SettingsData() {
+  const { notify } = useUI()
+
+  return (
+    <SettingsLayout
+      title="Your data & privacy"
+      subtitle="You are in control of your information. Export a copy before making permanent changes."
+      crumb="EXPORT & DELETE DATA"
+    >
+      <section className="panel settings-panel">
+        <div className="panel-head">
+          <span className="panel-title">Export your data</span>
+        </div>
+        <div className="settings-form">
+          <p className="settings-copy">
+            Prepare a downloadable copy of your DocVault account, including documents, folders, metadata and account
+            preferences.
+          </p>
+        </div>
+        <div className="settings-row">
+          <div>
+            <strong>Full account export</strong>
+            <p>Documents, folder structure, metadata and settings · ZIP archive</p>
+          </div>
+          <button className="btn btn-primary btn-sm" onClick={() => notify('Export requested. Check your email.')}>
+            Request export
+          </button>
+        </div>
+        <div className="settings-row">
+          <div>
+            <strong>Activity &amp; audit history</strong>
+            <p>Your recent account activity and document access history · CSV</p>
+          </div>
+          <button className="btn btn-white btn-sm" onClick={() => notify('Audit history exported')}>Export CSV</button>
+        </div>
+        <div className="settings-alert soft">
+          <span>Exports are prepared securely and a download link is sent to your verified email address.</span>
+        </div>
+      </section>
+
+      <section className="panel settings-panel danger-panel">
+        <div className="panel-head">
+          <span className="panel-title red-text">Delete your account</span>
+        </div>
+        <div className="settings-form">
+          <strong className="danger-title">Permanent account deletion</strong>
+          <p className="settings-copy">
+            Deleting your account permanently removes your documents, shared links, settings and personal data after
+            the recovery period. This action cannot be undone once completed.
+          </p>
+          <ul className="danger-list">
+            <li>Download your data before continuing.</li>
+            <li>Shared links will stop working.</li>
+            <li>Team-owned files may need to be transferred first.</li>
+          </ul>
+        </div>
+        <div className="settings-action-bar">
+          <span>This removes your account after a 30-day recovery period.</span>
+          <button className="btn btn-white btn-sm danger-outline" onClick={() => notify('Account deletion requires confirmation')}>
+            Delete my account
+          </button>
+        </div>
+      </section>
+    </SettingsLayout>
+  )
+}
