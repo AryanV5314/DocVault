@@ -1,4 +1,4 @@
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   LayoutGrid,
   Users,
@@ -25,6 +25,7 @@ const nav = [
 
 export default function AdminLayout({ title, subtitle, actions, children }) {
   const { openSearch } = useUI()
+  const { pathname } = useLocation()
 
   return (
     <div className="admin-shell">
@@ -81,7 +82,9 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
             {actions && <div className="page-actions">{actions}</div>}
           </div>
 
-          {children}
+          <div className="motion-page" key={pathname}>
+            {children}
+          </div>
 
           <div className="admin-foot">
             <span>DOCVAULT ADMIN CONSOLE · INTERNAL USE ONLY</span>

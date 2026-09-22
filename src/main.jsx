@@ -23,6 +23,7 @@ import './styles/admin.css'
 import './styles/admin-pages.css'
 import './styles/onboarding.css'
 import './styles/states.css'
+import './styles/motion.css'
 import './styles/misc.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(

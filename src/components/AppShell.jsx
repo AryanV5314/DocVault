@@ -238,12 +238,18 @@ export function Topbar({ variant = 'app' }) {
 }
 
 export default function AppShell({ children, vault = 'personal', topbar = true, variant = 'app' }) {
+  const { pathname } = useLocation()
+
   return (
     <div className="app-shell">
       <Sidebar vault={vault} />
       <div className="app-main">
         {topbar && <Topbar variant={variant} />}
-        <main className="app-content">{children}</main>
+        <main className="app-content">
+          <div className="motion-page" key={pathname}>
+            {children}
+          </div>
+        </main>
       </div>
     </div>
   )

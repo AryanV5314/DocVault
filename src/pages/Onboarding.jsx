@@ -65,7 +65,7 @@ export default function Onboarding() {
             ))}
           </div>
 
-          <div className="onboarding-body">
+          <div className="onboarding-body" key={step}>
             {step === 1 && (
               <>
                 <span className="onboarding-mark"><span className="logo-mark"><span className="logo-ring" /></span></span>
