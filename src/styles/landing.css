@@ -534,78 +534,6 @@
   padding-top: 12px;
 }
 
-/* Architecture band */
-.architecture {
-  background: var(--dark);
-  padding: 92px 80px;
-}
-
-.architecture-inner {
-  max-width: 1280px;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 88px;
-  align-items: center;
-}
-
-.arch-eyebrow {
-  color: #9aa3a0;
-}
-
-.architecture h2 {
-  color: #fff;
-  font-size: clamp(38px, 4vw, 56px);
-  line-height: 1.05;
-  margin: 12px 0 20px;
-}
-
-.architecture-copy p {
-  color: #b3bbb8;
-  font-size: 14.5px;
-  line-height: 1.6;
-  max-width: 470px;
-}
-
-.stack-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.stack-card {
-  border: 1px solid #2a3034;
-  background: var(--dark-2);
-  border-radius: 7px;
-  padding: 14px 16px;
-  min-height: 70px;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-}
-
-.stack-card.accent {
-  border-color: var(--accent);
-}
-
-.stack-name {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.05em;
-  color: #fff;
-}
-
-.stack-card.accent .stack-name {
-  color: var(--accent-light);
-}
-
-.stack-copy {
-  font-size: 12.5px;
-  color: #9aa3a0;
-}
-
 /* Closing */
 .closing-cta {
   padding: 104px 40px 112px;
@@ -653,11 +581,6 @@
   .how,
   .features,
   .site-footer {
-    padding-left: 40px;
-    padding-right: 40px;
-  }
-
-  .architecture {
     padding-left: 40px;
     padding-right: 40px;
   }
@@ -739,19 +662,6 @@
   .card-expiry {
     grid-column: auto;
     grid-template-columns: 1fr;
-  }
-
-  .architecture {
-    padding: 64px 22px;
-  }
-
-  .architecture-inner {
-    grid-template-columns: 1fr;
-    gap: 44px;
-  }
-
-  .stack-grid {
-    grid-template-columns: 1fr 1fr;
   }
 
   .site-footer {

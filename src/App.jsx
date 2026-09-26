@@ -77,6 +77,10 @@ export default function App() {
         <Route path="/app/dashboard" element={<Dashboard />} />
         <Route path="/app/documents" element={<Documents />} />
         <Route path="/app/documents/identity" element={<Documents category="Identity" />} />
+        <Route path="/app/documents/education" element={<Documents category="Education" />} />
+        <Route path="/app/documents/finance" element={<Documents category="Finance" />} />
+        <Route path="/app/documents/property" element={<Documents category="Property" />} />
+        <Route path="/app/documents/medical" element={<Documents category="Medical" />} />
         <Route path="/app/documents/passport" element={<DocumentDetail />} />
         <Route path="/app/upload" element={<UploadReview />} />
         <Route path="/app/expiry" element={<ExpiryTracker />} />
