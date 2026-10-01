@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import {
   LayoutGrid,
@@ -9,12 +10,16 @@ import {
   KeyRound,
   Settings,
   Search,
+  FileText,
 } from 'lucide-react'
+import { adminApi } from '../lib/api'
+import { formatCount } from '../lib/format'
 import { useUI } from '../ui'
 
 const nav = [
   { label: 'Overview', to: '/admin', icon: LayoutGrid, end: true },
-  { label: 'Users', to: '/admin/users', icon: Users, count: '12,408' },
+  { label: 'Content', to: '/admin/content', icon: FileText },
+  { label: 'Users', to: '/admin/users', icon: Users },
   { label: 'Storage', to: '/admin/storage', icon: Cloud },
   { label: 'System health', to: '/admin/system-health', icon: Activity },
   { label: 'Plans & billing', to: '/admin/billing', icon: CreditCard },
@@ -26,6 +31,22 @@ const nav = [
 export default function AdminLayout({ title, subtitle, actions, children }) {
   const { openSearch } = useUI()
   const { pathname } = useLocation()
+  const [accountCount, setAccountCount] = useState(null)
+
+  useEffect(() => {
+    const key = localStorage.getItem('docvault.adminKey') || import.meta.env.VITE_ADMIN_API_KEY
+    if (!key) return undefined
+    let active = true
+    adminApi
+      .getUsers(key, { page_size: 1 })
+      .then((result) => {
+        if (active) setAccountCount(result.total)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
 
   return (
     <div className="admin-shell">
@@ -39,18 +60,22 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
         </div>
 
         <nav className="admin-nav">
-          {nav.map(({ label, to, icon: Icon, count, end }) => (
-            <NavLink
-              key={label}
-              to={to}
-              end={end}
-              className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
-            >
-              <Icon size={15} strokeWidth={1.7} />
-              <span>{label}</span>
-              {count && <em>{count}</em>}
-            </NavLink>
-          ))}
+          {nav.map(({ label, to, icon: Icon, count, end }) => {
+            const badge =
+              label === 'Users' && accountCount !== null ? formatCount(accountCount) : count
+            return (
+              <NavLink
+                key={label}
+                to={to}
+                end={end}
+                className={({ isActive }) => `admin-nav-item ${isActive ? 'active' : ''}`}
+              >
+                <Icon size={15} strokeWidth={1.7} />
+                <span>{label}</span>
+                {badge && <em>{badge}</em>}
+              </NavLink>
+            )
+          })}
         </nav>
 
         <div className="admin-status">

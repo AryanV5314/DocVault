@@ -1,0 +1,100 @@
+"""Read-only content API consumed by the public frontend."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..config import settings
+from ..content_service import (
+    build_landing,
+    build_page_content,
+    get_page,
+    load_categories,
+    load_faqs,
+    load_features,
+    load_navigation,
+    load_plans,
+    page_meta,
+)
+from ..database import get_db
+from ..models import SitePage
+from ..schemas import (
+    CategoryOut,
+    FaqOut,
+    FeatureOut,
+    LandingOut,
+    NavOut,
+    PageContentOut,
+    PageMeta,
+    PlanOut,
+)
+
+router = APIRouter(prefix="/api/content", tags=["content"])
+
+
+@router.get("/landing", response_model=LandingOut)
+def get_landing(
+    locale: str = Query(default=settings.content_locale, max_length=20),
+    db: Session = Depends(get_db),
+) -> LandingOut:
+    page = get_page(db, "home", published_only=True)
+    if page is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="The home page is not published.",
+        )
+    return build_landing(db, page, locale=locale)
+
+
+@router.get("/pages", response_model=list[PageMeta])
+def list_pages(db: Session = Depends(get_db)) -> list[PageMeta]:
+    pages = db.scalars(
+        select(SitePage)
+        .where(SitePage.status == "published")
+        .order_by(SitePage.id.asc())
+    ).all()
+    return [page_meta(page) for page in pages]
+
+
+@router.get("/pages/{slug}", response_model=PageContentOut)
+def get_page_content(
+    slug: str,
+    locale: str = Query(default=settings.content_locale, max_length=20),
+    db: Session = Depends(get_db),
+) -> PageContentOut:
+    page = get_page(db, slug, published_only=True)
+    if page is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Page '{slug}' is not published.",
+        )
+    return build_page_content(db, page, locale=locale)
+
+
+@router.get("/navigation", response_model=dict[str, list[NavOut]])
+def get_navigation(
+    db: Session = Depends(get_db),
+) -> dict[str, list[NavOut]]:
+    return load_navigation(db, active_only=True)
+
+
+@router.get("/features", response_model=list[FeatureOut])
+def get_features(db: Session = Depends(get_db)) -> list[FeatureOut]:
+    return load_features(db, active_only=True)
+
+
+@router.get("/faqs", response_model=list[FaqOut])
+def get_faqs(db: Session = Depends(get_db)) -> list[FaqOut]:
+    return load_faqs(db, active_only=True)
+
+
+@router.get("/plans", response_model=list[PlanOut])
+def get_plans(db: Session = Depends(get_db)) -> list[PlanOut]:
+    return load_plans(db, active_only=True)
+
+
+@router.get("/categories", response_model=list[CategoryOut])
+def get_categories(db: Session = Depends(get_db)) -> list[CategoryOut]:
+    return load_categories(db, active_only=True)

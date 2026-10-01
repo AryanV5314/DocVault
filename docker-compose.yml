@@ -1,0 +1,123 @@
+name: docvault
+
+x-backend: &backend
+  image: docvault-backend:local
+  build:
+    context: ./backend
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+  networks:
+    - docvault
+
+services:
+  db:
+    image: mysql:8.0
+    container_name: docvault-db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootpassword}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-docvault}
+      MYSQL_USER: ${MYSQL_USER:-docvault}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-docvault}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+    ports:
+      - "${MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./backend/mysql.sql:/docker-entrypoint-initdb.d/01-docvault.sql:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 25s
+    networks:
+      - docvault
+
+  content-api:
+    <<: *backend
+    container_name: docvault-content-api
+    environment:
+      APP_MODULE: app.public_app:app
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+    ports:
+      - "${CONTENT_API_PORT:-8001}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+
+  admin-api:
+    <<: *backend
+    container_name: docvault-admin-api
+    environment:
+      APP_MODULE: app.admin_app:app
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-docvault-admin-dev-key}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+    ports:
+      - "${ADMIN_API_PORT:-8002}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
+    image: docvault-frontend:local
+    container_name: docvault-frontend
+    restart: unless-stopped
+    depends_on:
+      content-api:
+        condition: service_healthy
+      admin-api:
+        condition: service_healthy
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - docvault
+
+volumes:
+  mysql_data:
+
+networks:
+  docvault:
+    driver: bridge

@@ -32,7 +32,9 @@ import SettingsAppearance from './pages/SettingsAppearance'
 import SettingsLanguage from './pages/SettingsLanguage'
 import SettingsData from './pages/SettingsData'
 import Admin from './pages/Admin'
+import AdminContent from './pages/AdminContent'
 import AdminUsers from './pages/AdminUsers'
+import ContentPage from './pages/ContentPage'
 import AdminStorage from './pages/AdminStorage'
 import AdminSystemHealth from './pages/AdminSystemHealth'
 import AdminBilling from './pages/AdminBilling'
@@ -98,7 +100,9 @@ export default function App() {
         <Route path="/app/settings/appearance" element={<SettingsAppearance />} />
         <Route path="/app/settings/language" element={<SettingsLanguage />} />
         <Route path="/app/settings/privacy" element={<SettingsData />} />
+        <Route path="/pages/:slug" element={<ContentPage />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/admin/content" element={<AdminContent />} />
         <Route path="/admin/users" element={<AdminUsers />} />
         <Route path="/admin/storage" element={<AdminStorage />} />
         <Route path="/admin/system-health" element={<AdminSystemHealth />} />

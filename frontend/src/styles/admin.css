@@ -349,6 +349,7 @@
 
 .health-row .dot.green { background: var(--green); }
 .health-row .dot.amber { background: var(--amber); }
+.health-row .dot.red { background: var(--red); }
 
 .health-label {
   font-size: 10px;
@@ -361,6 +362,13 @@
   font-size: 8.5px;
   color: var(--muted);
   white-space: nowrap;
+}
+
+.panel-empty {
+  padding: 44px 20px;
+  font-size: 10.5px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .health-row:nth-child(3) .health-value {
