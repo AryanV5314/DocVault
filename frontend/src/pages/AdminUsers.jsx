@@ -1,5 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, Download, KeyRound, Plus, RefreshCw, Search, X } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  Check,
+  Download,
+  KeyRound,
+  Plus,
+  RefreshCw,
+  Search,
+  UserPlus,
+  X,
+} from 'lucide-react'
 import AdminLayout from '../components/AdminLayout'
 import { adminApi } from '../lib/api'
 import {
@@ -50,8 +60,11 @@ export default function AdminUsers() {
 
   const [inviteOpen, setInviteOpen] = useState(false)
   const [invite, setInvite] = useState({ name: '', email: '' })
+  const [inviteErrors, setInviteErrors] = useState({})
   const [inviteError, setInviteError] = useState('')
   const [inviting, setInviting] = useState(false)
+  const [invited, setInvited] = useState(null)
+  const nameInput = useRef(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [exporting, setExporting] = useState(false)
 
@@ -135,28 +148,73 @@ export default function AdminUsers() {
     }
   }
 
+  useEffect(() => {
+    if (!inviteOpen) return undefined
+    function handleKey(event) {
+      if (event.key === 'Escape' && !inviting) setInviteOpen(false)
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [inviteOpen, inviting])
+
+  useEffect(() => {
+    if (inviteOpen && !invited) nameInput.current?.focus()
+  }, [inviteOpen, invited])
+
   function openInvite() {
     setInvite({ name: '', email: '' })
+    setInviteErrors({})
     setInviteError('')
+    setInvited(null)
     setInviteOpen(true)
+  }
+
+  function closeInvite() {
+    if (inviting) return
+    setInviteOpen(false)
+  }
+
+  function validateInvite(values) {
+    const problems = {}
+    if (values.name.trim().length < 2) {
+      problems.name = 'Enter the full name — at least 2 characters.'
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(values.email.trim())) {
+      problems.email = 'Enter a valid email address, like name@company.com.'
+    }
+    return problems
+  }
+
+  function updateInvite(field, value) {
+    setInvite((current) => ({ ...current, [field]: value }))
+    setInviteErrors((current) => (current[field] ? { ...current, [field]: '' } : current))
+  }
+
+  function blurInvite(field) {
+    if (!invite[field].trim()) return
+    const problems = validateInvite(invite)
+    if (problems[field]) {
+      setInviteErrors((current) => ({ ...current, [field]: problems[field] }))
+    }
   }
 
   async function submitInvite(event) {
     event.preventDefault()
+    const problems = validateInvite(invite)
+    setInviteErrors(problems)
+    if (Object.keys(problems).length) return
+
     setInviting(true)
     setInviteError('')
     try {
-      await adminApi.inviteUser(adminKey, {
+      const created = await adminApi.inviteUser(adminKey, {
         name: invite.name.trim(),
         email: invite.email.trim(),
       })
-      setInviteOpen(false)
-      notify(`Invitation created for ${invite.email.trim()}`)
-      setSearch('')
-      setQuery('')
-      setCategory('all')
-      setPlan('')
-      setPage(1)
+      setInvited(created)
+      setInviteError('')
+      if (page === 1) load()
+      else setPage(1)
     } catch (err) {
       setInviteError(err.message)
     } finally {
@@ -318,9 +376,6 @@ export default function AdminUsers() {
           <button className="btn btn-white" onClick={load} disabled={loading}>
             <RefreshCw size={13} /> {loading ? 'Loading…' : 'Refresh'}
           </button>
-          <button className="btn btn-primary" onClick={openInvite}>
-            <Plus size={14} /> Invite
-          </button>
         </div>
 
         <div className="admin-table">
@@ -443,64 +498,180 @@ export default function AdminUsers() {
       )}
 
       {inviteOpen && (
-        <div className="modal-overlay" onClick={() => setInviteOpen(false)}>
-          <form
-            className="panel admin-modal"
-            onSubmit={submitInvite}
+        <div className="modal-overlay" onClick={closeInvite}>
+          <section
+            className="panel admin-modal invite-modal"
             onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="invite-title"
           >
-            <div className="panel-head">
-              <span className="panel-title">Invite a user</span>
-              <button
-                type="button"
-                className="content-icon-btn"
-                onClick={() => setInviteOpen(false)}
-                aria-label="Close"
-              >
-                <X size={14} />
-              </button>
-            </div>
-            <div className="content-form-grid padded">
-              <label className="content-field">
-                <span>Full name</span>
-                <input
-                  value={invite.name}
-                  onChange={(event) => setInvite((current) => ({ ...current, name: event.target.value }))}
-                  placeholder="Ritu Mehta"
-                  required
-                  maxLength={150}
-                />
-              </label>
-              <label className="content-field">
-                <span>Email address</span>
-                <input
-                  type="email"
-                  value={invite.email}
-                  onChange={(event) => setInvite((current) => ({ ...current, email: event.target.value }))}
-                  placeholder="ritu@mehtaco.in"
-                  required
-                  maxLength={190}
-                />
-              </label>
-              <p className="content-hint wide">
-                The invitation creates a pending account in MySQL. The user must verify this
-                email address before signing in.
-              </p>
-              {inviteError && (
-                <div className="content-alert wide">
-                  <AlertCircle size={14} /> {inviteError}
+            {invited ? (
+              <>
+                <div className="panel-head">
+                  <span className="panel-title">Invitation created</span>
+                  <button className="content-icon-btn" onClick={closeInvite} aria-label="Close">
+                    <X size={14} />
+                  </button>
                 </div>
-              )}
-            </div>
-            <div className="content-editor-foot">
-              <button type="button" className="btn btn-white" onClick={() => setInviteOpen(false)}>
-                Cancel
-              </button>
-              <button className="btn btn-primary" type="submit" disabled={inviting}>
-                <Plus size={14} /> {inviting ? 'Creating…' : 'Create invite'}
-              </button>
-            </div>
-          </form>
+                <div className="admin-modal-body invite-success">
+                  <span className="invite-success-icon">
+                    <Check size={18} />
+                  </span>
+                  <h3>{invited.name} has been added</h3>
+                  <p>
+                    The account is now in MySQL with a pending status, so it appears under
+                    Pending invites until {invited.email} is verified.
+                  </p>
+                  <dl className="admin-detail-grid">
+                    <div>
+                      <dt>Email</dt>
+                      <dd>{invited.email}</dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>
+                        <span className="pill amber">Pending</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Plan</dt>
+                      <dd>{invited.plan}</dd>
+                    </div>
+                    <div>
+                      <dt>Storage</dt>
+                      <dd>{formatBytes(invited.storage_limit_bytes)}</dd>
+                    </div>
+                    <div>
+                      <dt>Account ID</dt>
+                      <dd>#{invited.id}</dd>
+                    </div>
+                    <div>
+                      <dt>Created</dt>
+                      <dd>{formatDate(invited.created_at)}</dd>
+                    </div>
+                  </dl>
+                  <p className="content-hint">
+                    No email is sent automatically — share the sign-in link with this person and
+                    ask them to verify the address.
+                  </p>
+                </div>
+                <div className="content-editor-foot">
+                  <button className="btn btn-white" onClick={openInvite}>
+                    <Plus size={14} /> Invite another
+                  </button>
+                  <button className="btn btn-primary" onClick={closeInvite}>
+                    Done
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={submitInvite} noValidate>
+                <div className="panel-head invite-head">
+                  <div className="invite-head-copy">
+                    <span className="invite-head-icon">
+                      <UserPlus size={15} />
+                    </span>
+                    <div>
+                      <span className="panel-title" id="invite-title">
+                        Invite a user
+                      </span>
+                      <p>Create a pending account and reserve their workspace in one step.</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="content-icon-btn"
+                    onClick={closeInvite}
+                    aria-label="Close"
+                    disabled={inviting}
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <div className="admin-modal-body">
+                  <div className="invite-form">
+                    <label className={`content-field ${inviteErrors.name ? 'invalid' : ''}`}>
+                      <span>Full name</span>
+                      <input
+                        ref={nameInput}
+                        value={invite.name}
+                        onChange={(event) => updateInvite('name', event.target.value)}
+                        onBlur={() => blurInvite('name')}
+                        placeholder="Ritu Mehta"
+                        autoComplete="name"
+                        maxLength={150}
+                        aria-invalid={Boolean(inviteErrors.name)}
+                        aria-describedby={inviteErrors.name ? 'invite-name-error' : undefined}
+                      />
+                      {inviteErrors.name ? (
+                        <small className="invite-field-error" id="invite-name-error">
+                          {inviteErrors.name}
+                        </small>
+                      ) : (
+                        <small>Shown to teammates on shared documents.</small>
+                      )}
+                    </label>
+                    <label className={`content-field ${inviteErrors.email ? 'invalid' : ''}`}>
+                      <span>Email address</span>
+                      <input
+                        type="email"
+                        value={invite.email}
+                        onChange={(event) => updateInvite('email', event.target.value)}
+                        onBlur={() => blurInvite('email')}
+                        placeholder="ritu@mehtaco.in"
+                        autoComplete="email"
+                        inputMode="email"
+                        maxLength={190}
+                        aria-invalid={Boolean(inviteErrors.email)}
+                        aria-describedby={inviteErrors.email ? 'invite-email-error' : undefined}
+                      />
+                      {inviteErrors.email ? (
+                        <small className="invite-field-error" id="invite-email-error">
+                          {inviteErrors.email}
+                        </small>
+                      ) : (
+                        <small>Used to sign in and to verify the account.</small>
+                      )}
+                    </label>
+                  </div>
+                  <ul className="invite-facts">
+                    <li>
+                      <span className="invite-fact-dot" /> Starts on the{' '}
+                      {data?.plans?.find((item) => item.key === 'free')?.name ?? 'Free'} plan
+                      with 10 GB of storage.
+                    </li>
+                    <li>
+                      <span className="invite-fact-dot" /> Can sign in only after the email
+                      address is verified.
+                    </li>
+                    <li>
+                      <span className="invite-fact-dot" /> Invitations are not emailed
+                      automatically — share access directly.
+                    </li>
+                  </ul>
+                  {inviteError && (
+                    <div className="content-alert" role="alert">
+                      <AlertCircle size={14} /> {inviteError}
+                    </div>
+                  )}
+                </div>
+                <div className="content-editor-foot">
+                  <button
+                    type="button"
+                    className="btn btn-white"
+                    onClick={closeInvite}
+                    disabled={inviting}
+                  >
+                    Cancel
+                  </button>
+                  <button className="btn btn-primary" type="submit" disabled={inviting}>
+                    <Plus size={14} /> {inviting ? 'Creating invite…' : 'Create invite'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </section>
         </div>
       )}
     </AdminLayout>
