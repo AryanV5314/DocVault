@@ -44,7 +44,10 @@
 }
 
 .motion-page {
-  animation: dv-page-in 0.36s cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  /* `backwards` stops the finished animation from retaining an identity
+     transform, which would otherwise become the containing block for
+     position: fixed dialogs rendered inside the page. */
+  animation: dv-page-in 0.36s cubic-bezier(0.22, 0.61, 0.36, 1) backwards;
 }
 
 /* Auth: content arrives in a gentle sequence */
