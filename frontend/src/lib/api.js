@@ -157,6 +157,22 @@ export const adminApi = {
     request('/api/admin/users/invite', { method: 'POST', adminKey: key, body: data }),
   exportUsers: (key, filters = {}) =>
     requestBlob('/api/admin/users/export', { adminKey: key, query: filters }),
+  deleteUser: (key, id) =>
+    request(`/api/admin/users/${id}`, { method: 'DELETE', adminKey: key }),
+
+  getAccess: (key) => request('/api/admin/access', { adminKey: key }),
+  assignAdmin: (key, data) =>
+    request('/api/admin/access', { method: 'POST', adminKey: key, body: data }),
+  updateAdminRole: (key, id, roleId) =>
+    request(`/api/admin/access/${id}`, {
+      method: 'PATCH',
+      adminKey: key,
+      body: { role_id: roleId },
+    }),
+  removeAdmin: (key, id) =>
+    request(`/api/admin/access/${id}`, { method: 'DELETE', adminKey: key }),
+  exportAdmins: (key) =>
+    requestBlob('/api/admin/access/export', { adminKey: key }),
 
   getNavigation: (key) => request('/api/admin/content/navigation', { adminKey: key }),
   createNavigation: (key, data) =>

@@ -266,6 +266,31 @@ class ServiceHealth(Base):
     last_checked_at = Column(DateTime)
 
 
+class AdminRole(Base):
+    __tablename__ = "admin_roles"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    name = Column(String(100), nullable=False, unique=True)
+    description = Column(String(255))
+    is_system = Column(Boolean, nullable=False, default=False)
+
+
+class AdminRoleAssignment(Base):
+    __tablename__ = "admin_role_assignments"
+
+    user_id = Column(BigInteger, primary_key=True)
+    role_id = Column(BigInteger, primary_key=True)
+
+
+class AdminRolePermission(Base):
+    __tablename__ = "admin_role_permissions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    role_id = Column(BigInteger, nullable=False)
+    permission_key = Column(String(100), nullable=False)
+    is_allowed = Column(Boolean, nullable=False, default=True)
+
+
 class AdminStorageHistory(Base):
     __tablename__ = "admin_storage_history"
 

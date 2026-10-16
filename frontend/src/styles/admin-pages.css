@@ -145,7 +145,216 @@
 }
 
 .admin-access-cols {
-  grid-template-columns: minmax(130px, 1.2fr) minmax(150px, 1.3fr) 96px 62px 76px 66px;
+  grid-template-columns:
+    minmax(150px, 1.35fr) minmax(150px, 1.4fr) 120px 44px 84px 66px 58px;
+}
+
+.access-identity {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.access-identity strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.access-email {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-role-select {
+  width: 100%;
+  max-width: 140px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 0 6px;
+  font-size: 9.5px;
+  color: var(--ink);
+  outline: none;
+}
+
+.admin-role-select:hover,
+.admin-role-select:focus {
+  border-color: var(--ink);
+}
+
+.admin-role-select:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.admin-role-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-role-main .pill {
+  margin-left: 8px;
+  vertical-align: 1px;
+}
+
+.admin-role-perms {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 8px;
+}
+
+.perm-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fbfbfa;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.05em;
+  color: var(--ink-soft);
+}
+
+.perm-chip.empty {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.admin-role-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+
+.admin-role-side small {
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.access-modal {
+  width: min(560px, 100%);
+}
+
+.access-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.access-candidates {
+  display: flex;
+  flex-direction: column;
+  max-height: 220px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 14px;
+}
+
+.access-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.access-candidate:last-child {
+  border-bottom: 0;
+}
+
+.access-candidate:hover {
+  background: #faf9f7;
+}
+
+.access-candidate.selected {
+  background: #fff4ef;
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.access-candidate-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-candidate-copy strong {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.access-candidate-copy small {
+  display: block;
+  font-size: 8.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.access-candidates .admin-empty {
+  margin: 0;
+}
+
+.access-role-field {
+  margin-bottom: 14px;
+}
+
+.access-role-field .admin-filter-select {
+  width: 100%;
+}
+
+.admin-delete-confirm h3 {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.admin-delete-confirm p {
+  margin: 0 0 8px;
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.admin-delete-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: #fbecea;
+  color: var(--red);
+}
+
+.btn.btn-danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+.btn.btn-danger:hover {
+  background: #a52c24;
+  border-color: #a52c24;
+}
+
+.btn.btn-danger:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .admin-settings-cols {

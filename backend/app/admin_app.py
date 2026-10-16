@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
 from .routers.admin import router
+from .routers.admin_access import router as access_router
 from .routers.admin_users import router as users_router
 
 app = FastAPI(
@@ -21,13 +22,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
-    allow_credentials="*" not in settings.cors_origins,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_credentials="*" not in settings.cors_origins,      allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
 app.include_router(router)
 app.include_router(users_router)
+app.include_router(access_router)
 
 
 @app.get("/health", tags=["health"])

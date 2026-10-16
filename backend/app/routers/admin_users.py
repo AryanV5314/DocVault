@@ -9,12 +9,19 @@ from datetime import datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import get_db
-from ..models import Plan, Subscription, TeamMember, User, UserStorage
+from ..models import (
+    AdminRoleAssignment,
+    Plan,
+    Subscription,
+    TeamMember,
+    User,
+    UserStorage,
+)
 from ..schemas import AdminUserList, AdminUserOut, PlanOption, UserInviteIn
 from ..security import require_admin
 
@@ -386,3 +393,31 @@ def invite_user(
     db.commit()
     db.refresh(user)
     return _hydrate(db, [user])[0]
+
+
+@router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_user(user_id: int, db: Session = Depends(get_db)) -> Response:
+    """Soft-delete an account and revoke any administrator role.
+
+    The row stays in MySQL so storage, billing and audit history remain intact,
+    but the account disappears from the console and can no longer sign in.
+    """
+
+    user = db.scalar(
+        select(User).where(User.id == user_id, User.deleted_at.is_(None))
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Account {user_id} was not found.",
+        )
+
+    user.status = "deleted"
+    user.deleted_at = datetime.utcnow()
+    db.execute(
+        delete(AdminRoleAssignment).where(
+            AdminRoleAssignment.user_id == user_id
+        )
+    )
+    db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

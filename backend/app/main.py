@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
 from .routers.admin import router as admin_router
+from .routers.admin_access import router as admin_access_router
 from .routers.admin_users import router as admin_users_router
 from .routers.public import router as public_router
 
@@ -28,6 +29,7 @@ app.add_middleware(
 app.include_router(public_router)
 app.include_router(admin_router)
 app.include_router(admin_users_router)
+app.include_router(admin_access_router)
 
 
 @app.get("/health", tags=["health"])

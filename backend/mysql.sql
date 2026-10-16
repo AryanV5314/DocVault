@@ -1003,6 +1003,28 @@ INSERT INTO admin_roles (name, description, is_system) VALUES
   ('Billing Admin', 'Plans, subscriptions and invoice access', FALSE),
   ('Operations', 'System health, queue and storage access', FALSE);
 
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'users.manage', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Support Admin');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'content.manage', TRUE FROM admin_roles WHERE name = 'Super Admin';
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'billing.manage', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Billing Admin');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'system.operate', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Operations');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'audit.view', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Support Admin', 'Billing Admin', 'Operations');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'access.manage', TRUE FROM admin_roles WHERE name = 'Super Admin';
+
 INSERT INTO site_pages (slug, title, meta_title, meta_description, status) VALUES
   ('home', 'DocVault', 'DocVault - Secure document vault', 'Store, organize, share, and track important documents securely.', 'published'),
   ('privacy', 'Privacy Policy', 'Privacy Policy - DocVault', 'How DocVault handles and protects personal information.', 'published'),

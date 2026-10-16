@@ -7,6 +7,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
   UserPlus,
   X,
 } from 'lucide-react'
@@ -66,6 +67,9 @@ export default function AdminUsers() {
   const [invited, setInvited] = useState(null)
   const nameInput = useRef(null)
   const [selectedUser, setSelectedUser] = useState(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const [exporting, setExporting] = useState(false)
 
   const load = useCallback(async () => {
@@ -160,6 +164,38 @@ export default function AdminUsers() {
   useEffect(() => {
     if (inviteOpen && !invited) nameInput.current?.focus()
   }, [inviteOpen, invited])
+
+  function openDetails(user) {
+    setSelectedUser(user)
+    setConfirmDelete(false)
+    setDeleteError('')
+  }
+
+  function closeDetails() {
+    if (deleting) return
+    setSelectedUser(null)
+    setConfirmDelete(false)
+    setDeleteError('')
+  }
+
+  async function deleteSelected() {
+    if (!selectedUser) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await adminApi.deleteUser(adminKey, selectedUser.id)
+      notify(`Removed ${selectedUser.name}`)
+      const lastOnPage = (data?.items?.length ?? 0) === 1
+      setSelectedUser(null)
+      setConfirmDelete(false)
+      if (lastOnPage && page > 1) setPage(page - 1)
+      else load()
+    } catch (err) {
+      setDeleteError(err.message)
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   function openInvite() {
     setInvite({ name: '', email: '' })
@@ -414,7 +450,7 @@ export default function AdminUsers() {
               <span>{formatCount(user.document_count)}</span>
               <span>{relativeTime(user.last_login_at)}</span>
               <span>{formatDate(user.created_at)}</span>
-              <button className="link-accent" onClick={() => setSelectedUser(user)}>
+              <button className="link-accent" onClick={() => openDetails(user)}>
                 Details
               </button>
             </div>
@@ -449,7 +485,7 @@ export default function AdminUsers() {
       </section>
 
       {selectedUser && (
-        <div className="modal-overlay" onClick={() => setSelectedUser(null)}>
+        <div className="modal-overlay" onClick={closeDetails}>
           <section
             className="panel admin-modal"
             onClick={(event) => event.stopPropagation()}
@@ -458,40 +494,93 @@ export default function AdminUsers() {
             aria-label={`${selectedUser.name} account details`}
           >
             <div className="panel-head">
-              <span className="panel-title">Account details</span>
-              <button className="content-icon-btn" onClick={() => setSelectedUser(null)} aria-label="Close">
+              <span className="panel-title">
+                {confirmDelete ? 'Delete account' : 'Account details'}
+              </span>
+              <button className="content-icon-btn" onClick={closeDetails} aria-label="Close">
                 <X size={14} />
               </button>
             </div>
-            <div className="admin-modal-body">
-              <div className="admin-modal-id">
-                <span className="avatar small dark">{initials(selectedUser.name)}</span>
-                <div>
-                  <strong>{selectedUser.name}</strong>
-                  <small>{selectedUser.email}</small>
-                </div>
-                <span className={`pill ${STATUS_TONES[selectedUser.status] ?? 'plain'}`}>
-                  {statusLabel(selectedUser.status)}
+            {confirmDelete ? (
+              <div className="admin-modal-body admin-delete-confirm">
+                <span className="admin-delete-icon">
+                  <Trash2 size={18} />
                 </span>
+                <h3>Remove {selectedUser.name}?</h3>
+                <p>
+                  The account disappears from this console and can no longer sign in. Documents,
+                  storage, invoices and audit history stay in MySQL for compliance, and any
+                  administrator role is revoked.
+                </p>
+                <p className="content-hint">
+                  {selectedUser.email} · {formatBytes(selectedUser.storage_used_bytes)} stored ·{' '}
+                  {formatNumber(selectedUser.document_count)} documents
+                </p>
+                {deleteError && (
+                  <div className="content-alert" role="alert">
+                    <AlertCircle size={14} /> {deleteError}
+                  </div>
+                )}
               </div>
-              <dl className="admin-detail-grid">
-                <div><dt>Plan</dt><dd>{selectedUser.plan}</dd></div>
-                <div><dt>Subscription</dt><dd>{selectedUser.subscription_status || 'No active subscription'}</dd></div>
-                <div><dt>Storage</dt><dd>{formatBytes(selectedUser.storage_used_bytes)} of {formatBytes(selectedUser.storage_limit_bytes)}</dd></div>
-                <div><dt>Documents</dt><dd>{formatNumber(selectedUser.document_count)}</dd></div>
-                <div><dt>Teams</dt><dd>{formatNumber(selectedUser.team_count)}</dd></div>
-                <div><dt>Email verified</dt><dd>{selectedUser.email_verified ? 'Yes' : 'No'}</dd></div>
-                <div><dt>Two-factor</dt><dd>{selectedUser.two_factor_enabled ? 'Enabled' : 'Off'}</dd></div>
-                <div><dt>Phone</dt><dd>{selectedUser.phone || '—'}</dd></div>
-                <div><dt>Company</dt><dd>{selectedUser.company || '—'}</dd></div>
-                <div><dt>Job title</dt><dd>{selectedUser.job_title || '—'}</dd></div>
-                <div><dt>Last active</dt><dd>{relativeTime(selectedUser.last_login_at)}</dd></div>
-                <div><dt>Joined</dt><dd>{formatDate(selectedUser.created_at)}</dd></div>
-                <div><dt>Account ID</dt><dd>#{selectedUser.id}</dd></div>
-              </dl>
-            </div>
+            ) : (
+              <div className="admin-modal-body">
+                <div className="admin-modal-id">
+                  <span className="avatar small dark">{initials(selectedUser.name)}</span>
+                  <div>
+                    <strong>{selectedUser.name}</strong>
+                    <small>{selectedUser.email}</small>
+                  </div>
+                  <span className={`pill ${STATUS_TONES[selectedUser.status] ?? 'plain'}`}>
+                    {statusLabel(selectedUser.status)}
+                  </span>
+                </div>
+                <dl className="admin-detail-grid">
+                  <div><dt>Plan</dt><dd>{selectedUser.plan}</dd></div>
+                  <div><dt>Subscription</dt><dd>{selectedUser.subscription_status || 'No active subscription'}</dd></div>
+                  <div><dt>Storage</dt><dd>{formatBytes(selectedUser.storage_used_bytes)} of {formatBytes(selectedUser.storage_limit_bytes)}</dd></div>
+                  <div><dt>Documents</dt><dd>{formatNumber(selectedUser.document_count)}</dd></div>
+                  <div><dt>Teams</dt><dd>{formatNumber(selectedUser.team_count)}</dd></div>
+                  <div><dt>Email verified</dt><dd>{selectedUser.email_verified ? 'Yes' : 'No'}</dd></div>
+                  <div><dt>Two-factor</dt><dd>{selectedUser.two_factor_enabled ? 'Enabled' : 'Off'}</dd></div>
+                  <div><dt>Phone</dt><dd>{selectedUser.phone || '—'}</dd></div>
+                  <div><dt>Company</dt><dd>{selectedUser.company || '—'}</dd></div>
+                  <div><dt>Job title</dt><dd>{selectedUser.job_title || '—'}</dd></div>
+                  <div><dt>Last active</dt><dd>{relativeTime(selectedUser.last_login_at)}</dd></div>
+                  <div><dt>Joined</dt><dd>{formatDate(selectedUser.created_at)}</dd></div>
+                  <div><dt>Account ID</dt><dd>#{selectedUser.id}</dd></div>
+                </dl>
+              </div>
+            )}
             <div className="content-editor-foot">
-              <button className="btn btn-white" onClick={() => setSelectedUser(null)}>Close</button>
+              {confirmDelete ? (
+                <>
+                  <button
+                    className="btn btn-white"
+                    onClick={() => {
+                      setConfirmDelete(false)
+                      setDeleteError('')
+                    }}
+                    disabled={deleting}
+                  >
+                    Keep account
+                  </button>
+                  <button className="btn btn-danger" onClick={deleteSelected} disabled={deleting}>
+                    <Trash2 size={14} /> {deleting ? 'Removing…' : 'Remove account'}
+                  </button>
+                </>
+              ) : (
+                <>
+                  <button
+                    className="btn btn-white danger-outline"
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <Trash2 size={14} /> Delete account
+                  </button>
+                  <button className="btn btn-white" onClick={closeDetails}>
+                    Close
+                  </button>
+                </>
+              )}
             </div>
           </section>
         </div>

@@ -235,6 +235,64 @@ class UserInviteIn(BaseModel):
         return clean
 
 
+class AccessPermissionOut(BaseModel):
+    key: str
+    label: str
+    description: str | None = None
+
+
+class AccessRoleOut(BaseModel):
+    id: int
+    name: str
+    description: str | None = None
+    is_system: bool
+    admin_count: int
+    permissions: list[str]
+
+
+class AccessAdminOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    status: str
+    role_id: int | None = None
+    role_name: str | None = None
+    two_factor_enabled: bool
+    last_login_at: datetime | None = None
+    created_at: datetime | None = None
+
+
+class AccessCandidateOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    status: str
+
+
+class AccessSummaryOut(BaseModel):
+    administrators: int
+    super_admins: int
+    mfa_coverage: float
+    roles: int
+
+
+class AdminAccessOut(BaseModel):
+    admins: list[AccessAdminOut]
+    roles: list[AccessRoleOut]
+    permissions: list[AccessPermissionOut]
+    candidates: list[AccessCandidateOut]
+    summary: AccessSummaryOut
+
+
+class AdminAssignIn(BaseModel):
+    user_id: int
+    role_id: int
+
+
+class AdminRoleUpdateIn(BaseModel):
+    role_id: int
+
+
 class PageUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=255)
     meta_title: str | None = Field(default=None, max_length=255)
