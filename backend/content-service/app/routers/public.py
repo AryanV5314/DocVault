@@ -6,8 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..config import settings
-from ..content_service import (
+from shared.config import settings
+from shared.content_service import (
     build_landing,
     build_page_content,
     get_page,
@@ -18,9 +18,9 @@ from ..content_service import (
     load_plans,
     page_meta,
 )
-from ..database import get_db
-from ..models import SitePage
-from ..schemas import (
+from shared.database import get_db
+from shared.models import SitePage
+from shared.schemas import (
     CategoryOut,
     FaqOut,
     FeatureOut,

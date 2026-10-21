@@ -1,0 +1,115 @@
+"""User microservice entrypoint: auth, accounts, vault configuration.
+
+Runs as its own container next to the content and admin services, sharing only
+the `shared` package. It is the only service that writes `users`, `sessions`,
+`auth_otps`, `password_reset_tokens` and `user_vaults`.
+"""
+
+from __future__ import annotations
+
+import logging
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from shared.config import settings
+from shared.database import engine, get_db
+from shared.models import (
+    AuthCaptcha,
+    AuthOtp,
+    Base,
+    LoginAttempt,
+    PasswordResetToken,
+    Session as UserSession,
+    UserOnboarding,
+    UserVault,
+)
+from .routers.account import router as account_router
+from .routers.auth import router as auth_router
+from .routers.dashboard import router as dashboard_router
+from .routers.onboarding import router as onboarding_router
+from .routers.vault import router as vault_router
+
+logger = logging.getLogger("docvault.user")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Create user-service tables on existing volumes without a migration step.
+
+    `create_all` is a no-op for tables that already exist, so it is safe to run
+    on every boot and lets an older database pick up the auth tables.
+    """
+
+    tables = [
+        UserSession.__table__,
+        PasswordResetToken.__table__,
+        UserOnboarding.__table__,
+        AuthOtp.__table__,
+        AuthCaptcha.__table__,
+        LoginAttempt.__table__,
+        UserVault.__table__,
+    ]
+    try:
+        Base.metadata.create_all(bind=engine, tables=tables)
+    except Exception:  # pragma: no cover - surfaced by /health
+        logger.exception("could not ensure user-service tables")
+    yield
+
+
+app = FastAPI(
+    lifespan=lifespan,
+    title="DocVault User API",
+    version="1.0.0",
+    description="Registration, login, OTP verification, password recovery and vault configuration.",
+    docs_url="/docs" if settings.environment != "production" else None,
+    redoc_url=None,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=list(settings.cors_origins),
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+    max_age=600,
+)
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+    )
+    response.headers.setdefault(
+        "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+    )
+    if request.url.path.startswith(("/api/auth", "/api/vaults")):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if settings.hsts_enabled:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
+app.include_router(auth_router)
+app.include_router(account_router)
+app.include_router(onboarding_router)
+app.include_router(dashboard_router)
+app.include_router(vault_router)
+
+
+@app.get("/health", tags=["health"])
+def health(db: Session = Depends(get_db)) -> dict[str, str]:
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception as exc:  # pragma: no cover - surfaced through the probe
+        raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
+    return {"status": "ok", "service": "user-api", "database": "connected"}

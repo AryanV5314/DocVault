@@ -13,8 +13,8 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..database import get_db
-from ..models import (
+from shared.database import get_db
+from shared.models import (
     AdminRoleAssignment,
     Plan,
     Subscription,
@@ -22,8 +22,8 @@ from ..models import (
     User,
     UserStorage,
 )
-from ..schemas import AdminUserList, AdminUserOut, PlanOption, UserInviteIn
-from ..security import require_admin
+from shared.schemas import AdminUserList, AdminUserOut, PlanOption, UserInviteIn
+from shared.security import require_admin
 
 router = APIRouter(
     prefix="/api/admin/users",

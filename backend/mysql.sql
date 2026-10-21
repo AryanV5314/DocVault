@@ -1266,3 +1266,58 @@ INSERT INTO supported_file_types (extension, mime_type, max_file_size_bytes, is_
 
 INSERT INTO maintenance_windows (title, description, starts_at, ends_at, status, is_read_only, show_status) VALUES
   ('Storage platform upgrade', 'Documents, share links and access codes remain safe and read-only access continues through available offline copies.', '2026-11-03 23:30:00', '2026-11-04 00:15:00', 'scheduled', TRUE, TRUE);
+
+-- ---------------------------------------------------------------------------
+-- user-service tables (registration, OTP, captcha, login throttling, vaults).
+-- user-service/app/main.py also creates these idempotently on boot, so an existing volume
+-- does not need a manual migration.
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE auth_otps (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  purpose VARCHAR(40) NOT NULL DEFAULT 'signup',
+  code_hash CHAR(64) NOT NULL,
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  consumed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_auth_otp_email_purpose (email, purpose),
+  INDEX idx_auth_otp_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_captchas (
+  id VARCHAR(40) NOT NULL PRIMARY KEY,
+  answer_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  consumed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_auth_captcha_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_login_attempts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  succeeded BOOLEAN NOT NULL DEFAULT FALSE,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_attempt_email_time (email, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_vaults (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  public_id CHAR(26) NOT NULL UNIQUE,
+  owner_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  use_case VARCHAR(30) NOT NULL DEFAULT 'personal',
+  region VARCHAR(40) NOT NULL DEFAULT 'ap-south-1',
+  encryption_mode VARCHAR(40) NOT NULL DEFAULT 'client-side',
+  reminder_days JSON NULL,
+  categories JSON NULL,
+  settings JSON NULL,
+  status ENUM('active','archived','deleted') NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_user_vaults_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_user_vaults_owner (owner_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

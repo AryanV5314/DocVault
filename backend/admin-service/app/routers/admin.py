@@ -9,7 +9,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..content_service import (
+from shared.content_service import (
     build_admin_page,
     build_admin_pages,
     load_categories,
@@ -18,8 +18,8 @@ from ..content_service import (
     load_navigation,
     load_plans,
 )
-from ..database import get_db
-from ..models import (
+from shared.database import get_db
+from shared.models import (
     AdminActivityHeatmap,
     AdminStorageHistory,
     AuditEvent,
@@ -41,7 +41,7 @@ from ..models import (
     User,
     UserStorage,
 )
-from ..schemas import (
+from shared.schemas import (
     AdminOverview,
     AttentionUser,
     BlockOut,
@@ -64,7 +64,7 @@ from ..schemas import (
     PlanUsage,
     StorageHistoryPoint,
 )
-from ..security import require_admin
+from shared.security import require_admin
 
 router = APIRouter(
     prefix="/api/admin/content",

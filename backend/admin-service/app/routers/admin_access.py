@@ -10,9 +10,9 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from ..database import get_db
-from ..models import AdminRole, AdminRoleAssignment, AdminRolePermission, User
-from ..schemas import (
+from shared.database import get_db
+from shared.models import AdminRole, AdminRoleAssignment, AdminRolePermission, User
+from shared.schemas import (
     AccessAdminOut,
     AccessCandidateOut,
     AccessPermissionOut,
@@ -22,7 +22,7 @@ from ..schemas import (
     AdminAssignIn,
     AdminRoleUpdateIn,
 )
-from ..security import require_admin
+from shared.security import require_admin
 
 router = APIRouter(
     prefix="/api/admin/access",
