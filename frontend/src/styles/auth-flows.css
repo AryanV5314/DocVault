@@ -28,46 +28,59 @@
   padding: 26px 0;
 }
 
-.auth-feature-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.auth-aside-panel {
+  padding-top: 4px;
 }
 
-.auth-feature-row {
+.auth-aside-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #8b928c;
+  margin-bottom: 12px;
+}
+
+.auth-feature-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.auth-feature-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
   border: 1px solid #2b3135;
   background: var(--dark-2);
-  border-radius: 10px;
-  padding: 15px 16px;
+  border-radius: 12px;
+  padding: 15px 14px 14px;
 }
 
 .auth-feature-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
   background: #33231f;
+  border: 1px solid rgba(255, 138, 107, 0.18);
   color: var(--accent-light);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
+  margin-bottom: 12px;
 }
 
-.auth-feature-row strong {
-  display: block;
-  font-size: 12.5px;
-  font-weight: 550;
+.auth-feature-card strong {
+  font-size: 12px;
+  font-weight: 600;
   color: #fff;
 }
 
-.auth-feature-row span {
-  display: block;
+.auth-feature-copy {
   font-size: 10.5px;
+  line-height: 1.5;
   color: #9aa3a0;
-  margin-top: 2px;
+  margin-top: 3px;
 }
 
 .sso-row {
@@ -158,15 +171,21 @@
 }
 
 .auth-field-tight {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .password-strength {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  margin-top: 8px;
   font-size: 10px;
   color: var(--muted);
+}
+
+.password-strength > span:last-child {
+  min-width: 56px;
+  text-align: right;
 }
 
 .password-strength .strong {
@@ -177,12 +196,12 @@
 .strength-bars {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 4px;
 }
 
 .strength-bars span {
-  height: 3px;
+  height: 4px;
   border-radius: 999px;
   background: #e5e7e5;
 }
@@ -726,4 +745,264 @@
     height: 50px;
     font-size: 20px;
   }
+}
+
+/* ---------------- Auth feedback, captcha, resend ---------------- */
+.auth-alert {
+  border: 1px solid #e7b4ae;
+  background: #fdf3f2;
+  color: #8f1d13;
+  border-radius: 9px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.twofactor-card .auth-alert {
+  border-color: #5d2b26;
+  background: #2f1c1a;
+  color: #f3b8b1;
+  margin-top: 4px;
+}
+
+.auth-feature-icon svg {
+  display: block;
+}
+
+.captcha {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+}
+
+.captcha-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.captcha-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.captcha-question {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink);
+  background: #f4f1ea;
+  border: 1px solid #e3ded2;
+  border-radius: 6px;
+  padding: 2px 9px;
+  line-height: 1.5;
+  min-width: 62px;
+  text-align: center;
+}
+
+.captcha-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid #e3ded2;
+  border-radius: 6px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+  flex: none;
+}
+
+.captcha-refresh:hover {
+  color: var(--ink);
+  border-color: var(--ink);
+}
+
+.captcha-input {
+  height: 34px;
+  width: 100%;
+  border: 1px solid #d5d9d7;
+  border-radius: 8px;
+  padding: 0 11px;
+  font-size: 13px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.captcha-input:focus {
+  outline: none;
+  border-color: var(--ink);
+}
+
+.captcha.has-error .captcha-input {
+  border-color: #b42318;
+}
+
+.captcha-error {
+  font-size: 11px;
+  color: #b42318;
+}
+
+.twofactor-card .captcha-label,
+.twofactor-card .captcha-error {
+  color: #9aa3a0;
+}
+
+.twofactor-card .captcha-question {
+  background: #20262a;
+  border-color: #2b3135;
+  color: #f1efe9;
+}
+
+.twofactor-card .captcha-input {
+  background: #161b1e;
+  border-color: #2b3135;
+  color: #f1efe9;
+}
+
+.auth-resend {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.auth-resend .link-accent {
+  background: none;
+  border: none;
+  padding: 0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auth-resend-block {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px dashed #e0dbd0;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.auth-resend-block > .eyebrow {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.auth-resend-block .captcha {
+  margin-bottom: 0;
+}
+
+.auth-resend-block .btn-ghost {
+  align-self: flex-start;
+  font-size: 12px;
+}
+
+.auth-quick-list {
+  list-style: none;
+  margin: 18px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #9aa3a0;
+}
+
+.auth-quick-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.auth-quick-list svg {
+  color: var(--accent-light);
+  flex: none;
+  margin-top: 2px;
+}
+
+.otp-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.password-inline-rules {
+  list-style: none;
+  margin: 10px 0 18px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 14px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.password-inline-rules li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.password-inline-rules li i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #cfc9bd;
+  flex: none;
+}
+
+.password-inline-rules li.met {
+  color: #1f6b47;
+}
+
+.recovery-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.recovery-step {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.recovery-step-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: #f4f1ea;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.recovery-step strong {
+  display: block;
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.recovery-step span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+  margin-top: 2px;
 }

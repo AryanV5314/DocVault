@@ -80,14 +80,14 @@
   animation: dv-rise 0.6s 0.16s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
-.auth-feature-row {
+.auth-feature-card {
   animation: dv-rise 0.5s cubic-bezier(0.22, 0.61, 0.36, 1) both;
 }
 
-.auth-feature-row:nth-child(1) { animation-delay: 0.12s; }
-.auth-feature-row:nth-child(2) { animation-delay: 0.17s; }
-.auth-feature-row:nth-child(3) { animation-delay: 0.22s; }
-.auth-feature-row:nth-child(4) { animation-delay: 0.27s; }
+.auth-feature-card:nth-child(1) { animation-delay: 0.12s; }
+.auth-feature-card:nth-child(2) { animation-delay: 0.17s; }
+.auth-feature-card:nth-child(3) { animation-delay: 0.22s; }
+.auth-feature-card:nth-child(4) { animation-delay: 0.27s; }
 
 .otp-light input,
 .otp-row input {
@@ -160,7 +160,7 @@
   .auth-form form > *,
   .auth-right-body,
   .auth-quote,
-  .auth-feature-row,
+  .auth-feature-card,
   .otp-light input,
   .otp-row input,
   .email-preview,

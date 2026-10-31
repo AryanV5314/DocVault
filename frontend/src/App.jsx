@@ -1,6 +1,8 @@
 import { useEffect } from 'react'
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom'
 import { UIProvider, useUI } from './ui'
+import { SessionProvider } from './lib/session'
+import { GuestOnly, RequireAdminKey, RequireAuth } from './components/RouteGuards'
 import SearchModal from './components/SearchModal'
 import ShareModal from './components/ShareModal'
 import Landing from './pages/Landing'
@@ -22,6 +24,7 @@ import PublicShare from './pages/PublicShare'
 import Notifications from './pages/Notifications'
 import Team from './pages/Team'
 import Security from './pages/Security'
+import ChangePassword from './pages/ChangePassword'
 import Billing from './pages/Billing'
 import SettingsProfile from './pages/SettingsProfile'
 import SettingsAccount from './pages/SettingsAccount'
@@ -65,17 +68,19 @@ function GlobalOverlays() {
 export default function App() {
   return (
     <UIProvider>
+      <SessionProvider>
       <ScrollTop />
       <Routes>
         <Route path="/" element={<Landing />} />
-        <Route path="/login" element={<Login />} />
-        <Route path="/signup" element={<Signup />} />
+        <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+        <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
         <Route path="/verify-email" element={<VerifyEmail />} />
-        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/forgot-password" element={<GuestOnly><ForgotPassword /></GuestOnly>} />
         <Route path="/reset-password" element={<ResetPassword />} />
-        <Route path="/onboarding" element={<Onboarding />} />
+        <Route path="/onboarding" element={<RequireAuth><Onboarding /></RequireAuth>} />
         <Route path="/states" element={<SystemStates />} />
-        <Route path="/app" element={<Navigate to="/app/dashboard" replace />} />
+        <Route path="/app" element={<RequireAuth><Outlet /></RequireAuth>}>
+        <Route index element={<Navigate to="/app/dashboard" replace />} />
         <Route path="/app/dashboard" element={<Dashboard />} />
         <Route path="/app/documents" element={<Documents />} />
         <Route path="/app/documents/identity" element={<Documents category="Identity" />} />
@@ -83,7 +88,8 @@ export default function App() {
         <Route path="/app/documents/finance" element={<Documents category="Finance" />} />
         <Route path="/app/documents/property" element={<Documents category="Property" />} />
         <Route path="/app/documents/medical" element={<Documents category="Medical" />} />
-        <Route path="/app/documents/passport" element={<DocumentDetail />} />
+        <Route path="/app/documents/vehicle" element={<Documents category="Vehicle" />} />
+        <Route path="/app/documents/:publicId" element={<DocumentDetail />} />
         <Route path="/app/upload" element={<UploadReview />} />
         <Route path="/app/expiry" element={<ExpiryTracker />} />
         <Route path="/app/shared" element={<SharedLinks />} />
@@ -91,6 +97,7 @@ export default function App() {
         <Route path="/app/notifications" element={<Notifications />} />
         <Route path="/app/team" element={<Team />} />
         <Route path="/app/security" element={<Security />} />
+        <Route path="/app/settings/security/password" element={<ChangePassword />} />
         <Route path="/app/settings/profile" element={<SettingsProfile />} />
         <Route path="/app/settings/account" element={<SettingsAccount />} />
         <Route path="/app/settings/billing" element={<Billing />} />
@@ -100,20 +107,22 @@ export default function App() {
         <Route path="/app/settings/appearance" element={<SettingsAppearance />} />
         <Route path="/app/settings/language" element={<SettingsLanguage />} />
         <Route path="/app/settings/privacy" element={<SettingsData />} />
+        </Route>
         <Route path="/pages/:slug" element={<ContentPage />} />
         <Route path="/admin" element={<Admin />} />
-        <Route path="/admin/content" element={<AdminContent />} />
-        <Route path="/admin/users" element={<AdminUsers />} />
-        <Route path="/admin/storage" element={<AdminStorage />} />
-        <Route path="/admin/system-health" element={<AdminSystemHealth />} />
-        <Route path="/admin/billing" element={<AdminBilling />} />
-        <Route path="/admin/audit" element={<AdminAudit />} />
-        <Route path="/admin/access" element={<AdminAccess />} />
-        <Route path="/admin/settings" element={<AdminSettings />} />
+        <Route path="/admin/content" element={<RequireAdminKey><AdminContent /></RequireAdminKey>} />
+        <Route path="/admin/users" element={<RequireAdminKey><AdminUsers /></RequireAdminKey>} />
+        <Route path="/admin/storage" element={<RequireAdminKey><AdminStorage /></RequireAdminKey>} />
+        <Route path="/admin/system-health" element={<RequireAdminKey><AdminSystemHealth /></RequireAdminKey>} />
+        <Route path="/admin/billing" element={<RequireAdminKey><AdminBilling /></RequireAdminKey>} />
+        <Route path="/admin/audit" element={<RequireAdminKey><AdminAudit /></RequireAdminKey>} />
+        <Route path="/admin/access" element={<RequireAdminKey><AdminAccess /></RequireAdminKey>} />
+        <Route path="/admin/settings" element={<RequireAdminKey><AdminSettings /></RequireAdminKey>} />
         <Route path="/s/dg7x2" element={<PublicShare />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <GlobalOverlays />
+      </SessionProvider>
     </UIProvider>
   )
 }

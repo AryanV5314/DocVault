@@ -1,44 +1,146 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowRight, Eye, EyeOff, ShieldCheck, Check } from 'lucide-react'
+import { ArrowRight, Eye, EyeOff, ShieldCheck, Check, Clock } from 'lucide-react'
 import Logo from '../components/Logo'
+import Captcha from '../components/Captcha'
 import { useUI } from '../ui'
+import { authApi, errorCode } from '../lib/authApi'
+import { useSession } from '../lib/session'
 
 export default function Login() {
   const navigate = useNavigate()
   const { notify } = useUI()
-  const [email, setEmail] = useState('aryan.vaishnani@example.com')
-  const [password, setPassword] = useState('docvault2026')
+  const { refresh } = useSession()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
   const [show, setShow] = useState(false)
-  const [trust, setTrust] = useState(true)
-  const [digits, setDigits] = useState(['4', '8', '1', '9', '1', ''])
-  const [seconds, setSeconds] = useState(24)
+  const [trust, setTrust] = useState(false)
+  const [captcha, setCaptcha] = useState({ captchaId: '', answer: '' })
+  const [captchaKey, setCaptchaKey] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [step, setStep] = useState('credentials')
+  const [digits, setDigits] = useState(['', '', '', '', '', ''])
+  const [seconds, setSeconds] = useState(0)
+  const [otpError, setOtpError] = useState('')
+  const [resendCaptcha, setResendCaptcha] = useState({ captchaId: '', answer: '' })
+  const [resendKey, setResendKey] = useState(0)
   const inputs = useRef([])
 
   useEffect(() => {
-    const t = window.setInterval(() => setSeconds((s) => (s <= 1 ? 30 : s - 1)), 1000)
-    return () => window.clearInterval(t)
-  }, [])
+    if (step !== 'otp' || seconds <= 0) return undefined
+    const timer = window.setInterval(() => setSeconds((value) => Math.max(0, value - 1)), 1000)
+    return () => window.clearInterval(timer)
+  }, [step, seconds])
 
-  function setDigit(i, value) {
-    const clean = value.replace(/\D/g, '').slice(-1)
-    setDigits((prev) => {
-      const next = [...prev]
-      next[i] = clean
-      return next
-    })
-    if (clean && i < 5) inputs.current[i + 1]?.focus()
+  function setDigit(index, raw) {
+    const clean = raw.replace(/\D/g, '').slice(-1)
+    setDigits((prev) => prev.map((digit, i) => (i === index ? clean : digit)))
+    if (clean && index < 5) inputs.current[index + 1]?.focus()
   }
 
-  function onCodeKey(e, i) {
-    if (e.key === 'Backspace' && !digits[i] && i > 0) inputs.current[i - 1]?.focus()
+  function onCodeKey(event, index) {
+    if (event.key === 'Backspace' && !digits[index] && index > 0) inputs.current[index - 1]?.focus()
   }
 
-  function submit(e) {
-    e?.preventDefault()
-    if (!email) return
-    navigate('/app/dashboard')
+  function refreshCaptcha() {
+    setCaptcha({ captchaId: '', answer: '' })
+    setCaptchaKey((value) => value + 1)
   }
+
+  async function submitCredentials(event) {
+    event?.preventDefault()
+    setError('')
+
+    if (!email.trim() || !password) {
+      setError('Enter your email and password.')
+      return
+    }
+    if (!captcha.captchaId || !captcha.answer) {
+      setError('Answer the quick check so we know it is you.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      const result = await authApi.login({
+        email: email.trim(),
+        password,
+        captcha_id: captcha.captchaId,
+        captcha_answer: captcha.answer,
+        trust_device: trust,
+      })
+      if (result.otp_required) {
+        setStep('otp')
+        setDigits(['', '', '', '', '', ''])
+        setOtpError('')
+        setSeconds(result.otp_expires_in)
+        window.setTimeout(() => inputs.current[0]?.focus(), 50)
+        notify(result.message)
+      } else {
+        await refresh()
+        navigate('/app/dashboard', { replace: true })
+      }
+    } catch (err) {
+      if (errorCode(err) === 'email_unverified') {
+        navigate('/verify-email', { state: { email: email.trim() } })
+        return
+      }
+      setError(err.message || 'Could not sign you in.')
+      refreshCaptcha()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function submitOtp(event) {
+    event?.preventDefault()
+    setOtpError('')
+    const code = digits.join('')
+    if (code.length !== 6) {
+      setOtpError('Enter the full 6-digit code.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      await authApi.verifyOtp({ email: email.trim(), code, purpose: 'login' })
+      await refresh()
+      navigate('/app/dashboard', { replace: true })
+    } catch (err) {
+      setOtpError(err.message || 'That code did not work.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function resend() {
+    setOtpError('')
+    if (!resendCaptcha.captchaId || !resendCaptcha.answer) {
+      setOtpError('Answer the quick check to resend the code.')
+      return
+    }
+    setBusy(true)
+    try {
+      await authApi.resendOtp({
+        email: email.trim(),
+        purpose: 'login',
+        captcha_id: resendCaptcha.captchaId,
+        captcha_answer: resendCaptcha.answer,
+      })
+      setSeconds(60)
+      setDigits(['', '', '', '', '', ''])
+      notify('A new code is on its way.')
+    } catch (err) {
+      setOtpError(err.message || 'Could not resend the code.')
+    } finally {
+      setBusy(false)
+      setResendCaptcha({ captchaId: '', answer: '' })
+      setResendKey((value) => value + 1)
+    }
+  }
+
+  const timer = `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`
 
   return (
     <div className="auth-page">
@@ -47,18 +149,25 @@ export default function Login() {
           <Logo />
         </div>
 
-        <form className="auth-form" onSubmit={submit}>
+        <form className="auth-form" onSubmit={submitCredentials}>
           <h1 className="serif">Welcome back.</h1>
           <p className="auth-sub">Sign in to open your vault.</p>
+
+          {error && (
+            <div className="auth-alert" role="alert">
+              {error}
+            </div>
+          )}
 
           <label className="auth-field">
             <span className="eyebrow">Email</span>
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               autoComplete="email"
               placeholder="you@example.com"
+              disabled={step === 'otp'}
             />
           </label>
 
@@ -68,17 +177,30 @@ export default function Login() {
               <input
                 type={show ? 'text' : 'password'}
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(event) => setPassword(event.target.value)}
                 autoComplete="current-password"
+                disabled={step === 'otp'}
               />
-              <button type="button" onClick={() => setShow((v) => !v)} className="eye-btn" aria-label="Show password">
+              <button
+                type="button"
+                onClick={() => setShow((value) => !value)}
+                className="eye-btn"
+                aria-label={show ? 'Hide password' : 'Show password'}
+              >
                 {show ? <EyeOff size={15} /> : <Eye size={15} />}
               </button>
             </span>
           </label>
 
+          <Captcha
+            key={captchaKey}
+            value={captcha}
+            onChange={setCaptcha}
+            label="Quick check"
+          />
+
           <div className="auth-row">
-            <button type="button" className="check-row" onClick={() => setTrust((v) => !v)}>
+            <button type="button" className="check-row" onClick={() => setTrust((value) => !value)}>
               <span className={`checkbox ${trust ? 'checked' : ''}`}>{trust && <Check size={11} />}</span>
               Trust this device for 30 days
             </button>
@@ -87,8 +209,8 @@ export default function Login() {
             </Link>
           </div>
 
-          <button type="submit" className="btn btn-primary auth-submit">
-            Continue <ArrowRight size={15} />
+          <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+            {busy && step === 'credentials' ? 'Checking…' : 'Continue'} <ArrowRight size={15} />
           </button>
 
           <p className="auth-switch">
@@ -101,41 +223,91 @@ export default function Login() {
 
       <section className="auth-right">
         <div className="auth-right-top">
-          <span className="auth-step">STEP 2 OF 2 · TWO-FACTOR VERIFICATION</span>
-          <span className="secured-stamp">SECURED</span>
+          <span className="auth-step">
+            {step === 'otp' ? 'STEP 2 OF 2 · EMAIL VERIFICATION' : 'STEP 1 OF 2 · PASSWORD'}
+          </span>
+          <span className="secured-stamp">{step === 'otp' ? 'CODE SENT' : 'SECURED'}</span>
         </div>
 
         <div className="twofactor-card">
           <span className="twofactor-icon">
             <ShieldCheck size={17} />
           </span>
-          <h2>Enter the 6-digit code</h2>
-          <p>Open your authenticator app and type the code for DocVault.</p>
+          <h2>{step === 'otp' ? 'Enter the 6-digit code' : 'One more lock'}</h2>
+          <p>
+            {step === 'otp'
+              ? `We emailed a code to ${email}. It expires in 60 seconds.`
+              : 'After your password we email a one-time code to finish signing in.'}
+          </p>
 
-          <div className="otp-row">
-            {digits.map((d, i) => (
-              <input
-                key={i}
-                ref={(el) => (inputs.current[i] = el)}
-                value={d}
-                inputMode="numeric"
-                maxLength={1}
-                autoFocus={i === 5}
-                onChange={(e) => setDigit(i, e.target.value)}
-                onKeyDown={(e) => onCodeKey(e, i)}
-                className={i === 5 ? 'active' : ''}
-                aria-label={`Digit ${i + 1}`}
-              />
-            ))}
-          </div>
+          {step === 'otp' ? (
+            <form onSubmit={submitOtp}>
+              {otpError && (
+                <div className="auth-alert" role="alert">
+                  {otpError}
+                </div>
+              )}
 
-          <div className="otp-progress">
-            <span style={{ width: '55%' }} />
-          </div>
-          <div className="otp-meta">
-            <span>Code refreshes in {seconds}s</span>
-            <button onClick={() => notify('Backup code entry enabled')}>Use a backup code</button>
-          </div>
+              <div className="otp-row">
+                {digits.map((digit, index) => (
+                  <input
+                    key={index}
+                    ref={(el) => (inputs.current[index] = el)}
+                    value={digit}
+                    inputMode="numeric"
+                    maxLength={1}
+                    onChange={(event) => setDigit(index, event.target.value)}
+                    onKeyDown={(event) => onCodeKey(event, index)}
+                    className={digit ? 'active' : ''}
+                    aria-label={`Digit ${index + 1}`}
+                    disabled={busy}
+                  />
+                ))}
+              </div>
+
+              <div className="otp-progress">
+                <span style={{ width: `${Math.max(2, (seconds / 60) * 100)}%` }} />
+              </div>
+
+              <div className="otp-meta">
+                <span>
+                  <Clock size={11} /> {seconds > 0 ? `${timer} left` : 'Code expired'}
+                </span>
+                <button type="button" onClick={() => setStep('credentials')} disabled={busy}>
+                  Change email
+                </button>
+              </div>
+
+              <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+                {busy ? 'Verifying…' : 'Verify and sign in'}
+              </button>
+
+              {seconds <= 0 && (
+                <div className="auth-resend">
+                  <Captcha
+                    key={resendKey}
+                    value={resendCaptcha}
+                    onChange={setResendCaptcha}
+                    label="Quick check"
+                  />
+                  <button
+                    type="button"
+                    className="link-accent"
+                    onClick={resend}
+                    disabled={busy}
+                  >
+                    Email me a new code
+                  </button>
+                </div>
+              )}
+            </form>
+          ) : (
+            <ul className="auth-quick-list">
+              <li><Check size={12} /> Password is scrypt-hashed, never stored in clear</li>
+              <li><Check size={12} /> Email code expires in 60 seconds and works once</li>
+              <li><Check size={12} /> Wrong passwords lock the account for 15 minutes</li>
+            </ul>
+          )}
         </div>
 
         <h2 className="auth-quote serif">

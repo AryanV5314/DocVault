@@ -1,0 +1,106 @@
+import { ApiError } from './api'
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
+function buildUrl(path, query) {
+  let url = `${API_BASE}${path}`
+  if (query) {
+    const params = new URLSearchParams()
+    Object.entries(query).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') params.set(key, value)
+    })
+    const suffix = params.toString()
+    if (suffix) url += `?${suffix}`
+  }
+  return url
+}
+
+function messageFromPayload(payload, status) {
+  const detail = payload?.detail
+  if (typeof detail === 'string') return detail
+  if (detail && typeof detail === 'object' && typeof detail.message === 'string') return detail.message
+  if (Array.isArray(detail)) return detail.map((item) => item.msg || item.message).join(', ')
+  return `Request failed with status ${status}.`
+}
+
+async function request(path, { method = 'GET', body, query } = {}) {
+  const headers = { Accept: 'application/json', 'X-Requested-With': 'docvault-web' }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+
+  let response
+  try {
+    response = await fetch(buildUrl(path, query), {
+      method,
+      headers,
+      credentials: 'include',
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (error) {
+    throw new ApiError(
+      'Cannot reach the account service. Check that the containers are running.',
+      0,
+      error,
+    )
+  }
+
+  let payload = null
+  try {
+    payload = await response.json()
+  } catch {
+    payload = null
+  }
+
+  if (!response.ok) {
+    throw new ApiError(messageFromPayload(payload, response.status), response.status, payload)
+  }
+  return payload
+}
+
+export function errorCode(error) {
+  const detail = error?.payload?.detail
+  return detail && typeof detail === 'object' ? detail.code : undefined
+}
+
+export const authApi = {
+  getCaptcha: () => request('/api/auth/captcha'),
+  register: (data) => request('/api/auth/register', { method: 'POST', body: data }),
+  verifyOtp: (data) => request('/api/auth/verify-otp', { method: 'POST', body: data }),
+  resendOtp: (data) => request('/api/auth/resend-otp', { method: 'POST', body: data }),
+  login: (data) => request('/api/auth/login', { method: 'POST', body: data }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  me: () => request('/api/auth/me'),
+  updateProfile: (data) => request('/api/auth/me', { method: 'PATCH', body: data }),
+  sessions: () => request('/api/auth/sessions'),
+  revokeSession: (id) => request(`/api/auth/sessions/${id}`, { method: 'DELETE' }),
+  revokeOtherSessions: () => request('/api/auth/sessions/revoke-others', { method: 'POST' }),
+  forgotPassword: (data) => request('/api/auth/forgot-password', { method: 'POST', body: data }),
+  resetPassword: (data) => request('/api/auth/reset-password', { method: 'POST', body: data }),
+  changePassword: (data) => request('/api/auth/change-password', { method: 'POST', body: data }),
+}
+
+export const onboardingApi = {
+  get: () => request('/api/onboarding'),
+  save: (data) => request('/api/onboarding', { method: 'PUT', body: data }),
+}
+
+export const dashboardApi = {
+  summary: () => request('/api/dashboard/summary'),
+}
+
+export const vaultApi = {
+  create: (data) => request('/api/vaults', { method: 'POST', body: data }),
+  list: () => request('/api/vaults'),
+  update: (id, data) => request(`/api/vaults/${id}`, { method: 'PATCH', body: data }),
+}
+
+export const PASSWORD_RULES = [
+  { key: 'length', label: 'At least 12 characters', test: (v) => v.length >= 12 },
+  { key: 'upper', label: 'One uppercase letter', test: (v) => /[A-Z]/.test(v) },
+  { key: 'lower', label: 'One lowercase letter', test: (v) => /[a-z]/.test(v) },
+  { key: 'number', label: 'One number', test: (v) => /\d/.test(v) },
+  { key: 'symbol', label: 'One special character', test: (v) => /[^A-Za-z0-9]/.test(v) },
+]
+
+export function passwordMeetsPolicy(value) {
+  return PASSWORD_RULES.every((rule) => rule.test(value))
+}

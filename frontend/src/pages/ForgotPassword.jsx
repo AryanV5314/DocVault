@@ -1,28 +1,52 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { KeyRound, ArrowRight, Mail, ShieldCheck, Check } from 'lucide-react'
+import { KeyRound, ArrowRight, Mail, ShieldCheck, Check, Clock } from 'lucide-react'
 import AuthLayout from '../components/AuthLayout'
-import { useUI } from '../ui'
+import Captcha from '../components/Captcha'
+import { authApi } from '../lib/authApi'
 
 export default function ForgotPassword() {
-  const { notify } = useUI()
-  const [email, setEmail] = useState('aryan.vaishnani@example.com')
-  const [sent, setSent] = useState(true)
+  const [email, setEmail] = useState('')
+  const [captcha, setCaptcha] = useState({ captchaId: '', answer: '' })
+  const [captchaKey, setCaptchaKey] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [sentTo, setSentTo] = useState('')
 
-  function submit(e) {
-    e.preventDefault()
-    if (!email) {
-      notify('Enter the email you signed up with')
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+
+    if (!email.trim()) {
+      setError('Enter the email you signed up with.')
       return
     }
-    setSent(true)
-    notify('Reset link sent to your email')
+    if (!captcha.captchaId || !captcha.answer) {
+      setError('Answer the quick check so we know it is you.')
+      return
+    }
+
+    setBusy(true)
+    try {
+      await authApi.forgotPassword({
+        email: email.trim(),
+        captcha_id: captcha.captchaId,
+        captcha_answer: captcha.answer,
+      })
+      setSentTo(email.trim())
+    } catch (err) {
+      setError(err.message || 'We could not send the link. Try again.')
+      setCaptcha({ captchaId: '', answer: '' })
+      setCaptchaKey((value) => value + 1)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <AuthLayout
-      step="NEXT · SET A NEW PASSWORD"
-      stamp="LINK VERIFIED"
+      step="ACCOUNT RECOVERY · EMAIL LINK"
+      stamp={sentTo ? 'LINK SENT' : 'SECURED'}
       back={{ to: '/login', label: 'Back to sign in' }}
       quote={
         <>
@@ -34,39 +58,50 @@ export default function ForgotPassword() {
       aside={
         <div className="reset-card">
           <span className="twofactor-icon"><ShieldCheck size={17} /></span>
-          <h3 className="serif">Choose a new password</h3>
-          <p className="reset-card-sub">For {email}</p>
+          <h3 className="serif">How recovery works</h3>
+          <p className="reset-card-sub">Three steps, each one guarded.</p>
 
-          <label className="reset-field">
-            <span className="eyebrow">NEW PASSWORD</span>
-            <input type="password" value="docvault-new-2026" readOnly />
-          </label>
-          <label className="reset-field">
-            <span className="eyebrow">CONFIRM PASSWORD</span>
-            <input type="password" value="docvault-new-2026" readOnly />
-          </label>
-
-          <div className="reset-checks">
-            <span><Check size={12} /> 12+ characters</span>
-            <span><Check size={12} /> A number</span>
-            <span><Check size={12} /> A symbol</span>
-            <span className="muted-check">○ Not used before</span>
+          <div className="recovery-steps">
+            <div className="recovery-step">
+              <span className="recovery-step-icon"><Mail size={14} /></span>
+              <div>
+                <strong>We email a single-use link</strong>
+                <span>The link is unique, hashed at rest and works once.</span>
+              </div>
+            </div>
+            <div className="recovery-step">
+              <span className="recovery-step-icon"><Clock size={14} /></span>
+              <div>
+                <strong>It expires in 30 minutes</strong>
+                <span>Unused links stop working automatically.</span>
+              </div>
+            </div>
+            <div className="recovery-step">
+              <span className="recovery-step-icon"><KeyRound size={14} /></span>
+              <div>
+                <strong>Every other session is signed out</strong>
+                <span>Changing the password revokes all device sessions.</span>
+              </div>
+            </div>
           </div>
 
-          <button className="btn btn-primary reset-btn" onClick={() => notify('Password reset and signed in')}>
-            Reset password and sign in
-          </button>
-          <p className="reset-note"><ShieldCheck size={13} /> You’ll be signed out on all other devices after the reset.</p>
+          <p className="reset-note"><ShieldCheck size={13} /> We never say whether an email is registered.</p>
         </div>
       }
     >
       <span className="auth-icon"><KeyRound size={18} strokeWidth={1.6} /></span>
       <h1 className="serif">Forgot your password?</h1>
       <p className="auth-sub">
-        Enter the email you signed up with. We’ll send a link to choose a new password.
+        Enter the email you signed up with. If an account exists, we’ll send a link to choose a new password.
       </p>
 
-      <form onSubmit={submit}>
+      {error && (
+        <div className="auth-alert" role="alert">
+          {error}
+        </div>
+      )}
+
+      <form onSubmit={submit} noValidate>
         <label className="auth-field auth-field-icon">
           <span className="eyebrow">Email</span>
           <span className="input-icon-wrap">
@@ -74,22 +109,28 @@ export default function ForgotPassword() {
             <input
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(event) => setEmail(event.target.value)}
               autoComplete="email"
+              placeholder="you@example.com"
             />
           </span>
         </label>
 
-        <button type="submit" className="btn btn-primary auth-submit">
-          Send reset link <ArrowRight size={15} />
+        <Captcha key={captchaKey} value={captcha} onChange={setCaptcha} label="Quick check" />
+
+        <button type="submit" className="btn btn-primary auth-submit" disabled={busy}>
+          {busy ? 'Sending…' : 'Send reset link'} <ArrowRight size={15} />
         </button>
 
-        {sent && (
+        {sentTo && (
           <div className="auth-success">
             <Check size={14} />
             <div>
               <strong>Link sent</strong>
-              <p>If an account exists for this email, the link arrives within a minute. It works once and expires in 30 minutes.</p>
+              <p>
+                If an account exists for <strong>{sentTo}</strong>, the link arrives within a minute. It works once
+                and expires in 30 minutes.
+              </p>
             </div>
           </div>
         )}

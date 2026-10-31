@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   ShieldCheck,
   Lock,
@@ -35,6 +36,9 @@ export default function Security() {
           <p className="page-sub">Your vault is protected. One thing to review: a new sign-in from Pune today.</p>
         </div>
         <div className="page-actions">
+          <Link to="/app/settings/security/password" className="btn btn-primary">
+            <Lock size={14} /> Change password
+          </Link>
           <button className="btn btn-white" onClick={() => notify('Audit log exported as CSV')}>
             <Download size={14} /> Export audit log
           </button>

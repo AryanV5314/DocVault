@@ -1,35 +1,46 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { Lock, Eye, EyeOff, ArrowRight, ShieldCheck } from 'lucide-react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Lock, Eye, EyeOff, ArrowRight, ShieldCheck, AlertTriangle, Check } from 'lucide-react'
 import Logo from '../components/Logo'
 import { useUI } from '../ui'
-
-const rules = [
-  { key: 'length', label: 'At least 12 characters', test: (v) => v.length >= 12 },
-  { key: 'upper', label: 'One uppercase letter', test: (v) => /[A-Z]/.test(v) },
-  { key: 'number', label: 'One number', test: (v) => /\d/.test(v) },
-  { key: 'symbol', label: 'One special character', test: (v) => /[^A-Za-z0-9]/.test(v) },
-]
+import { authApi, PASSWORD_RULES, passwordMeetsPolicy } from '../lib/authApi'
 
 export default function ResetPassword() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { notify } = useUI()
+  const token = new URLSearchParams(location.search).get('token') || ''
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
   const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
 
-  function submit(e) {
-    e.preventDefault()
-    if (!rules.every((r) => r.test(password))) {
-      notify('Your password does not meet every requirement yet')
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+
+    if (!passwordMeetsPolicy(password)) {
+      setError('Your password does not meet every requirement yet.')
       return
     }
     if (password !== confirm) {
-      notify('Passwords do not match')
+      setError('Passwords do not match.')
       return
     }
-    notify('Password reset. Sign in with your new password.')
-    navigate('/login')
+
+    setBusy(true)
+    try {
+      const result = await authApi.resetPassword({ token, password })
+      setDone(true)
+      notify(result.message)
+      window.setTimeout(() => navigate('/login', { replace: true }), 1200)
+    } catch (err) {
+      setError(err.message || 'We could not reset your password.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -40,61 +51,97 @@ export default function ResetPassword() {
       </header>
 
       <main className="reset-main">
-        <form className="reset-panel" onSubmit={submit}>
-          <span className="auth-icon"><Lock size={18} strokeWidth={1.6} /></span>
-          <span className="eyebrow reset-eyebrow">FINAL STEP · LINK VERIFIED</span>
-          <h1 className="serif">Set a new password</h1>
-          <p className="add-sub">Create a strong password for your DocVault account. Make sure it’s one you haven’t used before.</p>
+        {token ? (
+          <form className="reset-panel" onSubmit={submit} noValidate>
+            <span className="auth-icon"><Lock size={18} strokeWidth={1.6} /></span>
+            <span className="eyebrow reset-eyebrow">FINAL STEP · LINK VERIFIED</span>
+            <h1 className="serif">Set a new password</h1>
+            <p className="add-sub">
+              Create a strong password for your DocVault account. Make sure it’s one you haven’t used before.
+            </p>
 
-          <label className="auth-field">
-            <span className="eyebrow">New password</span>
-            <span className="password-wrap">
-              <input
-                type={show ? 'text' : 'password'}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter new password"
-                autoComplete="new-password"
-              />
-              <button type="button" className="eye-btn" onClick={() => setShow((v) => !v)} aria-label="Show password">
-                {show ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </span>
-          </label>
+            {error && (
+              <div className="auth-alert" role="alert">
+                {error}
+              </div>
+            )}
 
-          <label className="auth-field">
-            <span className="eyebrow">Confirm new password</span>
-            <span className="password-wrap">
-              <input
-                type={show ? 'text' : 'password'}
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                placeholder="Re-enter new password"
-                autoComplete="new-password"
-              />
-              <button type="button" className="eye-btn" onClick={() => setShow((v) => !v)} aria-label="Show password">
-                {show ? <EyeOff size={15} /> : <Eye size={15} />}
-              </button>
-            </span>
-          </label>
+            <label className="auth-field">
+              <span className="eyebrow">New password</span>
+              <span className="password-wrap">
+                <input
+                  type={show ? 'text' : 'password'}
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  placeholder="Enter new password"
+                  autoComplete="new-password"
+                />
+                <button
+                  type="button"
+                  className="eye-btn"
+                  onClick={() => setShow((value) => !value)}
+                  aria-label={show ? 'Hide password' : 'Show password'}
+                >
+                  {show ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </span>
+            </label>
 
-          <div className="password-rules">
-            <span className="eyebrow">Password requirements</span>
-            <div className="password-rules-grid">
-              {rules.map((r) => (
-                <span key={r.key} className={r.test(password) ? 'met' : ''}>
-                  <i /> {r.label}
-                </span>
-              ))}
+            <label className="auth-field">
+              <span className="eyebrow">Confirm new password</span>
+              <span className="password-wrap">
+                <input
+                  type={show ? 'text' : 'password'}
+                  value={confirm}
+                  onChange={(event) => setConfirm(event.target.value)}
+                  placeholder="Re-enter new password"
+                  autoComplete="new-password"
+                />
+              </span>
+            </label>
+
+            <div className="password-rules">
+              <span className="eyebrow">Password requirements</span>
+              <div className="password-rules-grid">
+                {PASSWORD_RULES.map((rule) => (
+                  <span key={rule.key} className={rule.test(password) ? 'met' : ''}>
+                    <i /> {rule.label}
+                  </span>
+                ))}
+              </div>
             </div>
+
+            <button type="submit" className="btn btn-primary auth-submit" disabled={busy || done}>
+              {done ? 'Password updated' : busy ? 'Resetting…' : 'Reset password'} <ArrowRight size={15} />
+            </button>
+
+            {done && (
+              <div className="auth-success">
+                <Check size={14} />
+                <div>
+                  <strong>Password updated</strong>
+                  <p>All other devices were signed out. Taking you to sign in…</p>
+                </div>
+              </div>
+            )}
+
+            <Link to="/login" className="reset-back"><span aria-hidden="true">‹</span> Back to sign in</Link>
+          </form>
+        ) : (
+          <div className="reset-panel">
+            <span className="auth-icon"><AlertTriangle size={18} strokeWidth={1.6} /></span>
+            <span className="eyebrow reset-eyebrow">LINK REQUIRED</span>
+            <h1 className="serif">This link is incomplete</h1>
+            <p className="add-sub">
+              Reset links are single-use and expire after 30 minutes. Request a fresh one and open it from your
+              email.
+            </p>
+            <Link to="/forgot-password" className="btn btn-primary auth-submit">
+              Request a new link <ArrowRight size={15} />
+            </Link>
+            <Link to="/login" className="reset-back"><span aria-hidden="true">‹</span> Back to sign in</Link>
           </div>
-
-          <button type="submit" className="btn btn-primary auth-submit">
-            Reset password <ArrowRight size={15} />
-          </button>
-
-          <Link to="/login" className="reset-back"><span aria-hidden="true">‹</span> Back to sign in</Link>
-        </form>
+        )}
 
         <aside className="reset-aside">
           <strong>Keep your account protected.</strong>

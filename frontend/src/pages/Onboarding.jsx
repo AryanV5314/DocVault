@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Check,
@@ -12,6 +12,8 @@ import {
 } from 'lucide-react'
 import Logo from '../components/Logo'
 import { useUI } from '../ui'
+import { onboardingApi, vaultApi } from '../lib/authApi'
+import { firstName, useSession } from '../lib/session'
 
 const TOTAL = 4
 
@@ -27,29 +29,104 @@ const categories = ['Identity', 'Education', 'Finance', 'Property', 'Medical']
 export default function Onboarding() {
   const navigate = useNavigate()
   const { notify } = useUI()
+  const { user } = useSession()
   const [step, setStep] = useState(1)
   const [useCase, setUseCase] = useState('personal')
   const [category, setCategory] = useState('Identity')
   const [newCategory, setNewCategory] = useState('')
+  const [saving, setSaving] = useState(false)
 
-  function next() {
-    if (step === TOTAL) {
-      notify('Vault ready. Welcome to DocVault.')
-      navigate('/app/dashboard')
-      return
+  // Restore the saved progress so a refresh or another device continues where
+  // the user left off instead of restarting the four steps.
+  useEffect(() => {
+    let active = true
+    onboardingApi
+      .get()
+      .then((state) => {
+        if (!active) return
+        setUseCase(state.use_case || 'personal')
+        if (state.selected_category) setCategory(state.selected_category)
+        setNewCategory(state.custom_category || '')
+        setStep(Math.min(TOTAL, Math.max(1, state.current_step || 1)))
+      })
+      .catch(() => {})
+    return () => {
+      active = false
     }
-    setStep((s) => Math.min(TOTAL, s + 1))
+  }, [])
+
+  function chosenCategory() {
+    return (newCategory.trim() || category).slice(0, 100)
   }
 
-  function back() {
-    setStep((s) => Math.max(1, s - 1))
+  async function persist(nextStep, extra = {}) {
+    const chosen = chosenCategory()
+    return onboardingApi.save({
+      use_case: useCase,
+      selected_category: chosen,
+      custom_category: newCategory.trim() || null,
+      current_step: nextStep,
+      ...extra,
+    })
+  }
+
+  async function ensureVault() {
+    try {
+      const vaults = await vaultApi.list()
+      if (vaults.length > 0) return
+      await vaultApi.create({
+        name: `${firstName(user) === 'there' ? 'My' : `${firstName(user)}'s`} vault`,
+        use_case: useCase,
+        categories: [chosenCategory()],
+        reminder_days: [30, 15, 7],
+      })
+    } catch {
+      // The vault can be created later; onboarding progress is already saved.
+    }
+  }
+
+  async function next() {
+    if (saving) return
+    setSaving(true)
+    try {
+      if (step === TOTAL) {
+        await persist(TOTAL, { is_completed: true })
+        await ensureVault()
+        notify('Vault ready. Welcome to DocVault.')
+        navigate('/app/dashboard')
+        return
+      }
+      const target = Math.min(TOTAL, step + 1)
+      await persist(target)
+      setStep(target)
+    } catch (err) {
+      notify(err.message || 'Could not save your progress. Try again.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function back() {
+    if (saving || step === 1) return
+    const target = Math.max(1, step - 1)
+    setSaving(true)
+    try {
+      await persist(target)
+      setStep(target)
+    } catch (err) {
+      notify(err.message || 'Could not save your progress. Try again.')
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <div className="onboarding-page">
       <header className="onboarding-top">
         <Logo />
-        <span className="onboarding-save">Your progress is saved automatically</span>
+        <span className="onboarding-save">
+          {saving ? 'Saving your progress…' : 'Your progress is saved automatically'}
+        </span>
       </header>
 
       <main className="onboarding-main">
@@ -69,7 +146,7 @@ export default function Onboarding() {
             {step === 1 && (
               <>
                 <span className="onboarding-mark"><span className="logo-mark"><span className="logo-ring" /></span></span>
-                <h1 className="serif">Welcome, Aryan.<br />Let’s set up your vault.</h1>
+                <h1 className="serif">Welcome, {firstName(user)}.<br />Let’s set up your vault.</h1>
                 <p className="onboarding-sub">It takes about two minutes. You can change everything later.</p>
                 <ul className="onboarding-checks">
                   <li><Check size={13} /> Documents are encrypted before they leave your device</li>
@@ -113,10 +190,10 @@ export default function Onboarding() {
                       {c}
                     </button>
                   ))}
-                  <button onClick={() => setNewCategory('Custom')}>+ Custom</button>
+                  <button onClick={() => setNewCategory("")}>+ Custom</button>
                 </div>
                 <div className="category-preview">
-                  <span><span className="cat-square" /> {category}</span>
+                  <span><span className="cat-square" /> {chosenCategory()}</span>
                   <small>NEW · default reminder 30 / 15 / 7 days</small>
                 </div>
                 <label className="field onboarding-field">
@@ -151,10 +228,10 @@ export default function Onboarding() {
           </div>
 
           <div className="onboarding-actions">
-            <button className="onboarding-skip" onClick={() => (step === 1 ? navigate('/app/dashboard') : back())}>
+            <button className="onboarding-skip" onClick={() => (step === 1 ? navigate('/app/dashboard') : back())} disabled={saving}>
               {step === 1 ? 'Skip setup' : 'Back'}
             </button>
-            <button className="btn btn-primary onboarding-next" onClick={next}>
+            <button className="btn btn-primary onboarding-next" onClick={next} disabled={saving}>
               {step === 1 ? 'Get started' : step === 2 ? 'Continue' : step === 3 ? 'Create and continue' : 'Review extracted fields'}
               <ArrowRight size={14} />
             </button>

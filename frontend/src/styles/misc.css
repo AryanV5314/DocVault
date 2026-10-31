@@ -32,6 +32,21 @@ body ::-webkit-scrollbar-thumb:hover {
   border: 3px solid transparent;
 }
 
+.session-loading {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+}
+
+.session-loading .state-spinner {
+  width: 34px;
+  height: 34px;
+  border-width: 2px;
+  border-color: #dfe2e0;
+  border-top-color: var(--accent);
+}
+
 .sr-only {
   position: absolute;
   width: 1px;
