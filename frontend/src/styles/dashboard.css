@@ -323,3 +323,14 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dash-empty {
+  padding: 34px 24px;
+  text-align: center;
+}
+
+.dash-empty p {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}

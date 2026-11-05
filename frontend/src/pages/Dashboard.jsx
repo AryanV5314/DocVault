@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
@@ -13,9 +14,19 @@ import {
   Check,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
-import { dashboardExpiries, recentDocs } from '../data'
+import { dashboardApi } from '../lib/authApi'
+import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { firstName, useSession } from '../lib/session'
+import { formatBytes, formatDate, formatNumber } from '../lib/format'
 
-const rowIcons = [Car, HeartPulse, ImageIcon, Car, FileText, ImageIcon, GraduationCap]
+const categoryIcons = {
+  identity: ImageIcon,
+  medical: HeartPulse,
+  vehicle: Car,
+  education: GraduationCap,
+  finance: FileText,
+  property: FileText,
+}
 
 const activities = [
   {
@@ -59,45 +70,105 @@ const activities = [
 
 export default function Dashboard() {
   const navigate = useNavigate()
+  const { user } = useSession()
+  const [summary, setSummary] = useState(null)
+  const [documents, setDocuments] = useState([])
+
+  useEffect(() => {
+    let active = true
+    dashboardApi
+      .summary()
+      .then((data) => {
+        if (active) setSummary(data)
+      })
+      .catch(() => {})
+    documentsApi
+      .list({ limit: 8 })
+      .then((data) => {
+        if (active) setDocuments(data?.documents || [])
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const total = summary?.documents_total ?? 0
+  const addedThisWeek = summary?.documents_added_this_week ?? 0
+  const expiring = summary?.expiring_in_30_days ?? 0
+  const expired = summary?.documents_expired ?? 0
+  const shares = summary?.active_share_links ?? 0
+  const sharesExpiring = summary?.shares_expiring_24h ?? 0
+  const storageUsed = summary?.storage_used_bytes ?? 0
+  const storageLimit = summary?.storage_limit_bytes ?? 0
+  const storageDisplay =
+    storageUsed >= 1024 ** 3
+      ? { value: (storageUsed / 1024 ** 3).toFixed(1), unit: 'GB' }
+      : { value: storageUsed ? Math.max(1, Math.round(storageUsed / (1024 * 1024))) : 0, unit: 'MB' }
+  const expiryRows = documents
+    .filter((doc) => doc.expiry_date)
+    .sort((a, b) => a.expiry_date.localeCompare(b.expiry_date))
+    .slice(0, 6)
+
+  function expiryLabel(doc) {
+    const days = doc.days_until_expiry
+    if (doc.status === 'expired') return days === null ? 'Expired' : `${Math.abs(days)}d overdue`
+    if (days === 0) return 'Today'
+    return days === null ? '—' : `in ${days} days`
+  }
+
+  const subline = !summary
+    ? 'Loading your vault statistics…'
+    : expiring > 0
+      ? `${expiring} document${expiring === 1 ? ' needs' : 's need'} attention in the next 30 days. Everything else is filed and encrypted.`
+      : total > 0
+        ? 'Nothing is due for renewal in the next 30 days. Everything is filed and encrypted.'
+        : 'Your vault is empty. Upload a document and DocVault will track its dates for you.'
 
   return (
     <AppShell>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Good morning, Aryan.</h1>
-          <p className="page-sub">
-            Four documents need attention in the next 30 days. Everything else is filed and encrypted.
-          </p>
+          <h1 className="page-title">Good morning, {firstName(user)}.</h1>
+          <p className="page-sub">{subline}</p>
         </div>
         <span className="vault-stamp">
           Vault synced
           <br />
-          03 Nov 2026
+          {formatDate(new Date().toISOString())}
         </span>
       </div>
 
       <div className="stat-grid">
         <div className="stat-card">
           <div className="stat-label">Total documents</div>
-          <div className="stat-value">47</div>
-          <div className="stat-foot"><span className="up">+3</span> added this week</div>
+          <div className="stat-value">{formatNumber(total)}</div>
+          <div className="stat-foot">
+            {addedThisWeek > 0 ? <><span className="up">+{addedThisWeek}</span> added this week</> : 'None added in the last 7 days'}
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Expiring in 30 days</div>
-          <div className="stat-value amber-text">4</div>
-          <div className="stat-foot">1 already expired</div>
+          <div className={`stat-value ${expiring > 0 ? 'amber-text' : ''}`}>{formatNumber(expiring)}</div>
+          <div className="stat-foot">
+            {expired > 0 ? `${expired} already expired` : 'No expired documents'}
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Active share links</div>
-          <div className="stat-value">6</div>
-          <div className="stat-foot">2 expire within 24 hours</div>
+          <div className="stat-value">{formatNumber(shares)}</div>
+          <div className="stat-foot">
+            {sharesExpiring > 0 ? `${sharesExpiring} expire within 24 hours` : 'None expiring in the next 24 hours'}
+          </div>
         </div>
         <div className="stat-card">
           <div className="stat-label">Storage used</div>
           <div className="stat-value">
-            4.2<small>GB</small>
+            {storageDisplay.value}<small>{storageDisplay.unit}</small>
           </div>
-          <div className="stat-foot">AES-256 · stored in S3 ap-south-1</div>
+          <div className="stat-foot">
+            {storageLimit > 0 ? `of ${formatBytes(storageLimit)} included` : 'Encrypted at rest'}
+          </div>
         </div>
       </div>
 
@@ -110,31 +181,46 @@ export default function Dashboard() {
             </Link>
           </div>
           <div className="expiry-table">
-            {dashboardExpiries.map((row, i) => {
-              const Icon = rowIcons[i]
+            {total === 0 && (
+              <div className="dash-empty">
+                <p>No documents yet. Upload one to start tracking expiry dates.</p>
+                <button className="btn btn-primary btn-sm" onClick={() => navigate('/app/upload')}>
+                  Upload a document
+                </button>
+              </div>
+            )}
+            {total > 0 && expiryRows.length === 0 && (
+              <div className="dash-empty">
+                <p>No expiry dates on file yet.</p>
+              </div>
+            )}
+            {expiryRows.map((doc) => {
+              const Icon = categoryIcons[doc.category?.toLowerCase()] || FileText
+              const tone = doc.status === 'expired' ? 'red' : doc.status === 'expiring' ? 'amber' : 'green'
+              const label = doc.status === 'expired' ? 'Expired' : doc.status === 'expiring' ? 'Expiring' : 'Valid'
               return (
                 <button
                   className="expiry-row"
-                  key={row.name}
-                  onClick={() => navigate(row.name.startsWith('Passport') ? '/app/documents/passport' : '/app/documents')}
+                  key={doc.public_id}
+                  onClick={() => navigate('/app/documents')}
                 >
                   <span className="row-doc-icon">
                     <Icon size={15} strokeWidth={1.7} />
                   </span>
                   <span className="row-doc">
-                    <strong>{row.name}</strong>
-                    <small>{row.meta}</small>
+                    <strong>{doc.name}</strong>
+                    <small>{doc.original_filename ? `${formatFileSize(doc.file_size_bytes)} · ${doc.file_type?.toUpperCase()}` : 'Encrypted file'}</small>
                   </span>
-                  <span className="row-category">{row.category}</span>
+                  <span className="row-category">{doc.category || 'Other'}</span>
                   <span className="row-date">
-                    <strong>{row.date}</strong>
-                    <small>{row.sub}</small>
+                    <strong>{formatDate(`${doc.expiry_date}T00:00:00`)}</strong>
+                    <small>{expiryLabel(doc)}</small>
                   </span>
-                  <span className={`pill ${row.status === 'Expired' ? 'red' : row.status === 'Expiring' ? 'amber' : 'green'}`}>
+                  <span className={`pill ${tone}`}>
                     <span className="dot" style={{ background: 'currentColor' }} />
-                    {row.status}
+                    {label}
                   </span>
-                  <span className="row-action">{row.action}</span>
+                  <span className="row-action">Open</span>
                 </button>
               )
             })}
@@ -182,17 +268,23 @@ export default function Dashboard() {
           </Link>
         </div>
         <div className="recent-grid">
-          {recentDocs.map((doc) => (
-            <button className="recent-doc" key={doc.name} onClick={() => navigate('/app/documents')}>
-              <span className={`doc-thumb ${doc.type === 'id' ? 'photo' : ''}`}>
+          {total === 0 && (
+            <div className="dash-empty">
+              <p>Recently added documents will appear here.</p>
+            </div>
+          )}
+          {documents.slice(0, 4).map((doc) => (
+            <button className="recent-doc" key={doc.public_id} onClick={() => navigate('/app/documents')}>
+              <span className="doc-thumb">
                 <span className="thumb-line w60" />
                 <span className="thumb-line w80" />
                 <span className="thumb-line w45" />
                 <span className="thumb-line w70" />
-                {doc.type === 'id' && <span className="thumb-photo" />}
               </span>
               <span className="recent-name">{doc.name}</span>
-              <span className="recent-meta">{doc.meta}</span>
+              <span className="recent-meta">
+                {formatFileSize(doc.file_size_bytes)} · {(doc.category || doc.file_type || 'FILE').toUpperCase()}
+              </span>
             </button>
           ))}
         </div>

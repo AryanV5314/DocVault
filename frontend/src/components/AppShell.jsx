@@ -20,6 +20,15 @@ import {
 import Logo from './Logo'
 import { categories } from '../data'
 import { useUI } from '../ui'
+import { dashboardApi } from '../lib/authApi'
+import { initials, useSession } from '../lib/session'
+import { formatBytes, formatCount } from '../lib/format'
+
+function storageLabel(bytes) {
+  if (!bytes) return '0 MB'
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`
+}
 
 const personalNav = [
   { label: 'Dashboard', to: '/app/dashboard', icon: LayoutGrid },
@@ -44,7 +53,39 @@ export function Sidebar({ vault = 'personal' }) {
   const location = useLocation()
   const navigate = useNavigate()
   const team = vault === 'team'
-  const nav = team ? teamNav : personalNav
+  const { user } = useSession()
+  const [counts, setCounts] = useState(null)
+
+  useEffect(() => {
+    if (team) return undefined
+    let active = true
+    dashboardApi
+      .summary()
+      .then((data) => {
+        if (active) setCounts(data)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [team])
+
+  const storageUsed = counts?.storage_used_bytes ?? 0
+  const storageLimit = counts?.storage_limit_bytes ?? 0
+
+  const nav = (team ? teamNav : personalNav).map((item) => {
+    if (team || !counts) return item
+    if (item.label === 'Documents') {
+      return { ...item, count: counts.documents_total ? formatCount(counts.documents_total) : undefined }
+    }
+    if (item.label === 'Expiry tracker') {
+      return { ...item, count: counts.expiring_in_30_days ? formatCount(counts.expiring_in_30_days) : undefined }
+    }
+    if (item.label === 'Shared links') {
+      return { ...item, count: counts.active_share_links ? formatCount(counts.active_share_links) : undefined }
+    }
+    return item
+  })
   const activeCategory = location.pathname.includes('/documents/identity') ? 'Identity' : null
   const activePath = location.pathname
 
@@ -56,9 +97,9 @@ export function Sidebar({ vault = 'personal' }) {
         </Link>
 
         <button className="vault-switcher">
-          <span className={`avatar ${team ? 'accent' : ''}`}>{team ? 'PS' : 'AV'}</span>
+          <span className={`avatar ${team ? 'accent' : ''}`}>{team ? 'PS' : initials(user)}</span>
           <span className="vault-name">
-            <strong>{team ? 'Patel & Shah CA' : "Aryan's vault"}</strong>
+            <strong>{team ? 'Patel & Shah CA' : `${(user?.display_name || user?.name || 'My').split(' ')[0]}'s vault`}</strong>
             <span>{team ? 'Team · 6 members' : 'Personal · Free plan'}</span>
           </span>
           <ChevronsUpDown size={13} className="vault-caret" />
@@ -106,9 +147,7 @@ export function Sidebar({ vault = 'personal' }) {
               <button
                 key={cat.name}
                 className={`side-item category ${activeCategory === cat.name ? 'active' : ''}`}
-                onClick={() => {
-                  if (cat.name === 'Identity') navigate('/app/documents/identity')
-                }}
+                onClick={() => navigate(`/app/documents/${cat.name.toLowerCase()}`)}
               >
                 <span className="cat-square" />
                 <span className="side-label">{cat.name}</span>
@@ -127,9 +166,17 @@ export function Sidebar({ vault = 'personal' }) {
             </span>
           </div>
           <div className="progress">
-            <span style={{ width: team ? '68%' : '42%' }} />
+            <span
+              style={{
+                width: team ? '68%' : `${storageLimit ? Math.min(100, Math.round((storageUsed / storageLimit) * 100)) : 0}%`,
+              }}
+            />
           </div>
-          <div className="storage-meta">{team ? '68 GB of 100 GB used' : '4.2 GB of 10 GB used'}</div>
+          <div className="storage-meta">
+            {team
+              ? '68 GB of 100 GB used'
+              : `${storageLabel(storageUsed)} of ${formatBytes(storageLimit)} used`}
+          </div>
         </div>
         <NavLink to="/app/security" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
           <Shield size={15} strokeWidth={1.7} />
@@ -152,6 +199,7 @@ export function Sidebar({ vault = 'personal' }) {
 export function Topbar({ variant = 'app' }) {
   const { openSearch } = useUI()
   const navigate = useNavigate()
+  const { user, signOut } = useSession()
   const [menu, setMenu] = useState(false)
   const wrap = useRef(null)
 
@@ -190,7 +238,7 @@ export function Topbar({ variant = 'app' }) {
             <span className="dot" style={{ background: 'var(--green)' }} /> All systems operational
           </div>
           <button className="avatar" onClick={() => navigate('/app/dashboard')}>
-            AV
+            {initials(user)}
           </button>
         </div>
       ) : (
@@ -204,15 +252,15 @@ export function Topbar({ variant = 'app' }) {
           </button>
           <div className="avatar-wrap" ref={wrap}>
             <button className="avatar" onClick={() => setMenu((v) => !v)}>
-              AV
+              {initials(user)}
             </button>
             {menu && (
               <div className="profile-menu fade-up">
                 <div className="profile-head">
-                  <span className="avatar">AV</span>
+                  <span className="avatar">{initials(user)}</span>
                   <div>
-                    <strong>Aryan Vaishnani</strong>
-                    <span>aryan.vaishnani@example.com</span>
+                    <strong>{user?.name || 'Your account'}</strong>
+                    <span>{user?.email || ''}</span>
                   </div>
                 </div>
                 <button onClick={() => { navigate('/app/settings/profile'); setMenu(false) }}>
@@ -225,7 +273,14 @@ export function Topbar({ variant = 'app' }) {
                   <Users size={13} /> Team
                 </button>
                 <div className="menu-sep" />
-                <button onClick={() => navigate('/login')} className="danger">
+                <button
+                  onClick={async () => {
+                    setMenu(false)
+                    await signOut()
+                    navigate('/login', { replace: true })
+                  }}
+                  className="danger"
+                >
                   Sign out
                 </button>
               </div>
