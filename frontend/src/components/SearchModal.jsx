@@ -75,7 +75,7 @@ export default function SearchModal({ onClose }) {
       if (e.key === 'Enter' && filtered[0]) {
         const target = filtered[selected] || filtered[0]
         onClose()
-        navigate(target.id === 'rental' || target.id === 'health' ? '/app/documents' : '/app/documents/passport')
+        navigate(target.id === 'rental' || target.id === 'health' ? '/app/documents' : '/app/documents')
       }
     }
     window.addEventListener('keydown', onKey)
@@ -132,7 +132,7 @@ export default function SearchModal({ onClose }) {
                   onMouseEnter={() => setSelected(i)}
                   onClick={() => {
                     onClose()
-                    navigate(r.id === 'passport' ? '/app/documents/passport' : '/app/documents')
+                    navigate(r.id === 'passport' ? '/app/documents' : '/app/documents')
                   }}
                 >
                   <span className="result-icon">

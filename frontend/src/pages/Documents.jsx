@@ -1,58 +1,90 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
-  FolderPlus,
   LayoutGrid,
   List,
   ChevronDown,
-  Share2,
-  Folder,
   Download,
-  Tag,
   Trash2,
   X,
   Check,
-  Link2,
   Image as ImageIcon,
   FileText,
   MoreVertical,
   Eye,
-  PenLine,
-  Star,
-  History,
-  ArrowRight,
+  Search,
+  Upload,
+  ShieldCheck,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
-import { documents as seedDocs } from '../data'
 import { useUI } from '../ui'
+import { dashboardApi } from '../lib/authApi'
+import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { formatDate } from '../lib/format'
 
-const filters = [
-  { label: 'All', count: 12 },
-  { label: 'Valid', count: 9 },
-  { label: 'Expiring', count: 2 },
-  { label: 'Expired', count: 1 },
+const statusOptions = [
+  { key: 'all', label: 'All' },
+  { key: 'valid', label: 'Valid' },
+  { key: 'expiring', label: 'Expiring' },
+  { key: 'expired', label: 'Expired' },
 ]
 
-const menuItems = [
-  { label: 'Open', icon: Eye },
-  { label: 'Rename', icon: PenLine },
-  { label: 'Move to…', icon: Folder },
-  { label: 'Share', icon: Share2 },
-  { label: 'Download', icon: Download },
-  { label: 'Add to favorites', icon: Star },
-  { label: 'Version history', icon: History },
-  { label: 'Move to trash', icon: Trash2, danger: true },
-]
+const categorySlugs = {
+  identity: 'Identity',
+  education: 'Education',
+  finance: 'Finance',
+  property: 'Property',
+  medical: 'Medical',
+  vehicle: 'Vehicle',
+}
 
-export default function Documents({ category = 'Identity' }) {
+function docIcon(doc) {
+  return doc.file_type === 'pdf' ? FileText : ImageIcon
+}
+
+function statusTone(status) {
+  return status === 'expired' ? 'red' : status === 'expiring' ? 'amber' : 'green'
+}
+
+function statusLabel(status) {
+  return status === 'expired' ? 'Expired' : status === 'expiring' ? 'Expiring' : 'Valid'
+}
+
+function daysLabel(doc) {
+  if (doc.days_until_expiry === null || doc.days_until_expiry === undefined) return 'No expiry'
+  if (doc.days_until_expiry < 0) return `${Math.abs(doc.days_until_expiry)}d overdue`
+  if (doc.days_until_expiry === 0) return 'Expires today'
+  return `in ${doc.days_until_expiry} days`
+}
+
+export default function Documents({ category }) {
   const navigate = useNavigate()
-  const { openShare, notify } = useUI()
-  const [docs, setDocs] = useState(seedDocs)
-  const [selected, setSelected] = useState(['aadhaar', 'passport'])
+  const { notify } = useUI()
+  const [docs, setDocs] = useState([])
+  const [total, setTotal] = useState(0)
+  const [summary, setSummary] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [selected, setSelected] = useState([])
   const [openMenu, setOpenMenu] = useState(null)
   const [view, setView] = useState('list')
-  const [filter, setFilter] = useState('All')
+  const [filter, setFilter] = useState('all')
+  const [activeCategory, setActiveCategory] = useState(category ? category.toLowerCase() : 'all')
+  const [sort, setSort] = useState('recent')
+  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState('')
+  const [categories, setCategories] = useState([])
+  const [busy, setBusy] = useState(false)
   const menuRef = useRef(null)
+
+  useEffect(() => {
+    setActiveCategory(category ? category.toLowerCase() : 'all')
+  }, [category])
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(query.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [query])
 
   useEffect(() => {
     function onDoc(e) {
@@ -62,42 +94,122 @@ export default function Documents({ category = 'Identity' }) {
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
 
-  const visible = docs.filter((d) => {
-    if (filter === 'Valid') return d.status === 'Valid'
-    if (filter === 'Expiring') return d.status === 'Expiring'
-    if (filter === 'Expired') return d.status === 'Expired'
-    return true
-  })
+  useEffect(() => {
+    documentsApi
+      .categories()
+      .then((rows) => setCategories(Array.isArray(rows) ? rows : []))
+      .catch(() => setCategories([]))
+    dashboardApi
+      .summary()
+      .then(setSummary)
+      .catch(() => {})
+  }, [])
+
+  const refreshSummary = useCallback(() => {
+    dashboardApi
+      .summary()
+      .then(setSummary)
+      .catch(() => {})
+  }, [])
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await documentsApi.list({
+        q: search || undefined,
+        category: activeCategory !== 'all' ? activeCategory : undefined,
+        status: filter !== 'all' ? filter : undefined,
+        limit: 100,
+      })
+      setDocs(data?.documents || [])
+      setTotal(data?.total || 0)
+    } catch (err) {
+      setDocs([])
+      setTotal(0)
+      setError(err.message || 'Could not load your documents.')
+    } finally {
+      setLoading(false)
+    }
+  }, [search, activeCategory, filter])
+
+  useEffect(() => {
+    load()
+  }, [load])
+
+  useEffect(() => {
+    setSelected([])
+    setOpenMenu(null)
+  }, [search, activeCategory, filter])
+
+  const sorted = useMemo(() => {
+    const list = [...docs]
+    if (sort === 'name') return list.sort((a, b) => a.name.localeCompare(b.name))
+    if (sort === 'expiry') {
+      return list.sort((a, b) => {
+        if (!a.expiry_date) return 1
+        if (!b.expiry_date) return -1
+        return a.expiry_date.localeCompare(b.expiry_date)
+      })
+    }
+    return list
+  }, [docs, sort])
+
+  const validCount = summary
+    ? Math.max(0, summary.documents_total - summary.expiring_in_30_days - summary.documents_expired)
+    : 0
+  const counts = {
+    all: summary?.documents_total ?? 0,
+    valid: validCount,
+    expiring: summary?.expiring_in_30_days ?? 0,
+    expired: summary?.documents_expired ?? 0,
+  }
+
+  const heading = category || 'All documents'
+  const visibleBytes = docs.reduce((sum, doc) => sum + (doc.file_size_bytes || 0), 0)
 
   function toggle(id) {
-    setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]))
+    setSelected((list) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]))
   }
 
-  function onMenu(label, doc) {
+  async function removeDoc(doc) {
     setOpenMenu(null)
-    if (label === 'Open' || label === 'Version history') {
-      navigate(doc.id === 'passport' ? '/app/documents/passport' : '/app/documents')
-    } else if (label === 'Share') {
-      openShare({ name: doc.name, meta: `${doc.meta.split(' · ')[0]} · ${doc.size} · ${doc.category}`, type: doc.type })
-    } else if (label === 'Move to trash') {
-      setDocs((list) => list.filter((d) => d.id !== doc.id))
-      setSelected((s) => s.filter((x) => x !== doc.id))
-      notify('Moved to trash')
-    } else {
-      notify(`${label} — ${doc.name}`)
+    setBusy(true)
+    try {
+      await documentsApi.remove(doc.public_id)
+      setDocs((list) => list.filter((item) => item.public_id !== doc.public_id))
+      setTotal((count) => Math.max(0, count - 1))
+      setSelected((list) => list.filter((id) => id !== doc.public_id))
+      refreshSummary()
+      notify('Document moved to trash')
+    } catch (err) {
+      notify(err.message || 'Could not delete that document.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  function bulk(label) {
-    if (label === 'Delete') {
-      setDocs((list) => list.filter((d) => !selected.includes(d.id)))
+  async function removeSelected() {
+    if (!selected.length) return
+    setBusy(true)
+    const ids = [...selected]
+    try {
+      await Promise.all(ids.map((id) => documentsApi.remove(id)))
+      setDocs((list) => list.filter((doc) => !ids.includes(doc.public_id)))
+      setTotal((count) => Math.max(0, count - ids.length))
       setSelected([])
-      notify('Moved to trash')
-    } else if (label === 'Share') {
-      openShare()
-    } else {
-      notify(`${label} ${selected.length} documents`)
+      refreshSummary()
+      notify(`${ids.length} document${ids.length === 1 ? '' : 's'} moved to trash`)
+    } catch (err) {
+      notify(err.message || 'Could not delete the selected documents.')
+      await load()
+    } finally {
+      setBusy(false)
     }
+  }
+
+  function download(doc) {
+    window.open(documentsApi.downloadUrl(doc.public_id), '_blank', 'noopener')
   }
 
   return (
@@ -106,16 +218,19 @@ export default function Documents({ category = 'Identity' }) {
         <div>
           <div className="crumbs">
             <Link to="/app/documents">Documents</Link>
-            <span className="sep">›</span>
-            <span>{category}</span>
+            {category && (
+              <>
+                <span className="sep">›</span>
+                <span>{category}</span>
+              </>
+            )}
           </div>
-          <h1 className="page-title">{category}</h1>
-          <p className="page-sub">12 documents · 38.4 MB · last changed today</p>
+          <h1 className="page-title">{heading}</h1>
+          <p className="page-sub">
+            {loading ? 'Loading your vault…' : `${total} document${total === 1 ? '' : 's'} · ${formatFileSize(visibleBytes)} · AES-256 encrypted`}
+          </p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-white" onClick={() => notify('New folder created')}>
-            <FolderPlus size={14} /> New folder
-          </button>
           <div className="view-toggle">
             <button className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} aria-label="Grid view">
               <LayoutGrid size={15} />
@@ -124,95 +239,161 @@ export default function Documents({ category = 'Identity' }) {
               <List size={15} />
             </button>
           </div>
+          <button className="btn btn-primary" onClick={() => navigate('/app/upload')}>
+            <Upload size={14} /> Upload document
+          </button>
         </div>
       </div>
 
-      <div className="docs-toolbar">
+      <div className="docs-toolbar docs-toolbar-real">
+        <label className="docs-search">
+          <Search size={14} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search by name, file or note…"
+            aria-label="Search documents"
+          />
+          {query && (
+            <button className="docs-search-clear" onClick={() => setQuery('')} aria-label="Clear search">
+              <X size={13} />
+            </button>
+          )}
+        </label>
+
         <div className="filter-chips">
-          {filters.map((f) => (
+          {statusOptions.map((option) => (
             <button
-              key={f.label}
-              className={`filter-chip ${filter === f.label ? 'active' : ''}`}
-              onClick={() => setFilter(f.label)}
+              key={option.key}
+              className={`filter-chip ${filter === option.key ? 'active' : ''}`}
+              onClick={() => setFilter(option.key)}
             >
-              {f.label}
-              <span>{f.count}</span>
+              {option.label}
+              <span>{counts[option.key]}</span>
             </button>
           ))}
         </div>
+
         <div className="docs-selects">
-          <button className="select-btn">
-            Type: All <ChevronDown size={13} />
-          </button>
-          <button className="select-btn">
-            Sort: Recently modified <ChevronDown size={13} />
-          </button>
+          <label className="docs-select">
+            <span>Category</span>
+            <select value={activeCategory} onChange={(e) => setActiveCategory(e.target.value)}>
+              <option value="all">All categories</option>
+              {(categories.length
+                ? categories
+                : Object.entries(categorySlugs).map(([slug, name]) => ({ slug, name }))
+              ).map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={12} />
+          </label>
+          <label className="docs-select">
+            <span>Sort</span>
+            <select value={sort} onChange={(e) => setSort(e.target.value)}>
+              <option value="recent">Recently added</option>
+              <option value="expiry">Expiry date</option>
+              <option value="name">Name</option>
+            </select>
+            <ChevronDown size={12} />
+          </label>
         </div>
       </div>
 
       {selected.length > 0 && (
         <div className="selection-bar fade-up">
           <span className="selection-count">{selected.length} selected</span>
-          {[
-            ['Share', Share2],
-            ['Move', Folder],
-            ['Download', Download],
-            ['Add tag', Tag],
-            ['Delete', Trash2],
-          ].map(([label, Icon]) => (
-            <button
-              key={label}
-              className={`selection-action ${label === 'Delete' ? 'danger' : ''}`}
-              onClick={() => bulk(label)}
-            >
-              <Icon size={14} /> {label}
-            </button>
-          ))}
+          <button className="selection-action danger" onClick={removeSelected} disabled={busy}>
+            <Trash2 size={14} /> {busy ? 'Moving…' : 'Delete'}
+          </button>
           <button className="selection-clear" onClick={() => setSelected([])}>
             <X size={14} /> Clear
           </button>
         </div>
       )}
 
-      {view === 'list' ? (
+      {error && (
+        <div className="docs-error">
+          {error}
+          <button className="btn btn-white btn-sm" onClick={load}>Try again</button>
+        </div>
+      )}
+
+      {!error && loading && (
+        <section className="panel docs-panel">
+          <div className="docs-loading">Loading documents…</div>
+        </section>
+      )}
+
+      {!error && !loading && docs.length === 0 && (
+        <section className="panel docs-empty">
+          <span className="docs-empty-icon"><ShieldCheck size={22} /></span>
+          <h2>{search || filter !== 'all' || activeCategory !== 'all' ? 'No documents match this view' : 'Your vault is empty'}</h2>
+          <p>
+            {search || filter !== 'all' || activeCategory !== 'all'
+              ? 'Try a different search, status or category.'
+              : 'Upload your first document. It is encrypted with AES-256 before it reaches storage.'}
+          </p>
+          {search || filter !== 'all' || activeCategory !== 'all' ? (
+            <button
+              className="btn btn-white btn-sm"
+              onClick={() => {
+                setQuery('')
+                setFilter('all')
+                setActiveCategory('all')
+              }}
+            >
+              Clear filters
+            </button>
+          ) : (
+            <button className="btn btn-primary btn-sm" onClick={() => navigate('/app/upload')}>
+              <Upload size={13} /> Upload a document
+            </button>
+          )}
+        </section>
+      )}
+
+      {!error && !loading && docs.length > 0 && view === 'list' && (
         <section className="panel docs-panel">
           <div className="docs-table">
             <div className="docs-thead">
               <span className="check-cell">
                 <button
-                  className={`checkbox small ${selected.length === visible.length ? 'checked' : ''}`}
-                  onClick={() => setSelected(selected.length === visible.length ? [] : visible.map((d) => d.id))}
+                  className={`checkbox small ${selected.length === sorted.length ? 'checked' : ''}`}
+                  onClick={() => setSelected(selected.length === sorted.length ? [] : sorted.map((d) => d.public_id))}
                   aria-label="Select all"
                 >
-                  {selected.length === visible.length && <Check size={9} />}
+                  {selected.length === sorted.length && <Check size={9} />}
                 </button>
               </span>
               <span />
               <span>Name</span>
-              <span>Tags</span>
+              <span>Category</span>
               <span>Expiry</span>
               <span>Status</span>
               <span>Size</span>
-              <span>Modified</span>
+              <span>Added</span>
               <span />
             </div>
 
-            {visible.map((doc) => {
-              const Icon = doc.type === 'pdf' ? FileText : ImageIcon
-              const isSel = selected.includes(doc.id)
+            {sorted.map((doc) => {
+              const Icon = docIcon(doc)
+              const isSel = selected.includes(doc.public_id)
               return (
                 <div
                   className={`docs-tr ${isSel ? 'selected' : ''}`}
-                  key={doc.id}
+                  key={doc.public_id}
                   onClick={(e) => {
                     if (e.target.closest('button')) return
-                    if (doc.id === 'passport') navigate('/app/documents/passport')
+                    navigate(`/app/documents/${doc.public_id}`)
                   }}
                 >
                   <span className="check-cell">
                     <button
                       className={`checkbox small ${isSel ? 'checked' : ''}`}
-                      onClick={() => toggle(doc.id)}
+                      onClick={() => toggle(doc.public_id)}
                       aria-label={`Select ${doc.name}`}
                     >
                       {isSel && <Check size={9} />}
@@ -222,42 +403,43 @@ export default function Documents({ category = 'Identity' }) {
                     <Icon size={15} strokeWidth={1.7} />
                   </span>
                   <span className="doc-name">
-                    <strong>
-                      {doc.name}
-                      {doc.linked && <Link2 size={11} className="linked-icon" />}
-                    </strong>
-                    <small>{doc.meta}</small>
+                    <strong>{doc.name}</strong>
+                    <small>{doc.original_filename || 'Encrypted document'}</small>
                   </span>
                   <span className="doc-tags">
-                    {doc.tags.map((t) => (
-                      <span className="tag" key={t}>
-                        {t}
-                      </span>
-                    ))}
+                    <span className="tag">{doc.category || 'Other'}</span>
                   </span>
                   <span className="doc-expiry">
-                    <strong>{doc.expiry}</strong>
-                    {doc.expirySub && <small>{doc.expirySub}</small>}
+                    <strong>{doc.expiry_date ? formatDate(`${doc.expiry_date}T00:00:00`) : '—'}</strong>
+                    <small>{daysLabel(doc)}</small>
                   </span>
                   <span>
-                    <span className={`pill ${doc.status === 'Valid' ? 'green' : doc.status === 'Expiring' ? 'amber' : 'red'}`}>
+                    <span className={`pill ${statusTone(doc.status)}`}>
                       <span className="dot" style={{ background: 'currentColor' }} />
-                      {doc.status}
+                      {statusLabel(doc.status)}
                     </span>
                   </span>
-                  <span className="doc-meta">{doc.size}</span>
-                  <span className="doc-meta">{doc.modified}</span>
-                  <span className="row-menu-cell" ref={openMenu === doc.id ? menuRef : null}>
-                    <button className="icon-btn bare row-more" onClick={() => setOpenMenu(openMenu === doc.id ? null : doc.id)}>
+                  <span className="doc-meta">{formatFileSize(doc.file_size_bytes)}</span>
+                  <span className="doc-meta">{formatDate(doc.created_at)}</span>
+                  <span className="row-menu-cell" ref={openMenu === doc.public_id ? menuRef : null}>
+                    <button
+                      className="icon-btn bare row-more"
+                      onClick={() => setOpenMenu(openMenu === doc.public_id ? null : doc.public_id)}
+                      aria-label={`Actions for ${doc.name}`}
+                    >
                       <MoreVertical size={15} />
                     </button>
-                    {openMenu === doc.id && (
+                    {openMenu === doc.public_id && (
                       <div className="row-menu fade-up">
-                        {menuItems.map(({ label, icon: MIcon, danger }) => (
-                          <button key={label} className={danger ? 'danger' : ''} onClick={() => onMenu(label, doc)}>
-                            <MIcon size={13} /> {label}
-                          </button>
-                        ))}
+                        <button onClick={() => navigate(`/app/documents/${doc.public_id}`)}>
+                          <Eye size={13} /> Open
+                        </button>
+                        <button onClick={() => { setOpenMenu(null); download(doc) }}>
+                          <Download size={13} /> Download
+                        </button>
+                        <button className="danger" onClick={() => removeDoc(doc)} disabled={busy}>
+                          <Trash2 size={13} /> Move to trash
+                        </button>
                       </div>
                     )}
                   </span>
@@ -267,38 +449,27 @@ export default function Documents({ category = 'Identity' }) {
           </div>
 
           <div className="docs-foot">
-            <span>Showing {visible.length} of 12 documents</span>
-            <div className="pagination">
-              <button className="active">1</button>
-              <button>2</button>
-            </div>
+            <span>Showing {sorted.length} of {total} document{total === 1 ? '' : 's'}</span>
+            <span className="docs-foot-note">Encrypted at rest · owner-only access</span>
           </div>
         </section>
-      ) : (
+      )}
+
+      {!error && !loading && docs.length > 0 && view === 'grid' && (
         <div className="doc-grid">
-          {visible.map((doc) => {
-            const Icon = doc.type === 'pdf' ? FileText : ImageIcon
+          {sorted.map((doc) => {
+            const Icon = docIcon(doc)
             return (
-              <button
-                className="doc-card"
-                key={doc.id}
-                onClick={() => (doc.id === 'passport' ? navigate('/app/documents/passport') : null)}
-              >
-                <span className={`doc-thumb large ${doc.type === 'jpg' ? 'photo' : ''}`}>
-                  <span className="thumb-line w60" />
-                  <span className="thumb-line w80" />
-                  <span className="thumb-line w45" />
-                  <span className="thumb-line w70" />
+              <button className="doc-card" key={doc.public_id} onClick={() => navigate(`/app/documents/${doc.public_id}`)}>
+                <span className="doc-thumb large">
+                  <Icon size={28} strokeWidth={1.4} />
                 </span>
                 <span className="doc-card-row">
-                  <span className="doc-icon"><Icon size={14} /></span>
                   <span className="doc-card-copy">
                     <strong>{doc.name}</strong>
-                    <small>{doc.meta} · {doc.size}</small>
+                    <small>{doc.category || 'Other'} · {formatFileSize(doc.file_size_bytes)}</small>
                   </span>
-                  <span className={`pill ${doc.status === 'Valid' ? 'green' : doc.status === 'Expiring' ? 'amber' : 'red'}`}>
-                    {doc.status}
-                  </span>
+                  <span className={`pill ${statusTone(doc.status)}`}>{statusLabel(doc.status)}</span>
                 </span>
               </button>
             )
