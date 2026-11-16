@@ -1,9 +1,6 @@
 name: docvault
 
 x-backend: &backend
-  image: docvault-backend:local
-  build:
-    context: ./backend
   restart: unless-stopped
   depends_on:
     db:
@@ -45,8 +42,11 @@ services:
   content-api:
     <<: *backend
     container_name: docvault-content-api
+    build:
+      context: ./backend
+      dockerfile: content-service/Dockerfile
+    image: docvault-content-api:local
     environment:
-      APP_MODULE: app.public_app:app
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
@@ -69,8 +69,11 @@ services:
   admin-api:
     <<: *backend
     container_name: docvault-admin-api
+    build:
+      context: ./backend
+      dockerfile: admin-service/Dockerfile
+    image: docvault-admin-api:local
     environment:
-      APP_MODULE: app.admin_app:app
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
@@ -78,6 +81,109 @@ services:
       UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
     ports:
       - "${ADMIN_API_PORT:-8002}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+
+  user-api:
+    <<: *backend
+    container_name: docvault-user-api
+    build:
+      context: ./backend
+      dockerfile: user-service/Dockerfile
+    image: docvault-user-api:local
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-jwt-secret-change-me}
+      JWT_ISSUER: ${JWT_ISSUER:-docvault-user-api}
+      ACCESS_TOKEN_TTL_MINUTES: ${ACCESS_TOKEN_TTL_MINUTES:-120}
+      SESSION_COOKIE_SECURE: ${SESSION_COOKIE_SECURE:-false}
+      SESSION_COOKIE_SAMESITE: ${SESSION_COOKIE_SAMESITE:-lax}
+      REQUIRE_CSRF_HEADER: ${REQUIRE_CSRF_HEADER:-true}
+      OTP_TTL_SECONDS: ${OTP_TTL_SECONDS:-60}
+      OTP_MAX_ATTEMPTS: ${OTP_MAX_ATTEMPTS:-5}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:-30}
+      CAPTCHA_TTL_SECONDS: ${CAPTCHA_TTL_SECONDS:-300}
+      LOGIN_OTP_REQUIRED: ${LOGIN_OTP_REQUIRED:-true}
+      MAX_LOGIN_ATTEMPTS: ${MAX_LOGIN_ATTEMPTS:-5}
+      LOGIN_LOCKOUT_MINUTES: ${LOGIN_LOCKOUT_MINUTES:-15}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-gmail}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-DocVault}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@docvault.app}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+    ports:
+      - "${USER_API_PORT:-8003}:8000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)",
+        ]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 20s
+
+  document-api:
+    <<: *backend
+    container_name: docvault-document-api
+    build:
+      context: ./backend
+      dockerfile: document-service/Dockerfile
+    image: docvault-document-api:local
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-jwt-secret-change-me}
+      JWT_ISSUER: ${JWT_ISSUER:-docvault-user-api}
+      REQUIRE_CSRF_HEADER: ${REQUIRE_CSRF_HEADER:-true}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-s3}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-ap-south-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      DOCUMENT_ENCRYPTION_KEY: ${DOCUMENT_ENCRYPTION_KEY:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      EXPIRY_REMINDERS_ENABLED: ${EXPIRY_REMINDERS_ENABLED:-true}
+      REMINDER_CHECK_SECONDS: ${REMINDER_CHECK_SECONDS:-3600}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-gmail}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_FROM_NAME: ${SMTP_FROM_NAME:-DocVault}
+      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      SMTP_USE_SSL: ${SMTP_USE_SSL:-false}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@docvault.app}
+      UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+    ports:
+      - "${DOCUMENT_API_PORT:-8004}:8000"
     healthcheck:
       test:
         [
@@ -103,6 +209,10 @@ services:
       content-api:
         condition: service_healthy
       admin-api:
+        condition: service_healthy
+      user-api:
+        condition: service_healthy
+      document-api:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-8080}:80"
