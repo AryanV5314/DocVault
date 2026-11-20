@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import time as clock
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
+from urllib.request import urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import case, func, select
@@ -30,7 +33,6 @@ from shared.models import (
     LandingFaq,
     LandingFeature,
     Plan,
-    PublicPlan,
     ServiceHealth,
     SiteContentBlock,
     SiteNavigation,
@@ -63,13 +65,22 @@ from shared.schemas import (
     PlatformOverview,
     PlanUsage,
     StorageHistoryPoint,
+    TopStorageUser,
 )
-from shared.security import require_admin
+from ..auth import require_permission
 
 router = APIRouter(
     prefix="/api/admin/content",
     tags=["admin-content"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_permission("content.manage"))],
+)
+
+# The overview is the landing section for every admin role, so it has its own
+# permission instead of inheriting content.manage from the content router.
+overview_router = APIRouter(
+    prefix="/api/admin/content",
+    tags=["admin-overview"],
+    dependencies=[Depends(require_permission(("overview.view", "content.manage")))],
 )
 
 
@@ -122,6 +133,21 @@ def _pct_delta(current: float, previous: float) -> float | None:
     return round((current - previous) / previous * 100, 1)
 
 
+def _probe_container(label: str, url: str) -> HealthRow:
+    started = clock.perf_counter()
+    try:
+        with urlopen(url, timeout=1.5) as response:
+            healthy = 200 <= int(response.status) < 400
+    except Exception:
+        return HealthRow(label=label, value="Unreachable", tone="red")
+    elapsed = round((clock.perf_counter() - started) * 1000)
+    return HealthRow(
+        label=label,
+        value=f"Connected · {elapsed} ms" if healthy else "Unhealthy response",
+        tone="green" if healthy else "red",
+    )
+
+
 def _initials(name: str) -> str:
     parts = [part for part in (name or "").split() if part]
     if not parts:
@@ -131,21 +157,21 @@ def _initials(name: str) -> str:
     return (parts[0][0] + parts[-1][0]).upper()
 
 
-@router.get("/overview", response_model=AdminOverview)
+@overview_router.get("/overview", response_model=AdminOverview)
 def overview(db: Session = Depends(get_db)) -> AdminOverview:
     return AdminOverview(
         pages=_count(db, SitePage),
         blocks=_count(db, SiteContentBlock),
         features=_count(db, LandingFeature),
         faqs=_count(db, LandingFaq),
-        plans=_count(db, PublicPlan),
+        plans=_count(db, Plan),
         navigation=_count(db, SiteNavigation),
         categories=_count(db, DocumentCategory),
         database="connected",
     )
 
 
-@router.get("/platform-overview", response_model=PlatformOverview)
+@overview_router.get("/platform-overview", response_model=PlatformOverview)
 def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     now = datetime.utcnow()
     today = now.date()
@@ -154,7 +180,14 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     month_start_at = datetime.combine(month_start, time.min)
     window = timedelta(days=30)
 
-    # Users: active in the last 30 days, compared with the 30 days before that.
+    # User totals plus activity in the last 30 days.
+    total_users = _count_where(db, User, User.deleted_at.is_(None))
+    users_this_month = _count_where(
+        db,
+        User,
+        User.deleted_at.is_(None),
+        User.created_at >= month_start_at,
+    )
     active_users = _count_where(
         db,
         User,
@@ -223,6 +256,23 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     storage_capacity_bytes = int(
         db.scalar(select(func.coalesce(func.sum(StorageClass.capacity_bytes), 0))) or 0
     )
+    top_storage_users = [
+        TopStorageUser(
+            id=int(user.id),
+            name=user.name,
+            email=user.email,
+            used_bytes=int(storage.storage_used_bytes),
+            limit_bytes=int(storage.storage_limit_bytes),
+            document_count=int(storage.document_count),
+        )
+        for user, storage in db.execute(
+            select(User, UserStorage)
+            .join(UserStorage, UserStorage.user_id == User.id)
+            .where(User.deleted_at.is_(None))
+            .order_by(UserStorage.storage_used_bytes.desc(), User.id.asc())
+            .limit(6)
+        ).all()
+    ]
     history_rows = list(
         db.scalars(
             select(AdminStorageHistory)
@@ -266,8 +316,21 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
                 f"peak {weekdays[busiest.weekday]}, {hour:02d}:00–{hour + 2:02d}:00"
             )
 
-    # System health: database, queue backlog, service probes and storage checks.
+    # System health: database, every application container, queue backlog and
+    # storage checks. Container probes run in parallel so one down service does
+    # not slow the overview.
     health = [HealthRow(label="Database", value="Connected", tone="green")]
+    health.append(HealthRow(label="Admin API", value="Connected", tone="green"))
+    probes = [
+        ("Content API", "http://content-api:8000/health"),
+        ("User API", "http://user-api:8000/health"),
+        ("Document API", "http://document-api:8000/health"),
+        ("Public frontend", "http://frontend/healthz"),
+        ("Admin frontend", "http://admin-frontend/healthz"),
+        ("phpMyAdmin", "http://phpmyadmin/"),
+    ]
+    with ThreadPoolExecutor(max_workers=len(probes)) as pool:
+        health.extend(pool.map(lambda item: _probe_container(*item), probes))
     queues = list(db.scalars(select(BackgroundQueue)))
     if queues:
         queued_jobs = sum(int(queue.queued_jobs) for queue in queues)
@@ -421,7 +484,7 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     total_workspaces = sum(workspaces_by_plan.values())
     plans = [
         PlanUsage(
-            key=plan.code,
+            key=plan.plan_key,
             name=plan.name,
             monthly_price=float(plan.monthly_price),
             workspaces=workspaces_by_plan.get(int(plan.id), 0),
@@ -437,6 +500,8 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
 
     return PlatformOverview(
         kpis=PlatformKpis(
+            total_users=total_users,
+            users_this_month=users_this_month,
             active_users=active_users,
             active_users_delta_pct=_pct_delta(active_users, previous_active_users),
             documents=documents,
@@ -450,6 +515,7 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
         storage_history=storage_history,
         storage_used_bytes=storage_used_bytes,
         storage_capacity_bytes=storage_capacity_bytes,
+        top_storage_users=top_storage_users,
         heatmap=heatmap,
         heatmap_peak=heatmap_peak,
         health=health,
@@ -652,11 +718,11 @@ def list_plans(db: Session = Depends(get_db)) -> list[PlanOut]:
 @router.post("/plans", response_model=PlanOut, status_code=201)
 def create_plan(payload: PlanIn, db: Session = Depends(get_db)) -> PlanOut:
     existing = db.scalar(
-        select(PublicPlan).where(PublicPlan.plan_key == payload.plan_key)
+        select(Plan).where(Plan.plan_key == payload.plan_key)
     )
     if existing is not None:
         raise HTTPException(status_code=409, detail="That plan key already exists.")
-    item = PublicPlan(**payload.model_dump())
+    item = Plan(**payload.model_dump())
     db.add(item)
     _commit(db)
     db.refresh(item)
@@ -667,11 +733,11 @@ def create_plan(payload: PlanIn, db: Session = Depends(get_db)) -> PlanOut:
 def update_plan(
     item_id: int, payload: PlanIn, db: Session = Depends(get_db)
 ) -> PlanOut:
-    item = _get_or_404(db, PublicPlan, item_id, "Plan")
+    item = _get_or_404(db, Plan, item_id, "Plan")
     existing = db.scalar(
-        select(PublicPlan).where(
-            PublicPlan.plan_key == payload.plan_key,
-            PublicPlan.id != item_id,
+        select(Plan).where(
+            Plan.plan_key == payload.plan_key,
+            Plan.id != item_id,
         )
     )
     if existing is not None:
@@ -684,7 +750,7 @@ def update_plan(
 
 @router.delete("/plans/{item_id}", status_code=204)
 def delete_plan(item_id: int, db: Session = Depends(get_db)) -> Response:
-    item = _get_or_404(db, PublicPlan, item_id, "Plan")
+    item = _get_or_404(db, Plan, item_id, "Plan")
     db.delete(item)
     _commit(db)
     return Response(status_code=204)

@@ -25,12 +25,14 @@ from shared.models import (
     PasswordResetToken,
     Session as UserSession,
     UserOnboarding,
+    UserSecuritySettings,
     UserVault,
 )
 from .routers.account import router as account_router
 from .routers.auth import router as auth_router
 from .routers.dashboard import router as dashboard_router
 from .routers.onboarding import router as onboarding_router
+from .routers.security import router as security_router
 from .routers.vault import router as vault_router
 
 logger = logging.getLogger("docvault.user")
@@ -50,6 +52,7 @@ async def lifespan(_: FastAPI):
         AuthOtp.__table__,
         AuthCaptcha.__table__,
         LoginAttempt.__table__,
+        UserSecuritySettings.__table__,
         UserVault.__table__,
     ]
     try:
@@ -90,7 +93,7 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault(
         "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
     )
-    if request.url.path.startswith(("/api/auth", "/api/vaults")):
+    if request.url.path.startswith(("/api/auth", "/api/security", "/api/vaults")):
         response.headers.setdefault("Cache-Control", "no-store")
     if settings.hsts_enabled:
         response.headers.setdefault(
@@ -103,6 +106,7 @@ app.include_router(auth_router)
 app.include_router(account_router)
 app.include_router(onboarding_router)
 app.include_router(dashboard_router)
+app.include_router(security_router)
 app.include_router(vault_router)
 
 

@@ -1,191 +1,443 @@
-import { useMemo, useState } from 'react'
-import { X, KeyRound, Link2, Copy, Image as ImageIcon, FileText } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  X,
+  Link2,
+  Copy,
+  Lock,
+  Download,
+  Eye,
+  PencilLine,
+  Loader2,
+  AlertCircle,
+  ShieldCheck,
+  KeyRound,
+} from 'lucide-react'
 import { useUI } from '../ui'
+import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { sharingApi } from '../lib/sharingApi'
 
-const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ123456789'
+const EXPIRY_OPTIONS = [
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+  { value: '720', label: '30 days' },
+  { value: 'never', label: 'Never' },
+]
 
-function makeCode() {
-  let s = ''
-  for (let i = 0; i < 10; i += 1) s += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]
-  return s
+const MAX_VIEW_OPTIONS = [
+  { value: '', label: 'No limit' },
+  { value: '1', label: '1 view' },
+  { value: '5', label: '5 views' },
+  { value: '10', label: '10 views' },
+  { value: '25', label: '25 views' },
+]
+
+const ACCESS_OPTIONS = [
+  { value: 'view', label: 'View only', hint: 'Read in the browser, no download' },
+  { value: 'download', label: 'Can download', hint: 'View and save the original file' },
+  { value: 'edit', label: 'Can edit', hint: 'Full access including download' },
+]
+
+function statusTone(status) {
+  if (status === 'active') return 'green'
+  if (status === 'inactive' || status === 'exhausted') return 'amber'
+  return 'red'
+}
+
+function statusLabel(share) {
+  if (share.status === 'exhausted') return 'View limit reached'
+  return share.status.charAt(0).toUpperCase() + share.status.slice(1)
+}
+
+function linkFor(share) {
+  return `${window.location.origin}/s/${share.public_id}`
+}
+
+function expiryText(share) {
+  if (!share.expires_at) return 'Never expires'
+  const when = new Date(share.expires_at)
+  if (Number.isNaN(when.getTime())) return 'Custom expiry'
+  if (when.getTime() <= Date.now()) return `Expired ${when.toLocaleDateString()}`
+  return `Expires ${when.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`
 }
 
 export default function ShareModal({ doc, onClose }) {
   const { notify } = useUI()
-  const [tab, setTab] = useState('code')
-  const [code, setCode] = useState('K7XQ92MD4P')
-  const [expires, setExpires] = useState('24 hours')
-  const [views, setViews] = useState('5 views')
+  const [docs, setDocs] = useState(doc?.public_id ? [doc] : [])
+  const [docId, setDocId] = useState(doc?.public_id || '')
+  const [shares, setShares] = useState([])
+  const [loading, setLoading] = useState(Boolean(doc?.public_id))
+  const [loadingDocs, setLoadingDocs] = useState(!doc?.public_id)
+  const [creating, setCreating] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState('')
   const [access, setAccess] = useState('view')
-  const [download, setDownload] = useState(false)
-  const [password, setPassword] = useState(true)
-  const [codes, setCodes] = useState([
-    { code: 'H3NP58WTLA', meta: 'Opened 2 times · expires in 3 h' },
-    { code: 'R9ZC41YQ7E', meta: 'Not used yet · expires in 6 days' },
-  ])
-  const [copied, setCopied] = useState(false)
+  const [allowDownload, setAllowDownload] = useState(false)
+  const [allowPrint, setAllowPrint] = useState(false)
+  const [requirePassword, setRequirePassword] = useState(false)
+  const [password, setPassword] = useState('')
+  const [expiry, setExpiry] = useState('24')
+  const [maxViews, setMaxViews] = useState('')
 
-  const docName = doc?.name || 'Passport — Aryan Vaishnani'
-  const docMeta = doc?.meta || 'JPG · 3.1 MB · Identity'
-  const isPdf = doc?.type === 'pdf'
-  const prettyCode = useMemo(() => code.split('').join(' '), [code])
+  const selected = useMemo(
+    () => docs.find((item) => item.public_id === docId) || (doc?.public_id === docId ? doc : null),
+    [docs, docId, doc],
+  )
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(code)
-    } catch (e) {
-      /* clipboard may be unavailable */
+  useEffect(() => {
+    if (doc?.public_id) return
+    let active = true
+    documentsApi
+      .list({ limit: 50 })
+      .then((data) => {
+        if (!active) return
+        const rows = data?.documents || []
+        setDocs(rows)
+        if (rows.length) setDocId(rows[0].public_id)
+      })
+      .catch((err) => active && setError(err.message || 'Could not load your documents.'))
+      .finally(() => active && setLoadingDocs(false))
+    return () => {
+      active = false
     }
-    setCopied(true)
-    notify('Access code copied')
-    window.setTimeout(() => setCopied(false), 1800)
+  }, [doc])
+
+  useEffect(() => {
+    if (!docId) {
+      setShares([])
+      setLoading(false)
+      return undefined
+    }
+    let active = true
+    setLoading(true)
+    setError('')
+    sharingApi
+      .forDocument(docId)
+      .then((rows) => {
+        if (active) setShares(Array.isArray(rows) ? rows : [])
+      })
+      .catch((err) => active && setError(err.message || 'Could not load share links.'))
+      .finally(() => active && setLoading(false))
+    return () => {
+      active = false
+    }
+  }, [docId])
+
+  function pickAccess(value) {
+    setAccess(value)
+    if (value !== 'view') setAllowDownload(true)
+    if (value === 'view') setAllowDownload(false)
+  }
+
+  async function copy(value, message = 'Link copied') {
+    try {
+      await navigator.clipboard.writeText(value)
+    } catch {
+      window.prompt('Copy this link', value)
+    }
+    notify(message)
+  }
+
+  async function createShare() {
+    if (!docId) {
+      setError('Choose a document to share.')
+      return
+    }
+    if (requirePassword && password.trim().length < 4) {
+      setError('A share password needs at least 4 characters.')
+      return
+    }
+    setCreating(true)
+    setError('')
+    try {
+      const share = await sharingApi.create({
+        document_public_id: docId,
+        access_type: access,
+        allow_download: allowDownload,
+        allow_print: allowPrint,
+        password: requirePassword ? password.trim() : null,
+        expires_in_hours: expiry === 'never' ? null : Number(expiry),
+        max_views: maxViews ? Number(maxViews) : null,
+      })
+      setShares((list) => [share, ...list])
+      setPassword('')
+      await copy(linkFor(share), 'Share link created and copied')
+    } catch (err) {
+      setError(err.message || 'Could not create that share link.')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  async function change(share, action) {
+    setBusy(share.public_id + action)
+    try {
+      if (action === 'deactivate') {
+        const updated = await sharingApi.deactivate(share.public_id)
+        setShares((list) => list.map((item) => (item.public_id === updated.public_id ? updated : item)))
+        notify('Link deactivated. It can be activated again any time.')
+      } else if (action === 'activate') {
+        const updated = await sharingApi.activate(share.public_id)
+        setShares((list) => list.map((item) => (item.public_id === updated.public_id ? updated : item)))
+        notify('Link activated again')
+      } else if (action === 'revoke') {
+        const updated = await sharingApi.revoke(share.public_id)
+        setShares((list) => list.map((item) => (item.public_id === updated.public_id ? updated : item)))
+        notify('Link revoked permanently')
+      } else if (action === 'delete') {
+        await sharingApi.remove(share.public_id)
+        setShares((list) => list.filter((item) => item.public_id !== share.public_id))
+        notify('Share link deleted')
+      }
+    } catch (err) {
+      notify(err.message || 'That action could not be completed.')
+    } finally {
+      setBusy('')
+    }
   }
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
       <div className="share-modal fade-up" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
         <div className="share-head">
-          <span className="doc-avatar">{isPdf ? <FileText size={18} /> : <ImageIcon size={18} />}</span>
+          <span className="doc-avatar">
+            <Link2 size={18} />
+          </span>
           <div className="share-title">
-            <h2 className="serif">Share “{docName}”</h2>
-            <p>{docMeta}</p>
+            <h2 className="serif">Share {selected ? `“${selected.name}”` : 'a document'}</h2>
+            <p>
+              {selected
+                ? `${(selected.file_type || 'file').toUpperCase()} · ${formatFileSize(selected.file_size_bytes)}${selected.category ? ` · ${selected.category}` : ''}`
+                : 'Restricted links, passwords, download rules and revocation in one place.'}
+            </p>
           </div>
           <button className="icon-btn bare close-btn" onClick={onClose} aria-label="Close">
             <X size={16} />
           </button>
         </div>
 
-        <div className="segmented share-tabs">
-          <button className={tab === 'code' ? 'active' : ''} onClick={() => setTab('code')}>
-            <KeyRound size={14} /> Access code
-          </button>
-          <button className={tab === 'link' ? 'active' : ''} onClick={() => setTab('link')}>
-            <Link2 size={14} /> Restricted link
-          </button>
+        {!doc?.public_id && (
+          <label className="select-field share-doc-select">
+            <span className="field-label">DOCUMENT</span>
+            <span className="select-wrap">
+              <select
+                value={docId}
+                onChange={(e) => setDocId(e.target.value)}
+                disabled={loadingDocs || docs.length === 0}
+              >
+                {docs.length === 0 && <option value="">{loadingDocs ? 'Loading documents…' : 'No documents yet'}</option>}
+                {docs.map((item) => (
+                  <option key={item.public_id} value={item.public_id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </span>
+          </label>
+        )}
+
+        {error && (
+          <div className="upload-error" role="alert">
+            <AlertCircle size={15} /> {error}
+          </div>
+        )}
+
+        <div className="field-label">ACCESS LEVEL</div>
+        <div className="access-card share-access-card">
+          {ACCESS_OPTIONS.map((option) => (
+            <button
+              key={option.value}
+              type="button"
+              className={`radio-row ${access === option.value ? 'selected' : ''}`}
+              onClick={() => pickAccess(option.value)}
+            >
+              <span className={`radio ${access === option.value ? 'on' : ''}`} />
+              <span className="radio-copy">
+                <strong>{option.label}</strong>
+                <small>{option.hint}</small>
+              </span>
+              {option.value === 'view' && <Eye size={14} className="share-row-icon" />}
+              {option.value === 'download' && <Download size={14} className="share-row-icon" />}
+              {option.value === 'edit' && <PencilLine size={14} className="share-row-icon" />}
+            </button>
+          ))}
         </div>
 
-        {tab === 'code' ? (
-          <>
-            <div className="field-label">YOUR ACCESS CODE</div>
-            <div className="code-box">
-              <span className="code-value">{prettyCode}</span>
-              <button className="btn btn-dark copy-btn" onClick={copy}>
-                <Copy size={13} /> {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <div className="code-meta-row">
-              <span className="muted">10 characters · generated just now</span>
-              <span className="status-active">Active</span>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="field-label">RESTRICTED LINK</div>
-            <div className="code-box link-box">
-              <span className="code-value link-value">docvault.app/s/{code.slice(0, 5).toLowerCase()}</span>
-              <button className="btn btn-dark copy-btn" onClick={copy}>
-                <Copy size={13} /> {copied ? 'Copied' : 'Copy'}
-              </button>
-            </div>
-            <div className="code-meta-row">
-              <span className="muted">Only people with this link can request access</span>
-              <span className="status-active">Active</span>
-            </div>
-          </>
-        )}
+        <div className="share-toggles">
+          <div className="toggle-row">
+            <span className="radio-copy">
+              <strong>Allow download</strong>
+              <small>{allowDownload ? 'Recipient can save the decrypted original' : 'Watermark-free viewing only, downloads blocked'}</small>
+            </span>
+            <button
+              type="button"
+              className={`switch ${allowDownload ? 'on' : ''}`}
+              onClick={() => setAllowDownload((value) => !value)}
+              disabled={access !== 'view'}
+              aria-label="Allow download"
+            />
+          </div>
+          <div className="toggle-row">
+            <span className="radio-copy">
+              <strong>Allow printing</strong>
+              <small>{allowPrint ? 'Recipient can print or use the browser PDF tools' : 'Printing is blocked in the viewer and the browser'}</small>
+            </span>
+            <button
+              type="button"
+              className={`switch ${allowPrint ? 'on' : ''}`}
+              onClick={() => setAllowPrint((value) => !value)}
+              aria-label="Allow printing"
+            />
+          </div>
+          <div className="toggle-row">
+            <span className="radio-copy">
+              <strong>Require password</strong>
+              <small>{requirePassword ? 'Recipient must unlock the link first' : 'Anyone with the link can open it'}</small>
+            </span>
+            <button
+              type="button"
+              className={`switch ${requirePassword ? 'on' : ''}`}
+              onClick={() => setRequirePassword((value) => !value)}
+              aria-label="Require password"
+            />
+          </div>
+          {requirePassword && (
+            <label className="share-password-field">
+              <KeyRound size={14} />
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password (minimum 4 characters)"
+                minLength={4}
+                autoComplete="new-password"
+              />
+            </label>
+          )}
+        </div>
 
         <div className="two-col">
           <label className="select-field">
             <span className="field-label">EXPIRES AFTER</span>
             <span className="select-wrap">
-              <select value={expires} onChange={(e) => setExpires(e.target.value)}>
-                <option>1 hour</option>
-                <option>24 hours</option>
-                <option>7 days</option>
-                <option>30 days</option>
-                <option>Never</option>
+              <select value={expiry} onChange={(e) => setExpiry(e.target.value)}>
+                {EXPIRY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </span>
           </label>
           <label className="select-field">
             <span className="field-label">MAXIMUM VIEWS</span>
             <span className="select-wrap">
-              <select value={views} onChange={(e) => setViews(e.target.value)}>
-                <option>1 view</option>
-                <option>5 views</option>
-                <option>10 views</option>
-                <option>No limit</option>
+              <select value={maxViews} onChange={(e) => setMaxViews(e.target.value)}>
+                {MAX_VIEW_OPTIONS.map((option) => (
+                  <option key={option.value || 'none'} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
             </span>
           </label>
         </div>
 
-        <div className="access-card">
-          <button className="radio-row" onClick={() => setAccess('view')}>
-            <span className={`radio ${access === 'view' ? 'on' : ''}`} />
-            <span className="radio-copy">
-              <strong>View only</strong>
-              <small>Recipient can read but not edit</small>
-            </span>
+        <div className="share-foot share-foot-create">
+          <span className="muted share-foot-note">
+            <ShieldCheck size={13} /> Encrypted at rest, revocable instantly
+          </span>
+          <button className="btn btn-primary" onClick={createShare} disabled={creating || !docId}>
+            {creating ? <Loader2 size={14} className="spin" /> : <Link2 size={14} />} Create link
           </button>
-          <button className="radio-row" onClick={() => setAccess('edit')}>
-            <span className={`radio ${access === 'edit' ? 'on' : ''}`} />
-            <span className="radio-copy">
-              <strong>Can edit</strong>
-              <small>Recipient can annotate and replace the file</small>
-            </span>
-          </button>
-          <div className="toggle-row">
-            <span className="radio-copy">
-              <strong>Allow download</strong>
-              <small>Off — viewing happens in the browser only</small>
-            </span>
-            <button className={`switch ${download ? 'on' : ''}`} onClick={() => setDownload((v) => !v)} aria-label="Allow download" />
-          </div>
-          <div className="toggle-row">
-            <span className="radio-copy">
-              <strong>Require password</strong>
-              <small>Recipient enters a password after the code</small>
-            </span>
-            <button className={`switch ${password ? 'on' : ''}`} onClick={() => setPassword((v) => !v)} aria-label="Require password" />
-          </div>
         </div>
 
         <div className="active-codes">
-          <div className="field-label">ACTIVE CODES FOR THIS FILE</div>
-          {codes.map((c) => (
-            <div className="active-code-row" key={c.code}>
-              <span className="code-chip">{c.code}</span>
-              <span className="active-code-meta">{c.meta}</span>
-              <button
-                className="revoke-link"
-                onClick={() => {
-                  setCodes((list) => list.filter((x) => x.code !== c.code))
-                  notify('Code revoked')
-                }}
-              >
-                Revoke
-              </button>
+          <div className="field-label">LINKS FOR THIS DOCUMENT · {shares.length}</div>
+          {loading && (
+            <p className="muted" style={{ padding: '14px 0' }}>
+              <Loader2 size={13} className="spin" /> Loading links…
+            </p>
+          )}
+          {!loading && shares.length === 0 && (
+            <p className="muted" style={{ padding: '14px 0' }}>
+              No links yet. Create one above and share it with a code or URL.
+            </p>
+          )}
+          {shares.map((share) => (
+            <div className={`share-link-row ${share.status}`} key={share.public_id}>
+              <div className="share-link-main">
+                <div className="share-link-line">
+                  <span className="code-chip">{share.public_id.slice(0, 10)}</span>
+                  <span className={`pill small ${statusTone(share.status)}`}>{statusLabel(share)}</span>
+                  {share.has_password && (
+                    <span className="pill small outline">
+                      <Lock size={10} /> Password
+                    </span>
+                  )}
+                  <span className="pill small outline">{share.access_type}</span>
+                </div>
+                <small className="share-link-url">{linkFor(share)}</small>
+                <small className="share-link-meta">
+                  {expiryText(share)} · {share.view_count}
+                  {share.max_views ? `/${share.max_views}` : ''} views
+                  {share.download_count ? ` · ${share.download_count} downloads` : ''}
+                  {share.allow_download ? ' · download allowed' : ' · no download'}
+                  {share.allow_print ? ' · print allowed' : ' · no print'}
+                </small>
+              </div>
+              <div className="share-link-actions">
+                <button
+                  type="button"
+                  className="icon-btn bare"
+                  title="Copy link"
+                  onClick={() => copy(linkFor(share))}
+                >
+                  <Copy size={14} />
+                </button>
+                {share.status === 'revoked' ? (
+                  <button
+                    type="button"
+                    className="revoke-link"
+                    disabled={busy === share.public_id + 'delete'}
+                    onClick={() => change(share, 'delete')}
+                  >
+                    Delete
+                  </button>
+                ) : (
+                  <>
+                    {share.status === 'inactive' ? (
+                      <button
+                        type="button"
+                        className="link-accent"
+                        disabled={busy === share.public_id + 'activate'}
+                        onClick={() => change(share, 'activate')}
+                      >
+                        Activate
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="link-accent"
+                        disabled={busy === share.public_id + 'deactivate'}
+                        onClick={() => change(share, 'deactivate')}
+                      >
+                        Deactivate
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="revoke-link"
+                      disabled={busy === share.public_id + 'revoke'}
+                      onClick={() => change(share, 'revoke')}
+                    >
+                      Revoke
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           ))}
-          {codes.length === 0 && <p className="muted" style={{ padding: '16px 0' }}>No active codes for this file.</p>}
-        </div>
-
-        <div className="share-foot">
-          <button className="btn btn-white" onClick={onClose}>
-            Cancel
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              const next = makeCode()
-              setCode(next)
-              setCodes((list) => [{ code: next, meta: 'Not used yet · expires in 24 hours' }, ...list])
-              notify('New access code generated')
-            }}
-          >
-            Generate new code
-          </button>
         </div>
       </div>
     </div>

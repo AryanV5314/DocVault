@@ -78,6 +78,46 @@ export const authApi = {
   changePassword: (data) => request('/api/auth/change-password', { method: 'POST', body: data }),
 }
 
+export const securityApi = {
+  overview: () => request('/api/security/overview'),
+  updateSettings: (data) =>
+    request('/api/security/settings', { method: 'PATCH', body: data }),
+  audit: (query = {}) => request('/api/security/audit', { query }),
+  async exportAudit(query = {}) {
+    let response
+    try {
+      response = await fetch(buildUrl('/api/security/audit/export', query), {
+        headers: {
+          Accept: 'text/csv',
+          'X-Requested-With': 'docvault-web',
+        },
+        credentials: 'include',
+      })
+    } catch (error) {
+      throw new ApiError(
+        'Cannot reach the account service. Check that the containers are running.',
+        0,
+        error,
+      )
+    }
+    if (!response.ok) {
+      let payload = null
+      try {
+        payload = await response.json()
+      } catch {
+        payload = null
+      }
+      throw new ApiError(messageFromPayload(payload, response.status), response.status, payload)
+    }
+    const disposition = response.headers.get('Content-Disposition') || ''
+    const match = disposition.match(/filename="?([^";]+)"?/i)
+    return {
+      blob: await response.blob(),
+      filename: match?.[1] || 'docvault-audit.csv',
+    }
+  },
+}
+
 export const onboardingApi = {
   get: () => request('/api/onboarding'),
   save: (data) => request('/api/onboarding', { method: 'PUT', body: data }),
@@ -85,6 +125,7 @@ export const onboardingApi = {
 
 export const dashboardApi = {
   summary: () => request('/api/dashboard/summary'),
+  activity: (limit = 6) => request('/api/dashboard/activity', { query: { limit } }),
 }
 
 export const vaultApi = {

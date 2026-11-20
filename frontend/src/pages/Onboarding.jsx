@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   Check,
@@ -9,10 +9,21 @@ import {
   Users,
   FileText,
   ArrowRight,
+  Loader2,
+  X,
 } from 'lucide-react'
 import Logo from '../components/Logo'
 import { useUI } from '../ui'
 import { onboardingApi, vaultApi } from '../lib/authApi'
+import {
+  documentsApi,
+  formatFileSize,
+  UPLOAD_ACCEPT,
+  UPLOAD_EXTENSIONS,
+  UPLOAD_MAX_BYTES,
+} from '../lib/documentsApi'
+import { fileExtension } from '../lib/fileFormats'
+import { expiryLabel, expiryTone } from '../lib/expiry'
 import { firstName, useSession } from '../lib/session'
 
 const TOTAL = 4
@@ -24,16 +35,25 @@ const useCases = [
   { id: 'team', icon: Users, title: 'Small team', copy: 'Clients, approvals, roles' },
 ]
 
-const categories = ['Identity', 'Education', 'Finance', 'Property', 'Medical']
+// Education is the only default folder; anything else is created here.
+const categories = ['Education']
 
 export default function Onboarding() {
   const navigate = useNavigate()
   const { notify } = useUI()
   const { user } = useSession()
+  const fileRef = useRef(null)
   const [step, setStep] = useState(1)
   const [useCase, setUseCase] = useState('personal')
-  const [category, setCategory] = useState('Identity')
+  const [category, setCategory] = useState('Education')
   const [newCategory, setNewCategory] = useState('')
+  const [useCustom, setUseCustom] = useState(false)
+  const [categoryAdded, setCategoryAdded] = useState(false)
+  const [categoriesList, setCategoriesList] = useState([])
+  const [file, setFile] = useState(null)
+  const [expiryDate, setExpiryDate] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [progress, setProgress] = useState(0)
   const [saving, setSaving] = useState(false)
 
   // Restore the saved progress so a refresh or another device continues where
@@ -47,7 +67,14 @@ export default function Onboarding() {
         setUseCase(state.use_case || 'personal')
         if (state.selected_category) setCategory(state.selected_category)
         setNewCategory(state.custom_category || '')
+        setUseCustom(Boolean(state.custom_category))
         setStep(Math.min(TOTAL, Math.max(1, state.current_step || 1)))
+      })
+      .catch(() => {})
+    documentsApi
+      .categories()
+      .then((rows) => {
+        if (active) setCategoriesList(Array.isArray(rows) ? rows : [])
       })
       .catch(() => {})
     return () => {
@@ -56,7 +83,15 @@ export default function Onboarding() {
   }, [])
 
   function chosenCategory() {
-    return (newCategory.trim() || category).slice(0, 100)
+    return ((useCustom ? '' : category) || newCategory.trim() || category).slice(0, 100)
+  }
+
+  function categorySlug() {
+    const chosen = chosenCategory().toLowerCase()
+    const match = categoriesList.find(
+      (row) => row.name?.toLowerCase() === chosen || row.slug === chosen,
+    )
+    return match ? match.slug : ''
   }
 
   async function persist(nextStep, extra = {}) {
@@ -64,20 +99,53 @@ export default function Onboarding() {
     return onboardingApi.save({
       use_case: useCase,
       selected_category: chosen,
-      custom_category: newCategory.trim() || null,
+      custom_category: useCustom ? newCategory.trim() || null : null,
       current_step: nextStep,
       ...extra,
     })
   }
 
-  async function ensureVault() {
+  /** Create the vault if missing, and merge the chosen category into it. */
+  /** Create the document category if this vault does not have it yet. */
+  async function ensureDocumentCategory() {
+    const clean = chosenCategory().trim()
+    if (!clean) return ''
+    const existing = categoriesList.find(
+      (row) => row.name?.toLowerCase() === clean.toLowerCase(),
+    )
+    if (existing) return existing.slug
+    try {
+      const created = await documentsApi.createCategory(clean)
+      setCategoriesList((rows) => [...rows, created])
+      return created.slug
+    } catch (err) {
+      if (err.status !== 409) throw err
+      const rows = await documentsApi.categories()
+      setCategoriesList(Array.isArray(rows) ? rows : [])
+      const match = (rows || []).find(
+        (row) => row.name?.toLowerCase() === clean.toLowerCase(),
+      )
+      return match?.slug || ''
+    }
+  }
+
+  async function ensureVault({ withCategory = false } = {}) {
     try {
       const vaults = await vaultApi.list()
-      if (vaults.length > 0) return
+      const chosen = chosenCategory()
+      if (vaults.length > 0) {
+        if (!withCategory) return
+        const vault = vaults[0]
+        const current = Array.isArray(vault.categories) ? vault.categories : []
+        if (!current.includes(chosen)) {
+          await vaultApi.update(vault.id, { categories: [...current, chosen] })
+        }
+        return
+      }
       await vaultApi.create({
         name: `${firstName(user) === 'there' ? 'My' : `${firstName(user)}'s`} vault`,
         use_case: useCase,
-        categories: [chosenCategory()],
+        categories: withCategory ? [chosen] : [],
         reminder_days: [30, 15, 7],
       })
     } catch {
@@ -85,18 +153,141 @@ export default function Onboarding() {
     }
   }
 
+  async function complete(extra = {}) {
+    await persist(TOTAL, { is_completed: true, ...extra })
+    await ensureVault()
+    notify('Vault ready. Welcome to DocVault.')
+    navigate('/app/dashboard')
+  }
+
+  function chooseFile(next) {
+    if (!next) return
+    if (!UPLOAD_EXTENSIONS.includes(fileExtension(next.name))) {
+      notify('Choose a PDF, Office, image, text or media file.')
+      return
+    }
+    if (next.size > UPLOAD_MAX_BYTES) {
+      notify(`That file is ${formatFileSize(next.size)}. The limit is 25 MB.`)
+      if (fileRef.current) fileRef.current.value = ''
+      return
+    }
+    setFile(next)
+    setProgress(0)
+  }
+
+  function clearFile() {
+    setFile(null)
+    setProgress(0)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
+  async function uploadFirstDocument() {
+    if (!file) {
+      notify('Choose a document to upload, or skip this step.')
+      return false
+    }
+    if (!expiryDate) {
+      notify('Add an expiry date so DocVault can remind you, or skip this step.')
+      return false
+    }
+    const body = new FormData()
+    body.append('file', file)
+    body.append('name', file.name.replace(/\.[^.]+$/, '').slice(0, 120) || 'First document')
+    const slug = categoryAdded ? categorySlug() : ''
+    if (slug) body.append('category', slug)
+    // Issue date defaults to the upload day, matching the upload screen.
+    const today = new Date()
+    const localToday = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10)
+    body.append('issue_date', localToday)
+    body.append('expiry_date', expiryDate)
+
+    setUploading(true)
+    setProgress(0)
+    try {
+      const document = await documentsApi.upload(body, setProgress)
+      await complete()
+      if (document?.public_id) {
+        navigate(`/app/documents/${document.public_id}`, { replace: true })
+      }
+      return true
+    } catch (err) {
+      notify(err.message || 'The upload failed. You can skip this step and retry later.')
+      return false
+    } finally {
+      setUploading(false)
+    }
+  }
+
   async function next() {
-    if (saving) return
+    if (saving || uploading) return
+    if (step === 1) {
+      setSaving(true)
+      try {
+        const target = 2
+        await persist(target)
+        setStep(target)
+      } catch (err) {
+        notify(err.message || 'Could not save your progress. Try again.')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    if (step === 2) {
+      setSaving(true)
+      try {
+        await persist(3)
+        setStep(3)
+      } catch (err) {
+        notify(err.message || 'Could not save your progress. Try again.')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    if (step === 3) {
+      setSaving(true)
+      try {
+        const slug = await ensureDocumentCategory()
+        await ensureVault({ withCategory: true })
+        await persist(4)
+        setCategory(chosenCategory())
+        setCategoryAdded(Boolean(slug))
+        setStep(4)
+        notify(`Category “${chosenCategory()}” added to your vault.`)
+      } catch (err) {
+        notify(err.message || 'Could not create that category. Try again.')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+    await uploadFirstDocument()
+  }
+
+  /** Skip only this step; the previous steps stay saved. */
+  async function skipStep() {
+    if (saving || uploading) return
+    if (step === 1) {
+      navigate('/app/dashboard')
+      return
+    }
+    if (step === TOTAL) {
+      setSaving(true)
+      try {
+        await complete()
+      } catch (err) {
+        notify(err.message || 'Could not finish onboarding. Try again.')
+        setSaving(false)
+      }
+      return
+    }
+    const target = Math.min(TOTAL, step + 1)
     setSaving(true)
     try {
-      if (step === TOTAL) {
-        await persist(TOTAL, { is_completed: true })
-        await ensureVault()
-        notify('Vault ready. Welcome to DocVault.')
-        navigate('/app/dashboard')
-        return
-      }
-      const target = Math.min(TOTAL, step + 1)
+      if (step === 3) setCategoryAdded(false)
       await persist(target)
       setStep(target)
     } catch (err) {
@@ -107,7 +298,7 @@ export default function Onboarding() {
   }
 
   async function back() {
-    if (saving || step === 1) return
+    if (saving || uploading || step === 1) return
     const target = Math.max(1, step - 1)
     setSaving(true)
     try {
@@ -120,12 +311,19 @@ export default function Onboarding() {
     }
   }
 
+  const busy = saving || uploading
+  const tone = expiryTone(expiryDate)
+
   return (
     <div className="onboarding-page">
       <header className="onboarding-top">
         <Logo />
         <span className="onboarding-save">
-          {saving ? 'Saving your progress…' : 'Your progress is saved automatically'}
+          {uploading
+            ? `Encrypting and uploading… ${progress}%`
+            : saving
+              ? 'Saving your progress…'
+              : 'Your progress is saved automatically'}
         </span>
       </header>
 
@@ -181,26 +379,41 @@ export default function Onboarding() {
                 <h1 className="serif">Create your first category</h1>
                 <p className="onboarding-sub">Start with one. Nested folders come later.</p>
                 <div className="category-chips">
-                  {categories.map((c) => (
+                  {(categoriesList.length
+                    ? categoriesList.map((row) => row.name)
+                    : categories
+                  ).map((c) => (
                     <button
                       key={c}
-                      className={category === c ? 'active' : ''}
-                      onClick={() => setCategory(c)}
+                      className={!useCustom && category === c ? 'active' : ''}
+                      onClick={() => {
+                        setCategory(c)
+                        setUseCustom(false)
+                      }}
                     >
                       {c}
                     </button>
                   ))}
-                  <button onClick={() => setNewCategory("")}>+ Custom</button>
+                  <button
+                    className={useCustom ? 'active' : ''}
+                    onClick={() => setUseCustom(true)}
+                  >
+                    + Custom
+                  </button>
                 </div>
                 <div className="category-preview">
-                  <span><span className="cat-square" /> {chosenCategory()}</span>
+                  <span><span className="cat-square" /> {chosenCategory() || 'Your category'}</span>
                   <small>NEW · default reminder 30 / 15 / 7 days</small>
                 </div>
                 <label className="field onboarding-field">
                   <input
                     value={newCategory}
-                    onChange={(e) => setNewCategory(e.target.value)}
+                    onChange={(e) => {
+                      setNewCategory(e.target.value)
+                      if (e.target.value) setUseCustom(true)
+                    }}
                     placeholder="Name your category"
+                    maxLength={100}
                   />
                 </label>
               </>
@@ -209,32 +422,103 @@ export default function Onboarding() {
             {step === 4 && (
               <>
                 <h1 className="serif">Add your first document</h1>
-                <p className="onboarding-sub">Try a passport or Aadhaar card. We’ll read the dates for you.</p>
-                <div className="onboarding-drop">
+                <p className="onboarding-sub">Try a passport or Aadhaar card. You can skip and upload later.</p>
+
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept={UPLOAD_ACCEPT}
+                  hidden
+                  onChange={(e) => chooseFile(e.target.files?.[0])}
+                />
+                <button
+                  type="button"
+                  className="onboarding-drop"
+                  onClick={() => fileRef.current?.click()}
+                >
                   <Upload size={18} strokeWidth={1.6} />
-                  <strong>Drop a file or take a photo</strong>
-                  <span>PDF, JPG, PNG, DOCX · up to 50 MB</span>
-                </div>
-                <div className="onboarding-upload">
-                  <span className="onboarding-file-icon"><FileText size={14} /></span>
-                  <div>
-                    <strong>passport_scan.jpg</strong>
-                    <small>1.8 MB · OCR done · suggested category Identity</small>
+                  <strong>{file ? 'Choose a different file' : 'Drop a file or take a photo'}</strong>
+                  <span>PDF, Office, images, text or media · up to 25 MB</span>
+                </button>
+
+                {file && (
+                  <div className="onboarding-upload">
+                    <span className="onboarding-file-icon"><FileText size={14} /></span>
+                    <div>
+                      <strong>{file.name}</strong>
+                      <small>{formatFileSize(file.size)} · ready to encrypt</small>
+                    </div>
+                    <div className="progress"><span style={{ width: `${progress}%` }} /></div>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      onClick={clearFile}
+                      aria-label="Remove file"
+                      disabled={uploading}
+                    >
+                      <X size={13} />
+                    </button>
                   </div>
-                  <div className="progress"><span style={{ width: '100%' }} /></div>
-                </div>
+                )}
+
+                <label className="field onboarding-field">
+                  <span>Expiry date <em>*</em></span>
+                  <input
+                    type="date"
+                    value={expiryDate}
+                    onChange={(e) => setExpiryDate(e.target.value)}
+                    required
+                  />
+                </label>
+
+                {expiryDate && (
+                  <div className={`expiry-hint onboarding-expiry ${tone}`}>
+                    <FileText size={14} />
+                    <span>
+                      {expiryLabel(expiryDate)}
+                      {tone === 'amber' && ' · reminders start 30 days before.'}
+                      {tone === 'green' && ' · reminders start 30 days before.'}
+                      {tone === 'red' && ' · you can still file it; it will show as expired.'}
+                    </span>
+                  </div>
+                )}
               </>
             )}
           </div>
 
           <div className="onboarding-actions">
-            <button className="onboarding-skip" onClick={() => (step === 1 ? navigate('/app/dashboard') : back())} disabled={saving}>
-              {step === 1 ? 'Skip setup' : 'Back'}
-            </button>
-            <button className="btn btn-primary onboarding-next" onClick={next} disabled={saving}>
-              {step === 1 ? 'Get started' : step === 2 ? 'Continue' : step === 3 ? 'Create and continue' : 'Review extracted fields'}
-              <ArrowRight size={14} />
-            </button>
+            {step === 1 ? (
+              <span />
+            ) : (
+              <button className="onboarding-skip" onClick={back} disabled={busy}>
+                Back
+              </button>
+            )}
+            <div className="onboarding-actions-right">
+              {step > 1 && (
+                <button className="onboarding-skip" onClick={skipStep} disabled={busy}>
+                  {step === TOTAL ? 'Skip for now' : 'Skip this step'}
+                </button>
+              )}
+              <button className="btn btn-primary onboarding-next" onClick={next} disabled={busy}>
+                {uploading ? (
+                  <><Loader2 size={14} className="spin" /> Uploading…</>
+                ) : (
+                  <>
+                    {step === 1
+                      ? 'Get started'
+                      : step === 2
+                        ? 'Continue'
+                        : step === 3
+                          ? 'Create and continue'
+                          : file
+                            ? 'Encrypt & add document'
+                            : 'Add document'}
+                    <ArrowRight size={14} />
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </section>
 

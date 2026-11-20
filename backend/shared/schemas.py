@@ -120,6 +120,8 @@ class AdminOverview(BaseModel):
 
 
 class PlatformKpis(BaseModel):
+    total_users: int
+    users_this_month: int
     active_users: int
     active_users_delta_pct: float | None = None
     documents: int
@@ -142,6 +144,15 @@ class HeatmapCell(BaseModel):
     weekday: int
     slot: int
     level: int
+
+
+class TopStorageUser(BaseModel):
+    id: int
+    name: str
+    email: str
+    used_bytes: int
+    limit_bytes: int
+    document_count: int
 
 
 class HealthRow(BaseModel):
@@ -178,6 +189,7 @@ class PlatformOverview(BaseModel):
     storage_history: list[StorageHistoryPoint]
     storage_used_bytes: int
     storage_capacity_bytes: int
+    top_storage_users: list[TopStorageUser]
     heatmap: list[HeatmapCell]
     heatmap_peak: str | None = None
     health: list[HealthRow]
@@ -210,6 +222,10 @@ class AdminUserOut(BaseModel):
     two_factor_enabled: bool
     last_login_at: datetime | None = None
     created_at: datetime | None = None
+
+
+class AdminUserStatusIn(BaseModel):
+    status: Literal["active", "suspended"]
 
 
 class AdminUserList(BaseModel):
@@ -347,3 +363,211 @@ class NavIn(BaseModel):
     open_in_new_tab: bool = False
     sort_order: int = 0
     is_active: bool = True
+
+
+# ---------------------------------------------------------------------------
+# Admin console authentication, operations and role permissions
+# ---------------------------------------------------------------------------
+
+
+class AdminLoginIn(BaseModel):
+    email: str = Field(min_length=5, max_length=190)
+    password: str = Field(min_length=1, max_length=200)
+
+    @field_validator("email")
+    @classmethod
+    def _admin_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class AdminRoleOut(BaseModel):
+    id: int
+    name: str
+
+
+class AdminProfileOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    role: AdminRoleOut
+    permissions: list[str]
+    is_super_admin: bool
+
+
+class AdminLoginOut(BaseModel):
+    access_token: str
+    expires_at: datetime
+    admin: AdminProfileOut
+
+
+class AdminPasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+
+
+class AdminRolePermissionIn(BaseModel):
+    permissions: list[str]
+
+
+class AdminRoleCreateIn(BaseModel):
+    name: str = Field(min_length=2, max_length=100)
+    description: str | None = Field(default=None, max_length=255)
+    permissions: list[str] = Field(default_factory=list)
+
+
+class AdminAuditEventOut(BaseModel):
+    id: int
+    occurred_at: datetime | None = None
+    user_id: int | None = None
+    actor: str
+    actor_email: str | None = None
+    action: str
+    category: str
+    outcome: str
+
+
+class AdminAuditList(BaseModel):
+    items: list[AdminAuditEventOut]
+    total: int
+    page: int
+    page_size: int
+    counts: dict[str, int]
+
+
+class BillingPlanOut(BaseModel):
+    key: str
+    name: str
+    workspaces: int
+    monthly_price: float
+    monthly_revenue: float
+    share_pct: float
+    storage_bytes: int
+    max_members: int | None = None
+    is_active: bool
+
+
+class BillingInvoiceOut(BaseModel):
+    id: int
+    invoice_number: str
+    customer: str
+    amount: float
+    currency: str
+    status: str
+    billing_date: datetime
+    due_date: datetime | None = None
+
+
+class AdminBillingOut(BaseModel):
+    monthly_revenue: float
+    revenue_delta_pct: float | None = None
+    paid_workspaces: int
+    renewals_due: int
+    payment_failures: int
+    outstanding_amount: float
+    plans: list[BillingPlanOut]
+    invoices: list[BillingInvoiceOut]
+
+
+class StorageBreakdownOut(BaseModel):
+    key: str
+    name: str
+    bytes: int
+    count: int
+    share_pct: float
+
+
+class StorageUserOut(BaseModel):
+    id: int
+    name: str
+    email: str
+    used_bytes: int
+    limit_bytes: int
+    used_pct: float
+    document_count: int
+    updated_at: datetime | None = None
+
+
+class StorageDocumentOut(BaseModel):
+    public_id: str
+    name: str
+    owner_name: str
+    owner_email: str
+    file_type: str | None = None
+    size_bytes: int
+    created_at: datetime | None = None
+
+
+class StorageCheckOut(BaseModel):
+    key: str
+    label: str
+    value: str
+    tone: str
+    checked_at: datetime | None = None
+
+
+class AdminStorageOut(BaseModel):
+    used_bytes: int
+    capacity_bytes: int
+    used_pct: float
+    document_count: int
+    documents_this_month: int
+    pending_cleanup: int
+    pending_cleanup_bytes: int
+    version_count: int
+    version_bytes: int
+    user_count: int
+    average_document_bytes: int
+    quota_alert_count: int
+    backend: str
+    bucket: str
+    classes: list[StorageBreakdownOut]
+    checks: list[StorageCheckOut]
+    history: list[StorageHistoryPoint]
+    users: list[StorageUserOut]
+    largest_documents: list[StorageDocumentOut]
+
+
+class SystemServiceOut(BaseModel):
+    key: str
+    name: str
+    status: str
+    latency_ms: int | None = None
+    uptime_percent: float | None = None
+    checked_at: datetime | None = None
+
+
+class SystemQueueOut(BaseModel):
+    key: str
+    name: str
+    queued: int
+    processing: int
+    failed: int
+    utilization: float
+
+
+class AdminSystemHealthOut(BaseModel):
+    services: list[SystemServiceOut]
+    queues: list[SystemQueueOut]
+    availability: float | None = None
+    average_latency_ms: int | None = None
+    queued_jobs: int
+    failed_jobs: int
+    checked_at: datetime | None = None
+
+
+class AdminSettingOut(BaseModel):
+    key: str
+    label: str
+    description: str | None = None
+    value: str
+    category: str
+
+
+class AdminSettingsOut(BaseModel):
+    settings: list[AdminSettingOut]
+    notifications: list[AdminSettingOut]
+    services: list[AdminSettingOut]
+
+
+class AdminSettingUpdateIn(BaseModel):
+    value: str = Field(min_length=0, max_length=500)

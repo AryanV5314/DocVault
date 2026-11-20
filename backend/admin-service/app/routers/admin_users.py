@@ -16,19 +16,26 @@ from sqlalchemy.orm import Session
 from shared.database import get_db
 from shared.models import (
     AdminRoleAssignment,
+    AuditEvent,
     Plan,
     Subscription,
-    TeamMember,
     User,
     UserStorage,
 )
-from shared.schemas import AdminUserList, AdminUserOut, PlanOption, UserInviteIn
-from shared.security import require_admin
+from shared.schemas import (
+    AdminUserList,
+    AdminUserOut,
+    AdminUserStatusIn,
+    PlanOption,
+    UserInviteIn,
+)
+from shared.security import utcnow
+from ..auth import AdminContext, get_admin_context, require_permission
 
 router = APIRouter(
     prefix="/api/admin/users",
     tags=["admin-users"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_permission("users.manage"))],
 )
 
 UserCategory = Literal["all", "active", "pending", "suspended", "at_risk"]
@@ -43,7 +50,7 @@ def _plan_user_ids(plan_key: str):
         select(Subscription.user_id)
         .join(Plan, Plan.id == Subscription.plan_id)
         .where(
-            Plan.code == plan_key,
+            Plan.plan_key == plan_key,
             Subscription.status.in_(ACTIVE_SUBSCRIPTION_STATUSES),
         )
     )
@@ -145,7 +152,7 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
         select(
             Subscription.user_id,
             Plan.name,
-            Plan.code,
+            Plan.plan_key,
             Subscription.status,
         )
         .join(Plan, Plan.id == Subscription.plan_id)
@@ -156,17 +163,8 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
         .order_by(Subscription.id.desc())
     ).all():
         subscriptions.setdefault(int(user_id), (plan_name, plan_code, sub_status))
-    team_counts = {
-        int(user_id): int(count)
-        for user_id, count in db.execute(
-            select(TeamMember.user_id, func.count())
-            .where(
-                TeamMember.user_id.in_(user_ids),
-                TeamMember.status == "active",
-            )
-            .group_by(TeamMember.user_id)
-        ).all()
-    }
+    # Team workspaces are not part of this release, so no membership rows exist.
+    team_counts: dict[int, int] = {}
 
     result: list[AdminUserOut] = []
     for user in users:
@@ -254,7 +252,7 @@ def list_users(
     )
 
     plans = [
-        PlanOption(key=plan.code, name=plan.name)
+        PlanOption(key=plan.plan_key, name=plan.name)
         for plan in db.scalars(select(Plan).order_by(Plan.sort_order, Plan.id))
     ]
     counts = {
@@ -388,6 +386,45 @@ def invite_user(
             storage_used_bytes=0,
             storage_limit_bytes=DEFAULT_STORAGE_LIMIT,
             document_count=0,
+        )
+    )
+    db.commit()
+    db.refresh(user)
+    return _hydrate(db, [user])[0]
+
+
+@router.patch("/{user_id}/status", response_model=AdminUserOut)
+def set_user_status(
+    user_id: int,
+    payload: AdminUserStatusIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> AdminUserOut:
+    user = db.scalar(
+        select(User).where(User.id == user_id, User.deleted_at.is_(None))
+    )
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Account {user_id} was not found.",
+        )
+    if payload.status == "suspended" and db.scalar(
+        select(AdminRoleAssignment.user_id).where(
+            AdminRoleAssignment.user_id == user_id
+        )
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Remove this account's administrator access before suspending it.",
+        )
+    user.status = payload.status
+    user.updated_at = utcnow()
+    db.add(
+        AuditEvent(
+            user_id=int(context.user.id) if context.user else None,
+            action=f"admin.user_{'suspended' if payload.status == 'suspended' else 'reactivated'}",
+            outcome="success",
+            occurred_at=utcnow(),
         )
     )
     db.commit()

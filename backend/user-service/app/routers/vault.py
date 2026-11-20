@@ -68,7 +68,7 @@ def create_vault(
         name=payload.name,
         use_case=payload.use_case,
         region="ap-south-1",
-        encryption_mode="client-side",
+        encryption_mode="AES-256-GCM",
         categories=payload.categories,
         reminder_days=payload.reminder_days or [30, 15, 7],
         settings=_clean_settings(payload.settings),

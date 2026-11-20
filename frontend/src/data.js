@@ -408,19 +408,3 @@ export const notifications = [
     urgent: false,
   },
 ]
-
-export const auditEvents = [
-  { time: '03 Nov · 09:12', main: 'Sign-in', rest: 'on Windows PC', ip: '49.36.x.x · Pune', result: 'Flagged' },
-  { time: '03 Nov · 07:41', main: 'Access code used', rest: '· Passport', ip: '103.21.x.x · Mumbai', result: 'Allowed' },
-  { time: '02 Nov · 18:20', main: 'Link opened', rest: '· Rental Agreement', ip: '157.32.x.x · Ahmedabad', result: 'Allowed' },
-  { time: '02 Nov · 16:05', main: 'Download blocked', rest: '· Degree\nCertificate', ip: '106.51.x.x · Surat', result: 'Denied' },
-  { time: '01 Nov · 11:02', main: 'Metadata edited', rest: '· Passport (OCR fix)', ip: '122.170.x.x · Ahmedabad', result: 'Logged' },
-  { time: '30 Oct · 20:31', main: 'Two-factor enabled', rest: '· authenticator\napp', ip: '122.170.x.x · Ahmedabad', result: 'Success' },
-]
-
-export const adminUsers = [
-  { name: 'Ritu Mehta', email: 'ritu.mehta@mehtaco.in', initials: 'RM', plan: 'Team', storage: '96.1 / 100 GB', docs: '4,812', active: 'Today', action: 'Review', color: 'slate' },
-  { name: 'Harsh Solanki', email: 'harsh.s@gmail.com', initials: 'HS', plan: 'Free', storage: '9.9 / 10 GB', docs: '311', active: 'Yesterday', action: 'Review', color: 'brown' },
-  { name: 'Nirav Bhatt', email: 'nirav@bhattlaw.in', initials: 'NB', plan: 'Team', storage: '41.7 / 100 GB', docs: '1,902', active: '5 failed\nlogins', action: 'Suspend', color: 'green' },
-  { name: 'Divya Kapadia', email: 'divya.k@outlook.com', initials: 'DK', plan: 'Plus', storage: '12.4 / 100 GB', docs: '208', active: 'Payment\nfailed', action: 'Review', color: 'slate' },
-]

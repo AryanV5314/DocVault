@@ -426,9 +426,14 @@
   margin-top: 1px;
 }
 
-.expiry-hint.past {
+.expiry-hint.amber {
   color: var(--amber);
   background: var(--amber-soft);
+}
+
+.expiry-hint.red {
+  color: var(--red);
+  background: var(--red-soft);
 }
 
 .upload-details-foot {

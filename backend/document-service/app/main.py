@@ -17,11 +17,18 @@ from sqlalchemy.orm import Session
 
 from shared.config import settings
 from shared.database import engine, get_db
-from shared.models import Base, DocumentFile, DocumentReminder
 
 from . import storage
+from .migrations import ensure_schema
 from .reminders import run_once as run_expiry_reminders
+from .routers.comments import router as comments_router
 from .routers.documents import router as documents_router
+from .routers.editing import public_router as public_editing_router
+from .routers.editing import router as editing_router
+from .routers.sharing import owner_router as shares_router
+from .routers.sharing import public_router as public_shares_router
+from .routers.teams import router as teams_router
+from .routers.versions import router as versions_router
 
 logger = logging.getLogger("docvault.documents")
 
@@ -29,12 +36,15 @@ logger = logging.getLogger("docvault.documents")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     try:
-        Base.metadata.create_all(
-            bind=engine,
-            tables=[DocumentFile.__table__, DocumentReminder.__table__],
-        )
+        await asyncio.to_thread(ensure_schema, engine)
     except Exception:  # pragma: no cover - surfaced by /health
         logger.exception("could not ensure document-service tables")
+
+    try:
+        status = await asyncio.to_thread(storage.ensure_versioning)
+        logger.info("object versioning: %s", status)
+    except Exception:  # pragma: no cover - never block startup on S3
+        logger.exception("could not verify object versioning")
 
     reminder_task = None
     if settings.expiry_reminders_enabled:
@@ -75,8 +85,13 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=list(settings.cors_origins),
     allow_credentials=True,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
+    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=[
+        "Authorization",
+        "Content-Type",
+        "X-Requested-With",
+        "X-Share-Access",
+    ],
     max_age=600,
 )
 
@@ -93,7 +108,9 @@ async def security_headers(request: Request, call_next):
     response.headers.setdefault(
         "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
     )
-    if request.url.path.startswith("/api/documents"):
+    if request.url.path.startswith(
+        ("/api/documents", "/api/shares", "/api/public", "/api/teams")
+    ):
         response.headers.setdefault("Cache-Control", "no-store")
     if settings.hsts_enabled:
         response.headers.setdefault(
@@ -102,6 +119,13 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+app.include_router(versions_router)
+app.include_router(shares_router)
+app.include_router(public_shares_router)
+app.include_router(editing_router)
+app.include_router(public_editing_router)
+app.include_router(teams_router)
+app.include_router(comments_router)
 app.include_router(documents_router)
 
 
@@ -116,5 +140,6 @@ def health(db: Session = Depends(get_db)) -> dict[str, str]:
         "service": "document-api",
         "database": "connected",
         "storage": storage.current_backend(),
+        "versioning": storage.versioning_status(),
         "reminders": "enabled" if settings.expiry_reminders_enabled else "disabled",
     }

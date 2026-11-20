@@ -206,6 +206,7 @@
 }
 
 .onboarding-drop {
+  width: 100%;
   border: 1.5px dashed #cfd4d1;
   border-radius: 10px;
   background: #fbfbfa;
@@ -216,6 +217,13 @@
   gap: 5px;
   text-align: center;
   margin-bottom: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.onboarding-drop:hover {
+  border-color: var(--ink);
+  background: #fff;
 }
 
 .onboarding-drop svg {
@@ -281,6 +289,22 @@
   background: var(--green);
 }
 
+.onboarding-upload .icon-btn {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.onboarding-expiry {
+  margin: -4px 0 14px;
+}
+
+.onboarding-actions-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
 .onboarding-actions {
   display: flex;
   align-items: center;
@@ -297,6 +321,11 @@
 
 .onboarding-skip:hover {
   color: var(--ink);
+}
+
+.onboarding-skip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .onboarding-next {

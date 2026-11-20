@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertCircle,
   Download,
-  KeyRound,
   Plus,
   RefreshCw,
   Search,
@@ -26,12 +25,7 @@ function statusLabel(status) {
 
 export default function AdminAccess() {
   const { notify } = useUI()
-  const [adminKey, setAdminKey] = useState(
-    () => localStorage.getItem('docvault.adminKey') || import.meta.env.VITE_ADMIN_API_KEY || '',
-  )
-  const [keyInput, setKeyInput] = useState(adminKey)
-  const [connected, setConnected] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
   const [query, setQuery] = useState('')
@@ -49,21 +43,22 @@ export default function AdminAccess() {
   const [removeError, setRemoveError] = useState('')
   const [removing, setRemoving] = useState(false)
 
+  const [roleEditor, setRoleEditor] = useState(null)
+  const [rolePermissions, setRolePermissions] = useState([])
+  const [savingRole, setSavingRole] = useState(false)
+  const [roleError, setRoleError] = useState('')
+
   const load = useCallback(async () => {
-    if (!adminKey) return
     setLoading(true)
     setError('')
     try {
-      const next = await adminApi.getAccess(adminKey)
-      setData(next)
-      setConnected(true)
+      setData(await adminApi.getAccess())
     } catch (err) {
-      setConnected(false)
       setError(err.message)
     } finally {
       setLoading(false)
     }
-  }, [adminKey])
+  }, [])
 
   useEffect(() => {
     load()
@@ -79,18 +74,6 @@ export default function AdminAccess() {
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
   }, [addOpen, adding, removeTarget, removing])
-
-  function connect(event) {
-    event.preventDefault()
-    const nextKey = keyInput.trim()
-    if (!nextKey) {
-      setError('Enter the ADMIN_API_KEY configured for the admin service.')
-      return
-    }
-    localStorage.setItem('docvault.adminKey', nextKey)
-    if (nextKey === adminKey) load()
-    else setAdminKey(nextKey)
-  }
 
   const permissionLabels = useMemo(() => {
     const labels = {}
@@ -126,7 +109,7 @@ export default function AdminAccess() {
     setSavingId(admin.id)
     setError('')
     try {
-      const next = await adminApi.updateAdminRole(adminKey, admin.id, role.id)
+      const next = await adminApi.updateAdminRole(admin.id, role.id)
       setData(next)
       notify(`${admin.name} is now ${role.name}`)
     } catch (err) {
@@ -139,7 +122,7 @@ export default function AdminAccess() {
   async function exportReport() {
     setExporting(true)
     try {
-      const { blob, filename } = await adminApi.exportAdmins(adminKey)
+      const { blob, filename } = await adminApi.exportAdmins()
       const url = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = url
@@ -185,7 +168,7 @@ export default function AdminAccess() {
     setAdding(true)
     setAddError('')
     try {
-      const next = await adminApi.assignAdmin(adminKey, {
+      const next = await adminApi.assignAdmin({
         user_id: addUserId,
         role_id: Number(addRoleId),
       })
@@ -215,8 +198,8 @@ export default function AdminAccess() {
     setRemoving(true)
     setRemoveError('')
     try {
-      await adminApi.removeAdmin(adminKey, removeTarget.id)
-      const next = await adminApi.getAccess(adminKey)
+      await adminApi.removeAdmin(removeTarget.id)
+      const next = await adminApi.getAccess()
       setData(next)
       notify(`Removed admin access for ${removeTarget.name}`)
       setRemoveTarget(null)
@@ -229,47 +212,57 @@ export default function AdminAccess() {
 
   const subtitle = 'Administrator roles, permissions and least-privilege access, read live from MySQL.'
 
-  if (!connected) {
+  function openRoleEditor(role) {
+    setRoleEditor(role)
+    setRolePermissions([...role.permissions])
+    setRoleError('')
+  }
+
+  function closeRoleEditor() {
+    if (savingRole) return
+    setRoleEditor(null)
+    setRoleError('')
+  }
+
+  function togglePermission(key) {
+    setRolePermissions((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    )
+  }
+
+  async function saveRolePermissions() {
+    if (!roleEditor) return
+    setSavingRole(true)
+    setRoleError('')
+    try {
+      const next = await adminApi.updateRolePermissions(roleEditor.id, rolePermissions)
+      setData(next)
+      setRoleEditor(null)
+      notify(`${roleEditor.name} permissions updated`)
+    } catch (err) {
+      setRoleError(err.message)
+    } finally {
+      setSavingRole(false)
+    }
+  }
+
+  if (!data && loading) {
     return (
       <AdminLayout title="Access & roles" subtitle={subtitle}>
-        {loading ? (
-          <section className="panel">
-            <p className="panel-empty">Reading administrator roles from MySQL…</p>
-          </section>
-        ) : (
-          <section className="panel content-gate">
-            <div className="content-gate-icon">
-              <KeyRound size={22} />
-            </div>
-            <span className="eyebrow">ADMIN API AUTHENTICATION</span>
-            <h2 className="serif">Connect to the admin service.</h2>
-            <p>
-              Administrator roles are read from the MySQL <code>admin_roles</code> tables through
-              the admin API, which is protected by <code>ADMIN_API_KEY</code>.
-            </p>
-            <form className="content-key-row" onSubmit={connect}>
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(event) => setKeyInput(event.target.value)}
-                placeholder="ADMIN_API_KEY"
-                autoComplete="current-password"
-              />
-              <button className="btn btn-primary" type="submit" disabled={loading}>
-                {loading ? 'Connecting…' : 'Connect'}
-              </button>
-            </form>
-            {error && (
-              <div className="content-alert">
-                <AlertCircle size={14} /> {error}
-              </div>
-            )}
-            <p className="content-hint">
-              Local compose default: <code>docvault-admin-dev-key</code>. Change it in your{' '}
-              <code>.env</code> before exposing the admin service.
-            </p>
-          </section>
-        )}
+        <section className="panel">
+          <p className="panel-empty">Reading administrator roles from MySQL…</p>
+        </section>
+      </AdminLayout>
+    )
+  }
+
+  if (!data && error) {
+    return (
+      <AdminLayout title="Access & roles" subtitle={subtitle}>
+        <section className="panel">
+          <div className="content-alert"><AlertCircle size={14} /> {error}</div>
+          <button className="btn btn-white" onClick={load}>Retry</button>
+        </section>
       </AdminLayout>
     )
   }
@@ -447,11 +440,75 @@ export default function AdminAccess() {
                 {formatCount(role.admin_count)} admin{role.admin_count === 1 ? '' : 's'}
               </span>
               <small>{formatCount(role.permissions.length)} permissions</small>
+              <button
+                className="btn btn-white"
+                onClick={() => openRoleEditor(role)}
+                disabled={role.is_system}
+                title={role.is_system ? 'Super Admin always has every permission' : 'Edit permissions'}
+              >
+                Edit permissions
+              </button>
             </div>
           </div>
         ))}
         {!roles.length && <p className="admin-empty">No roles are defined in MySQL yet.</p>}
       </section>
+
+      {roleEditor && (
+        <div className="modal-overlay" onClick={closeRoleEditor}>
+          <section
+            className="panel admin-modal access-modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="role-editor-title"
+          >
+            <div className="panel-head invite-head">
+              <div className="invite-head-copy">
+                <span className="invite-head-icon"><ShieldCheck size={15} /></span>
+                <div>
+                  <span className="panel-title" id="role-editor-title">
+                    {roleEditor.name} permissions
+                  </span>
+                  <p>Choose which admin console sections this role can open.</p>
+                </div>
+              </div>
+              <button className="content-icon-btn" onClick={closeRoleEditor} aria-label="Close" disabled={savingRole}>
+                <X size={14} />
+              </button>
+            </div>
+            <div className="admin-modal-body permission-list">
+              {(data?.permissions ?? []).map((permission) => (
+                <label className="permission-toggle" key={permission.key}>
+                  <input
+                    type="checkbox"
+                    checked={rolePermissions.includes(permission.key)}
+                    onChange={() => togglePermission(permission.key)}
+                    disabled={savingRole}
+                  />
+                  <span>
+                    <strong>{permission.label}</strong>
+                    <small>{permission.description}</small>
+                  </span>
+                </label>
+              ))}
+              {roleError && (
+                <div className="content-alert" role="alert">
+                  <AlertCircle size={14} /> {roleError}
+                </div>
+              )}
+            </div>
+            <div className="content-editor-foot">
+              <button className="btn btn-white" onClick={closeRoleEditor} disabled={savingRole}>
+                Cancel
+              </button>
+              <button className="btn btn-primary" onClick={saveRolePermissions} disabled={savingRole}>
+                {savingRole ? 'Saving…' : 'Save permissions'}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {addOpen && (
         <div className="modal-overlay" onClick={closeAdd}>

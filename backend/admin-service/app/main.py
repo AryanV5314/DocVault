@@ -9,8 +9,17 @@ from sqlalchemy.orm import Session
 
 from shared.config import settings
 from shared.database import get_db
-from .routers.admin import router
+from .auth import router as auth_router
+from .bootstrap import bootstrap_admin
+from .routers.admin import overview_router, router
 from .routers.admin_access import router as access_router
+from .routers.admin_ops import (
+    audit_router,
+    billing_router,
+    settings_router,
+    storage_router,
+    system_router,
+)
 from .routers.admin_users import router as users_router
 
 app = FastAPI(
@@ -26,9 +35,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth_router)
+app.include_router(overview_router)
 app.include_router(router)
 app.include_router(users_router)
 app.include_router(access_router)
+app.include_router(audit_router)
+app.include_router(billing_router)
+app.include_router(storage_router)
+app.include_router(system_router)
+app.include_router(settings_router)
+
+
+@app.on_event("startup")
+def _bootstrap_admin() -> None:
+    bootstrap_admin()
 
 
 @app.get("/health", tags=["health"])

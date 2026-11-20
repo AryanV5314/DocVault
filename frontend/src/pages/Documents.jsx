@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LayoutGrid,
   List,
-  ChevronDown,
   Download,
   Trash2,
   X,
   Check,
-  Image as ImageIcon,
-  FileText,
   MoreVertical,
   Eye,
+  FolderPlus,
   Search,
   Upload,
   ShieldCheck,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
+import CategoryModal from '../components/CategoryModal'
+import FilterSelect from '../components/FilterSelect'
+import FileTypeIcon from '../components/FileTypeIcon'
 import { useUI } from '../ui'
 import { dashboardApi } from '../lib/authApi'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
@@ -29,17 +30,15 @@ const statusOptions = [
   { key: 'expired', label: 'Expired' },
 ]
 
-const categorySlugs = {
-  identity: 'Identity',
-  education: 'Education',
-  finance: 'Finance',
-  property: 'Property',
-  medical: 'Medical',
-  vehicle: 'Vehicle',
-}
+const sortOptions = [
+  { value: 'recent', label: 'Recently added' },
+  { value: 'expiry', label: 'Expiry date' },
+  { value: 'name', label: 'Name' },
+]
 
-function docIcon(doc) {
-  return doc.file_type === 'pdf' ? FileText : ImageIcon
+// Every vault starts with Education; everything else is user-created.
+const categorySlugs = {
+  education: 'Education',
 }
 
 function statusTone(status) {
@@ -59,6 +58,8 @@ function daysLabel(doc) {
 
 export default function Documents({ category }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const queryCategory = (params.get('category') || '').toLowerCase()
   const { notify } = useUI()
   const [docs, setDocs] = useState([])
   const [total, setTotal] = useState(0)
@@ -67,19 +68,23 @@ export default function Documents({ category }) {
   const [error, setError] = useState('')
   const [selected, setSelected] = useState([])
   const [openMenu, setOpenMenu] = useState(null)
+  const [menuPos, setMenuPos] = useState(null)
   const [view, setView] = useState('list')
   const [filter, setFilter] = useState('all')
-  const [activeCategory, setActiveCategory] = useState(category ? category.toLowerCase() : 'all')
+  const [activeCategory, setActiveCategory] = useState(
+    category ? category.toLowerCase() : queryCategory || 'all',
+  )
   const [sort, setSort] = useState('recent')
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [categories, setCategories] = useState([])
+  const [manageCategories, setManageCategories] = useState(false)
   const [busy, setBusy] = useState(false)
   const menuRef = useRef(null)
 
   useEffect(() => {
-    setActiveCategory(category ? category.toLowerCase() : 'all')
-  }, [category])
+    setActiveCategory(category ? category.toLowerCase() : queryCategory || 'all')
+  }, [category, queryCategory])
 
   useEffect(() => {
     const timer = setTimeout(() => setSearch(query.trim()), 300)
@@ -94,16 +99,60 @@ export default function Documents({ category }) {
     return () => document.removeEventListener('mousedown', onDoc)
   }, [])
 
+  // The row menu renders in a fixed layer so the table/panel cannot clip it.
+  // Re-anchor to the button, then close instead of drifting on scroll.
   useEffect(() => {
-    documentsApi
-      .categories()
-      .then((rows) => setCategories(Array.isArray(rows) ? rows : []))
-      .catch(() => setCategories([]))
+    if (!openMenu) return undefined
+    function close() {
+      setOpenMenu(null)
+    }
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => {
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+    }
+  }, [openMenu])
+
+  function toggleMenu(button, id) {
+    if (openMenu === id) {
+      setOpenMenu(null)
+      return
+    }
+    const rect = button.getBoundingClientRect()
+    const width = 218
+    const height = 118
+    const gap = 6
+    const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
+    const below = rect.bottom + gap
+    const top =
+      below + height > window.innerHeight - 8
+        ? Math.max(8, rect.top - height - gap)
+        : below
+    setMenuPos({ top, left })
+    setOpenMenu(id)
+  }
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const rows = await documentsApi.categories()
+      const list = Array.isArray(rows) ? rows : []
+      setCategories(list)
+      setActiveCategory((current) =>
+        current === 'all' || list.some((row) => row.slug === current) ? current : 'all',
+      )
+    } catch {
+      setCategories([])
+    }
+  }, [])
+
+  useEffect(() => {
+    loadCategories()
     dashboardApi
       .summary()
       .then(setSummary)
       .catch(() => {})
-  }, [])
+  }, [loadCategories])
 
   const refreshSummary = useCallback(() => {
     dashboardApi
@@ -165,7 +214,10 @@ export default function Documents({ category }) {
     expired: summary?.documents_expired ?? 0,
   }
 
-  const heading = category || 'All documents'
+  const activeCategoryName = categories.find((item) => item.slug === activeCategory)?.name
+  const heading =
+    category ||
+    (activeCategory !== 'all' ? activeCategoryName || activeCategory : 'All documents')
   const visibleBytes = docs.reduce((sum, doc) => sum + (doc.file_size_bytes || 0), 0)
 
   function toggle(id) {
@@ -218,10 +270,10 @@ export default function Documents({ category }) {
         <div>
           <div className="crumbs">
             <Link to="/app/documents">Documents</Link>
-            {category && (
+            {heading !== 'All documents' && (
               <>
                 <span className="sep">›</span>
-                <span>{category}</span>
+                <span>{heading}</span>
               </>
             )}
           </div>
@@ -275,30 +327,37 @@ export default function Documents({ category }) {
         </div>
 
         <div className="docs-selects">
-          <label className="docs-select">
-            <span>Category</span>
-            <select value={activeCategory} onChange={(e) => setActiveCategory(e.target.value)}>
-              <option value="all">All categories</option>
-              {(categories.length
+          <FilterSelect
+            label="Category"
+            value={activeCategory}
+            onChange={setActiveCategory}
+            options={[
+              { value: 'all', label: 'All categories' },
+              ...(categories.length
                 ? categories
                 : Object.entries(categorySlugs).map(([slug, name]) => ({ slug, name }))
-              ).map((item) => (
-                <option key={item.slug} value={item.slug}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={12} />
-          </label>
-          <label className="docs-select">
-            <span>Sort</span>
-            <select value={sort} onChange={(e) => setSort(e.target.value)}>
-              <option value="recent">Recently added</option>
-              <option value="expiry">Expiry date</option>
-              <option value="name">Name</option>
-            </select>
-            <ChevronDown size={12} />
-          </label>
+              ).map((item) => ({
+                value: item.slug,
+                label: item.name,
+                meta:
+                  item.document_count != null
+                    ? String(item.document_count)
+                    : null,
+              })),
+            ]}
+          />
+          <FilterSelect
+            label="Sort"
+            value={sort}
+            onChange={setSort}
+            options={sortOptions}
+          />
+          <button
+            className="btn btn-white btn-sm category-manage"
+            onClick={() => setManageCategories(true)}
+          >
+            <FolderPlus size={13} /> Categories
+          </button>
         </div>
       </div>
 
@@ -379,7 +438,6 @@ export default function Documents({ category }) {
             </div>
 
             {sorted.map((doc) => {
-              const Icon = docIcon(doc)
               const isSel = selected.includes(doc.public_id)
               return (
                 <div
@@ -400,7 +458,7 @@ export default function Documents({ category }) {
                     </button>
                   </span>
                   <span className="doc-icon">
-                    <Icon size={15} strokeWidth={1.7} />
+                    <FileTypeIcon doc={doc} size={15} strokeWidth={1.7} />
                   </span>
                   <span className="doc-name">
                     <strong>{doc.name}</strong>
@@ -424,13 +482,17 @@ export default function Documents({ category }) {
                   <span className="row-menu-cell" ref={openMenu === doc.public_id ? menuRef : null}>
                     <button
                       className="icon-btn bare row-more"
-                      onClick={() => setOpenMenu(openMenu === doc.public_id ? null : doc.public_id)}
+                      onClick={(e) => toggleMenu(e.currentTarget, doc.public_id)}
                       aria-label={`Actions for ${doc.name}`}
+                      aria-expanded={openMenu === doc.public_id}
                     >
                       <MoreVertical size={15} />
                     </button>
-                    {openMenu === doc.public_id && (
-                      <div className="row-menu fade-up">
+                    {openMenu === doc.public_id && menuPos && (
+                      <div
+                        className="row-menu fade-up"
+                        style={{ top: menuPos.top, left: menuPos.left }}
+                      >
                         <button onClick={() => navigate(`/app/documents/${doc.public_id}`)}>
                           <Eye size={13} /> Open
                         </button>
@@ -455,14 +517,21 @@ export default function Documents({ category }) {
         </section>
       )}
 
+      {manageCategories && (
+        <CategoryModal
+          categories={categories}
+          onClose={() => setManageCategories(false)}
+          onChanged={loadCategories}
+        />
+      )}
+
       {!error && !loading && docs.length > 0 && view === 'grid' && (
         <div className="doc-grid">
           {sorted.map((doc) => {
-            const Icon = docIcon(doc)
             return (
               <button className="doc-card" key={doc.public_id} onClick={() => navigate(`/app/documents/${doc.public_id}`)}>
                 <span className="doc-thumb large">
-                  <Icon size={28} strokeWidth={1.4} />
+                  <FileTypeIcon doc={doc} size={28} strokeWidth={1.4} />
                 </span>
                 <span className="doc-card-row">
                   <span className="doc-card-copy">

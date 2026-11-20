@@ -30,6 +30,49 @@
   margin-top: 4px;
 }
 
+.sec-value-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sec-value-row .switch {
+  flex: none;
+}
+
+.audit-dates {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.audit-dates input {
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 9.5px;
+  padding: 0 8px;
+  min-width: 112px;
+}
+
+.audit-dates input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.audit-empty {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 20px;
+}
+
 .security-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 370px;

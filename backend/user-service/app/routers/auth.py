@@ -364,6 +364,23 @@ def resend_otp(
 
     user = _active_user(db, payload.email)
     if user is not None and user.status != "suspended":
+        if payload.purpose == "login":
+            # Only continue an OTP flow that started with a correct password.
+            # Without this check, anyone could request a login code by email
+            # and use it as a passwordless sign-in.
+            pending = db.scalar(
+                select(AuthOtp.id).where(
+                    AuthOtp.email == payload.email,
+                    AuthOtp.purpose == "login",
+                    AuthOtp.consumed_at.is_(None),
+                    AuthOtp.expires_at > utcnow(),
+                )
+            )
+            if pending is None:
+                db.commit()
+                return MessageOut(
+                    message="If that address has a pending code, a new one is on the way."
+                )
         _issue_otp(
             db,
             email=payload.email,
@@ -400,6 +417,10 @@ def verify_otp(
     user = _active_user(db, payload.email)
     if user is None or user.status == "suspended":
         raise invalid
+    if payload.purpose == "login" and not user.two_factor_enabled:
+        # A login code only completes a password step for accounts that have
+        # two-factor enabled. It is never a standalone sign-in method.
+        raise invalid
 
     record = db.scalar(
         select(AuthOtp)
@@ -430,6 +451,10 @@ def verify_otp(
 
     _start_session(db, user, request, response, trust_device=False)
     _audit(db, user_id=int(user.id), action="auth.verify_otp")
+    if payload.purpose == "login":
+        # A password + OTP sign-in is also a real login, so the sign-ins view
+        # shows it as such rather than only the code-verification step.
+        _audit(db, user_id=int(user.id), action="auth.login")
     db.commit()
     db.refresh(user)
 
@@ -522,7 +547,7 @@ def login(
         LoginAttempt.email == payload.email
     ))
 
-    if settings.login_otp_required:
+    if user.two_factor_enabled and settings.login_otp_required:
         _issue_otp(db, email=user.email, purpose="login", background=background)
         _audit(db, user_id=int(user.id), action="auth.login_otp_sent")
         db.commit()

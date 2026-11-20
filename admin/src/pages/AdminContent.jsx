@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   Check,
@@ -17,6 +18,8 @@ import AdminLayout from '../components/AdminLayout'
 import { adminApi } from '../lib/api'
 import { contentIconNames, getContentIcon } from '../lib/icons'
 import { useUI } from '../ui'
+
+const PUBLIC_APP_URL = (import.meta.env.VITE_PUBLIC_APP_URL || 'http://localhost:8080').replace(/\/$/, '')
 
 const TABS = [
   { id: 'pages', label: 'Pages & sections', icon: FileText },
@@ -567,12 +570,15 @@ function EntityForm({ editor, featuresText, setFeaturesText, onChange, onClose, 
 
 export default function AdminContent() {
   const { notify } = useUI()
-  const [adminKey, setAdminKey] = useState(() => localStorage.getItem('docvault.adminKey') || import.meta.env.VITE_ADMIN_API_KEY || '')
-  const [keyInput, setKeyInput] = useState(adminKey)
-  const [connected, setConnected] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [searchParams] = useSearchParams()
+  const requestedTab = searchParams.get('tab')
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [tab, setTab] = useState('pages')
+  const [tab, setTab] = useState(
+    ['pages', 'features', 'faqs', 'plans', 'navigation'].includes(requestedTab)
+      ? requestedTab
+      : 'pages',
+  )
   const [overview, setOverview] = useState(null)
   const [pages, setPages] = useState([])
   const [features, setFeatures] = useState([])
@@ -585,18 +591,18 @@ export default function AdminContent() {
   const [featuresText, setFeaturesText] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const loadAll = useCallback(async (key) => {
+  const loadAll = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
       const [nextOverview, nextPages, nextFeatures, nextFaqs, nextPlans, nextNavigation] =
         await Promise.all([
-          adminApi.getOverview(key),
-          adminApi.getPages(key),
-          adminApi.getFeatures(key),
-          adminApi.getFaqs(key),
-          adminApi.getPlans(key),
-          adminApi.getNavigation(key),
+          adminApi.getOverview(),
+          adminApi.getPages(),
+          adminApi.getFeatures(),
+          adminApi.getFaqs(),
+          adminApi.getPlans(),
+          adminApi.getNavigation(),
         ])
       setOverview(nextOverview)
       setPages(nextPages)
@@ -604,9 +610,7 @@ export default function AdminContent() {
       setFaqs(nextFaqs)
       setPlans(nextPlans)
       setNavigation(nextNavigation)
-      setConnected(true)
     } catch (err) {
-      setConnected(false)
       setError(err.message)
     } finally {
       setLoading(false)
@@ -614,8 +618,8 @@ export default function AdminContent() {
   }, [])
 
   useEffect(() => {
-    if (adminKey) loadAll(adminKey)
-  }, [adminKey, loadAll])
+    loadAll()
+  }, [loadAll])
 
   useEffect(() => {
     if (!pages.length) return
@@ -640,18 +644,6 @@ export default function AdminContent() {
       status: selectedPage.status,
     })
   }, [selectedPage?.id, selectedPage?.updated_at])
-
-  function connect(event) {
-    event.preventDefault()
-    const nextKey = keyInput.trim()
-    if (!nextKey) {
-      setError('Enter the ADMIN_API_KEY configured for the admin service.')
-      return
-    }
-    localStorage.setItem('docvault.adminKey', nextKey)
-    if (nextKey === adminKey) loadAll(nextKey)
-    else setAdminKey(nextKey)
-  }
 
   function openCreate(nextTab) {
     setFeaturesText('')
@@ -713,21 +705,21 @@ export default function AdminContent() {
     setError('')
     try {
       if (editorTab === 'features') {
-        if (mode === 'create') await adminApi.createFeature(adminKey, payload)
-        else await adminApi.updateFeature(adminKey, data.id, payload)
+        if (mode === 'create') await adminApi.createFeature(payload)
+        else await adminApi.updateFeature(data.id, payload)
       } else if (editorTab === 'faqs') {
-        if (mode === 'create') await adminApi.createFaq(adminKey, payload)
-        else await adminApi.updateFaq(adminKey, data.id, payload)
+        if (mode === 'create') await adminApi.createFaq(payload)
+        else await adminApi.updateFaq(data.id, payload)
       } else if (editorTab === 'plans') {
-        if (mode === 'create') await adminApi.createPlan(adminKey, payload)
-        else await adminApi.updatePlan(adminKey, data.id, payload)
+        if (mode === 'create') await adminApi.createPlan(payload)
+        else await adminApi.updatePlan(data.id, payload)
       } else if (editorTab === 'navigation') {
-        if (mode === 'create') await adminApi.createNavigation(adminKey, payload)
-        else await adminApi.updateNavigation(adminKey, data.id, payload)
+        if (mode === 'create') await adminApi.createNavigation(payload)
+        else await adminApi.updateNavigation(data.id, payload)
       }
       notify(`${editorTab === 'faqs' ? 'FAQ' : editorTab} saved`)
       setEditor(null)
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
@@ -748,12 +740,12 @@ export default function AdminContent() {
     if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) return
     setError('')
     try {
-      if (entityTab === 'features') await adminApi.deleteFeature(adminKey, item.id)
-      else if (entityTab === 'faqs') await adminApi.deleteFaq(adminKey, item.id)
-      else if (entityTab === 'plans') await adminApi.deletePlan(adminKey, item.id)
-      else if (entityTab === 'navigation') await adminApi.deleteNavigation(adminKey, item.id)
+      if (entityTab === 'features') await adminApi.deleteFeature(item.id)
+      else if (entityTab === 'faqs') await adminApi.deleteFaq(item.id)
+      else if (entityTab === 'plans') await adminApi.deletePlan(item.id)
+      else if (entityTab === 'navigation') await adminApi.deleteNavigation(item.id)
       notify('Deleted')
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
@@ -766,14 +758,14 @@ export default function AdminContent() {
     setSaving(true)
     setError('')
     try {
-      await adminApi.updatePage(adminKey, selectedPage.slug, {
+      await adminApi.updatePage(selectedPage.slug, {
         ...pageDraft,
         meta_title: pageDraft.meta_title || null,
         meta_description: pageDraft.meta_description || null,
         og_image_url: pageDraft.og_image_url || null,
       })
       notify('Page saved')
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
@@ -786,9 +778,9 @@ export default function AdminContent() {
     if (!selectedPage) return
     setError('')
     try {
-      await adminApi.saveBlock(adminKey, selectedPage.slug, block.section_key, payload)
+      await adminApi.saveBlock(selectedPage.slug, block.section_key, payload)
       notify(`Section "${block.section_key}" saved`)
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
@@ -799,9 +791,9 @@ export default function AdminContent() {
     if (!selectedPage) return
     setError('')
     try {
-      await adminApi.saveBlock(adminKey, selectedPage.slug, sectionKey, payload)
+      await adminApi.saveBlock(selectedPage.slug, sectionKey, payload)
       notify(`Section "${sectionKey}" added`)
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
@@ -813,53 +805,37 @@ export default function AdminContent() {
     if (!window.confirm(`Delete the "${block.section_key}" section?`)) return
     setError('')
     try {
-      await adminApi.deleteBlock(adminKey, selectedPage.slug, block.section_key, block.locale)
+      await adminApi.deleteBlock(selectedPage.slug, block.section_key, block.locale)
       notify('Section deleted')
-      await loadAll(adminKey)
+      await loadAll()
     } catch (err) {
       setError(err.message)
       notify(err.message)
     }
   }
 
-  if (!connected) {
+  if (!overview && loading) {
     return (
       <AdminLayout
         title="Content"
         subtitle="Manage the content that the public landing page reads from MySQL."
       >
-        <section className="panel content-gate">
-          <div className="content-gate-icon">
-            <KeyRound size={22} />
-          </div>
-          <span className="eyebrow">ADMIN API AUTHENTICATION</span>
-          <h2 className="serif">Connect to the content service.</h2>
-          <p>
-            The write API is protected by the <code>ADMIN_API_KEY</code> configured for
-            the admin container. Enter it to manage pages, sections, features, FAQs,
-            plans and navigation.
-          </p>
-          <form className="content-key-row" onSubmit={connect}>
-            <input
-              type="password"
-              value={keyInput}
-              onChange={(event) => setKeyInput(event.target.value)}
-              placeholder="ADMIN_API_KEY"
-              autoComplete="current-password"
-            />
-            <button className="btn btn-primary" type="submit" disabled={loading}>
-              {loading ? 'Connecting…' : 'Connect'}
-            </button>
-          </form>
-          {error && (
-            <div className="content-alert">
-              <AlertCircle size={14} /> {error}
-            </div>
-          )}
-          <p className="content-hint">
-            Local compose default: <code>docvault-admin-dev-key</code>. Change it in
-            your <code>.env</code> before exposing the admin service.
-          </p>
+        <section className="panel">
+          <p className="panel-empty">Reading content from MySQL…</p>
+        </section>
+      </AdminLayout>
+    )
+  }
+
+  if (!overview && error) {
+    return (
+      <AdminLayout
+        title="Content"
+        subtitle="Manage the content that the public landing page reads from MySQL."
+      >
+        <section className="panel">
+          <div className="content-alert"><AlertCircle size={14} /> {error}</div>
+          <button className="btn btn-white" onClick={loadAll}>Retry</button>
         </section>
       </AdminLayout>
     )
@@ -873,10 +849,10 @@ export default function AdminContent() {
       subtitle="Edit the landing page content stored in MySQL. Changes appear on the public site immediately."
       actions={
         <>
-          <button className="btn btn-white" onClick={() => loadAll(adminKey)} disabled={loading}>
+          <button className="btn btn-white" onClick={() => loadAll()} disabled={loading}>
             <RefreshCw size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          <a className="btn btn-primary" href="/" target="_blank" rel="noreferrer">
+          <a className="btn btn-primary" href={PUBLIC_APP_URL} target="_blank" rel="noreferrer">
             View frontend
           </a>
         </>

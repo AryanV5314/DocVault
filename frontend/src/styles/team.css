@@ -21,7 +21,7 @@
 .members-thead,
 .member-row {
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) 100px 90px 66px;
+  grid-template-columns: minmax(180px, 1fr) 100px 90px 66px 26px;
   gap: 12px;
   align-items: center;
   padding: 0 20px;
@@ -137,6 +137,190 @@
 
 .member-status.pending {
   color: var(--amber);
+}
+
+.role-static {
+  display: inline-flex;
+  align-items: center;
+  height: 25px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font-size: 9.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.member-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.member-remove {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.member-remove:hover {
+  background: #f4ecec;
+  color: #a1453f;
+}
+
+.member-remove.confirming {
+  background: #a1453f;
+  color: #fff;
+}
+
+.team-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.team-switch select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 11px;
+  max-width: 190px;
+  appearance: none;
+  cursor: pointer;
+  padding-right: 2px;
+}
+
+.team-switch svg {
+  color: var(--muted);
+  flex: none;
+}
+
+.team-role-note {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+.team-loading,
+.team-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 42px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.team-empty h3 {
+  font-size: 24px;
+}
+
+.team-empty p {
+  max-width: 430px;
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.team-empty .btn,
+.team-loading .btn {
+  margin-top: 4px;
+}
+
+.team-doc-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 130px 88px 26px;
+  gap: 12px;
+  align-items: center;
+  padding: 0 20px;
+  min-height: 54px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.team-doc-row:last-child {
+  border-bottom: 0;
+}
+
+.team-doc-head {
+  min-height: 36px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.team-doc-id {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.team-doc-id > span:last-child {
+  min-width: 0;
+}
+
+.team-doc-id strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-doc-id small {
+  display: block;
+  font-size: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.team-comment-doc {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 160px;
+}
+
+.team-comment-doc select {
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 9.5px;
+  color: var(--muted);
+  appearance: none;
+  cursor: pointer;
+  max-width: 140px;
+}
+
+.team-comment-doc svg {
+  color: var(--muted);
+  flex: none;
+}
+
+.team-comment-input input:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
+.team-comment-input button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.form-error {
+  margin-top: 12px;
+  font-size: 10.5px;
+  color: #a1453f;
 }
 
 .approvals-panel {
@@ -397,12 +581,22 @@
 
   .members-thead,
   .member-row {
-    grid-template-columns: minmax(160px, 1fr) 90px 60px;
+    grid-template-columns: minmax(160px, 1fr) 90px 66px 26px;
     padding: 0 14px;
   }
 
   .members-thead > span:nth-child(3),
   .member-active {
+    display: none;
+  }
+
+  .team-doc-row {
+    grid-template-columns: minmax(0, 1fr) 120px 26px;
+    padding: 0 14px;
+  }
+
+  .team-doc-head > span:nth-child(3),
+  .team-doc-row > .member-active {
     display: none;
   }
 
@@ -419,11 +613,258 @@
 @media (max-width: 500px) {
   .members-thead,
   .member-row {
-    grid-template-columns: minmax(140px, 1fr) 84px;
+    grid-template-columns: minmax(140px, 1fr) 84px 26px;
   }
 
   .members-thead > span:nth-child(4),
   .member-status {
     display: none;
+  }
+
+  .team-doc-row {
+    grid-template-columns: minmax(0, 1fr) 104px 26px;
+  }
+
+  .team-switch {
+    display: none;
+  }
+}
+
+/* Member-wise document access */
+.team-doc-access {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.team-doc-access svg {
+  flex: none;
+  color: var(--accent);
+}
+
+.team-doc-access .link-accent {
+  margin-left: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font-size: 9px;
+  cursor: pointer;
+}
+
+.member-access-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.member-access-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 20px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.member-access-row:last-child {
+  border-bottom: 0;
+}
+
+.member-access-body {
+  min-width: 0;
+}
+
+.member-access-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.member-access-name strong {
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.member-access-name small {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.member-access-docs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.access-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #faf8f4;
+  font-size: 9px;
+  color: var(--ink);
+}
+
+.access-chip em {
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 7.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Share dialog: whole team or selected members */
+.share-doc-modal {
+  width: min(520px, 100%);
+  max-height: min(86vh, 720px);
+  overflow-y: auto;
+}
+
+.share-doc-fixed {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #faf8f4;
+}
+
+.share-doc-fixed svg {
+  color: var(--accent);
+  flex: none;
+}
+
+.share-doc-fixed strong {
+  display: block;
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.share-doc-fixed small {
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.share-scope {
+  display: flex;
+  gap: 6px;
+  margin-top: 16px;
+}
+
+.share-scope button {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  font-size: 10px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.share-scope button.active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.share-member-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.share-member-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.share-member-row.selected {
+  border-color: rgba(122, 74, 43, 0.35);
+  background: #fbf6ef;
+}
+
+.share-member-toggle {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 0;
+  background: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.share-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  flex: none;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  color: #fff;
+}
+
+.share-check.on {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.share-member-name {
+  min-width: 0;
+}
+
+.share-member-name strong {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.share-member-name small {
+  display: block;
+  font-size: 8.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .member-access-row {
+    padding: 11px 14px;
+  }
+
+  .share-member-row {
+    flex-wrap: wrap;
   }
 }

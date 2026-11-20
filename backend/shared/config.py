@@ -23,6 +23,8 @@ class Settings:
         "mysql+pymysql://docvault:docvault@127.0.0.1:3307/docvault?charset=utf8mb4",
     )
     admin_api_key: str = os.getenv("ADMIN_API_KEY", "docvault-admin-dev-key")
+    admin_email: str = os.getenv("ADMIN_EMAIL", "admin@docvault.local").strip().lower()
+    admin_password: str = os.getenv("ADMIN_PASSWORD", "ChangeMe123!")
     cors_origins: tuple[str, ...] = _csv(
         os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:8080")
     )
@@ -76,6 +78,14 @@ class Settings:
     document_encryption_key: str = os.getenv("DOCUMENT_ENCRYPTION_KEY", "")
     document_local_dir: str = os.getenv("DOCUMENT_LOCAL_DIR", "/srv/storage")
     max_upload_bytes: int = int(os.getenv("MAX_UPLOAD_MB", "25")) * 1024 * 1024
+    # Bucket versioning is switched on at startup so every replacement keeps a
+    # recoverable S3 object version. Set to false only to opt out deliberately.
+    document_versioning_enabled: bool = _bool(
+        os.getenv("DOCUMENT_VERSIONING_ENABLED"), True
+    )
+    share_access_token_minutes: int = int(
+        os.getenv("SHARE_ACCESS_TOKEN_MINUTES", "120")
+    )
 
     # --- expiry reminders -------------------------------------------------
     expiry_reminders_enabled: bool = _bool(os.getenv("EXPIRY_REMINDERS_ENABLED"), True)

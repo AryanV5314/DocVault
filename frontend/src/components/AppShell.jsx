@@ -16,68 +16,89 @@ import {
   ChevronsUpDown,
   Users,
   Cloud,
+  UserRound,
+  History,
+  FolderOpen,
+  MoreHorizontal,
+  X,
 } from 'lucide-react'
 import Logo from './Logo'
-import { categories } from '../data'
 import { useUI } from '../ui'
 import { dashboardApi } from '../lib/authApi'
 import { initials, useSession } from '../lib/session'
-import { formatBytes, formatCount } from '../lib/format'
+import { formatCount } from '../lib/format'
 
 function storageLabel(bytes) {
   if (!bytes) return '0 MB'
-  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
-  return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`
+  const megabytes = bytes / 1024 ** 2
+  if (megabytes < 1) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  if (megabytes < 1024) {
+    return `${megabytes < 10 ? megabytes.toFixed(1) : Math.round(megabytes)} MB`
+  }
+  const gigabytes = megabytes / 1024
+  return `${gigabytes >= 100 ? Math.round(gigabytes) : gigabytes.toFixed(1).replace(/\.0$/, '')} GB`
 }
 
-const personalNav = [
+// One navigation list for every workspace so the sidebar never changes shape
+// between the personal vault and a team.
+const appNav = [
   { label: 'Dashboard', to: '/app/dashboard', icon: LayoutGrid },
-  { label: 'Documents', to: '/app/documents', icon: FileText, count: '47' },
+  { label: 'Documents', to: '/app/documents', icon: FileText },
+  { label: 'Categories', to: '/app/categories', icon: FolderOpen },
   { label: 'Upload', to: '/app/upload', icon: Upload },
-  { label: 'Expiry tracker', to: '/app/expiry', icon: Clock, count: '4', warn: true },
-  { label: 'Shared links', to: '/app/shared', icon: Share2, count: '6' },
-  { label: 'Trash', to: '/app/trash', icon: Trash2 },
-]
-
-const teamNav = [
-  { label: 'Dashboard', to: '/app/dashboard', icon: LayoutGrid },
-  { label: 'Documents', to: '/app/documents', icon: FileText, count: '212' },
-  { label: 'Upload', to: '/app/upload', icon: Upload },
-  { label: 'Expiry tracker', to: '/app/expiry', icon: Clock, count: '9', warn: true },
-  { label: 'Shared links', to: '/app/shared', icon: Share2, count: '14' },
+  { label: 'Expiry tracker', to: '/app/expiry', icon: Clock, warn: true },
+  { label: 'Shared links', to: '/app/shared', icon: Share2 },
+  { label: 'Versions', to: '/app/versions', icon: History },
   { label: 'Team', to: '/app/team', icon: Users },
   { label: 'Trash', to: '/app/trash', icon: Trash2 },
 ]
 
-export function Sidebar({ vault = 'personal' }) {
+export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
   const location = useLocation()
   const navigate = useNavigate()
   const team = vault === 'team'
   const { user } = useSession()
   const [counts, setCounts] = useState(null)
+  const [countsLoading, setCountsLoading] = useState(true)
+  const [countsFailed, setCountsFailed] = useState(false)
 
   useEffect(() => {
-    if (team) return undefined
+    if (team) {
+      setCountsLoading(false)
+      return undefined
+    }
     let active = true
+    setCountsLoading(true)
+    setCountsFailed(false)
     dashboardApi
       .summary()
       .then((data) => {
         if (active) setCounts(data)
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setCountsFailed(true)
+      })
+      .finally(() => {
+        if (active) setCountsLoading(false)
+      })
     return () => {
       active = false
     }
   }, [team])
 
-  const storageUsed = counts?.storage_used_bytes ?? 0
-  const storageLimit = counts?.storage_limit_bytes ?? 0
+  const storageUsed = team
+    ? teamStats?.storage_used_bytes ?? 0
+    : counts?.storage_used_bytes ?? 0
+  const storageLimit = team ? 0 : counts?.storage_limit_bytes ?? 0
+  const storageReady = team ? Boolean(teamStats) : Boolean(counts)
+  const storagePending = team ? !teamStats : countsLoading
 
-  const nav = (team ? teamNav : personalNav).map((item) => {
-    if (team || !counts) return item
+  const nav = appNav.map((item) => {
     if (item.label === 'Documents') {
-      return { ...item, count: counts.documents_total ? formatCount(counts.documents_total) : undefined }
+      const total = team ? teamStats?.documents_total : counts?.documents_total
+      return { ...item, count: total ? formatCount(total) : undefined }
     }
+    if (team || !counts) return item
     if (item.label === 'Expiry tracker') {
       return { ...item, count: counts.expiring_in_30_days ? formatCount(counts.expiring_in_30_days) : undefined }
     }
@@ -86,7 +107,6 @@ export function Sidebar({ vault = 'personal' }) {
     }
     return item
   })
-  const activeCategory = location.pathname.includes('/documents/identity') ? 'Identity' : null
   const activePath = location.pathname
 
   return (
@@ -96,11 +116,31 @@ export function Sidebar({ vault = 'personal' }) {
           <Logo />
         </Link>
 
-        <button className="vault-switcher">
-          <span className={`avatar ${team ? 'accent' : ''}`}>{team ? 'PS' : initials(user)}</span>
+        <button
+          className="vault-switcher"
+          onClick={() => navigate(team ? '/app/team' : '/app/settings/account')}
+          aria-label={team ? 'Open team workspace' : 'Open account settings'}
+        >
+          <span className={`avatar ${team ? 'accent' : ''}`}>
+            {team ? initials({ name: teamName || 'Team' }) : initials(user)}
+          </span>
           <span className="vault-name">
-            <strong>{team ? 'Patel & Shah CA' : `${(user?.display_name || user?.name || 'My').split(' ')[0]}'s vault`}</strong>
-            <span>{team ? 'Team · 6 members' : 'Personal · Free plan'}</span>
+            <strong>
+              {team
+                ? teamName || 'Team workspace'
+                : countsLoading
+                  ? 'Loading vault…'
+                  : counts?.vault_name || 'Your vault'}
+            </strong>
+            <span>
+              {team
+                ? teamMeta || 'Team workspace'
+                : countsLoading
+                  ? 'Personal account'
+                  : countsFailed
+                    ? 'Account details unavailable'
+                    : `Personal · ${counts?.plan_name || 'Free'} plan`}
+            </span>
           </span>
           <ChevronsUpDown size={13} className="vault-caret" />
         </button>
@@ -126,36 +166,6 @@ export function Sidebar({ vault = 'personal' }) {
           })}
         </nav>
 
-        <div className="side-section">
-          <div className="eyebrow side-section-title">{team ? 'Shared folders' : 'Categories'}</div>
-          {team ? (
-            <>
-              {[
-                ['Client KYC', '64'],
-                ['GST filings', '88'],
-                ['Firm records', '31'],
-              ].map(([name, count]) => (
-                <button key={name} className="side-item category">
-                  <span className="cat-square" />
-                  <span className="side-label">{name}</span>
-                  <span className="side-count">{count}</span>
-                </button>
-              ))}
-            </>
-          ) : (
-            categories.map((cat) => (
-              <button
-                key={cat.name}
-                className={`side-item category ${activeCategory === cat.name ? 'active' : ''}`}
-                onClick={() => navigate(`/app/documents/${cat.name.toLowerCase()}`)}
-              >
-                <span className="cat-square" />
-                <span className="side-label">{cat.name}</span>
-                <span className="side-count">{cat.count}</span>
-              </button>
-            ))
-          )}
-        </div>
       </div>
 
       <div className="sidebar-bottom">
@@ -165,38 +175,42 @@ export function Sidebar({ vault = 'personal' }) {
               <Cloud size={13} /> Storage
             </span>
           </div>
-          <div className="progress">
-            <span
-              style={{
-                width: team ? '68%' : `${storageLimit ? Math.min(100, Math.round((storageUsed / storageLimit) * 100)) : 0}%`,
-              }}
-            />
-          </div>
+          {(storageReady && storageLimit > 0) && (
+            <div className="progress">
+              <span
+                style={{
+                  width: `${Math.min(100, Math.round((storageUsed / storageLimit) * 100))}%`,
+                }}
+              />
+            </div>
+          )}
           <div className="storage-meta">
-            {team
-              ? '68 GB of 100 GB used'
-              : `${storageLabel(storageUsed)} of ${formatBytes(storageLimit)} used`}
+            {!storageReady
+              ? storagePending
+                ? 'Loading storage…'
+                : 'Storage unavailable'
+              : team
+                ? `${storageLabel(storageUsed)} used · ${formatCount(teamStats?.documents_total || 0)} document${teamStats?.documents_total === 1 ? '' : 's'}`
+                : `${storageLabel(storageUsed)} of ${storageLabel(storageLimit)} used`}
           </div>
         </div>
         <NavLink to="/app/security" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
           <Shield size={15} strokeWidth={1.7} />
           <span className="side-label">Security</span>
         </NavLink>
-        {!team && (
-          <NavLink
-            to="/app/settings/profile"
-            className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}
-          >
-            <Settings size={15} strokeWidth={1.7} />
-            <span className="side-label">Settings</span>
-          </NavLink>
-        )}
+        <NavLink
+          to="/app/settings/profile"
+          className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}
+        >
+          <Settings size={15} strokeWidth={1.7} />
+          <span className="side-label">Settings</span>
+        </NavLink>
       </div>
     </aside>
   )
 }
 
-export function Topbar({ variant = 'app' }) {
+export function Topbar() {
   const { openSearch } = useUI()
   const navigate = useNavigate()
   const { user, signOut } = useSession()
@@ -226,86 +240,191 @@ export function Topbar({ variant = 'app' }) {
     <header className="topbar">
       <button className="search-trigger" onClick={openSearch}>
         <Search size={14} />
-        <span>{variant === 'admin' ? 'Search users, workspaces, invoices…' : 'Search documents, OCR text, tags…'}</span>
+        <span>Search documents, OCR text, tags…</span>
         <kbd>
           <span>⌘</span>K
         </kbd>
       </button>
 
-      {variant === 'admin' ? (
-        <div className="topbar-actions">
-          <div className="topbar-meta">
-            <span className="dot" style={{ background: 'var(--green)' }} /> All systems operational
-          </div>
-          <button className="avatar" onClick={() => navigate('/app/dashboard')}>
+      <div className="topbar-actions">
+        <button className="icon-btn bell" onClick={() => navigate('/app/notifications')} aria-label="Notifications">
+          <Bell size={15} strokeWidth={1.7} />
+          <span className="bell-dot" />
+        </button>
+        <button className="btn btn-primary upload-btn" onClick={() => navigate('/app/upload')}>
+          <Plus size={14} /> <span>Upload document</span>
+        </button>
+        <div className="avatar-wrap" ref={wrap}>
+          <button className="avatar" onClick={() => setMenu((v) => !v)}>
             {initials(user)}
           </button>
-        </div>
-      ) : (
-        <div className="topbar-actions">
-          <button className="icon-btn bell" onClick={() => navigate('/app/notifications')} aria-label="Notifications">
-            <Bell size={15} strokeWidth={1.7} />
-            <span className="bell-dot" />
-          </button>
-          <button className="btn btn-primary upload-btn" onClick={() => navigate('/app/upload')}>
-            <Plus size={14} /> Upload document
-          </button>
-          <div className="avatar-wrap" ref={wrap}>
-            <button className="avatar" onClick={() => setMenu((v) => !v)}>
-              {initials(user)}
-            </button>
-            {menu && (
-              <div className="profile-menu fade-up">
-                <div className="profile-head">
-                  <span className="avatar">{initials(user)}</span>
-                  <div>
-                    <strong>{user?.name || 'Your account'}</strong>
-                    <span>{user?.email || ''}</span>
-                  </div>
+          {menu && (
+            <div className="profile-menu fade-up">
+              <div className="profile-head">
+                <span className="avatar">{initials(user)}</span>
+                <div>
+                  <strong>{user?.name || 'Your account'}</strong>
+                  <span>{user?.email || ''}</span>
                 </div>
-                <button onClick={() => { navigate('/app/settings/profile'); setMenu(false) }}>
-                  <Settings size={13} /> Account settings
-                </button>
-                <button onClick={() => { navigate('/app/security'); setMenu(false) }}>
-                  <Shield size={13} /> Security &amp; sessions
-                </button>
-                <button onClick={() => { navigate('/app/team'); setMenu(false) }}>
-                  <Users size={13} /> Team
-                </button>
-                <div className="menu-sep" />
-                <button
-                  onClick={async () => {
-                    setMenu(false)
-                    await signOut()
-                    navigate('/login', { replace: true })
-                  }}
-                  className="danger"
-                >
-                  Sign out
-                </button>
               </div>
-            )}
-          </div>
+              <button onClick={() => { navigate('/app/settings/profile'); setMenu(false) }}>
+                <Settings size={13} /> Account settings
+              </button>
+              <button onClick={() => { navigate('/app/security'); setMenu(false) }}>
+                <Shield size={13} /> Security &amp; sessions
+              </button>
+              <button onClick={() => { navigate('/app/team'); setMenu(false) }}>
+                <Users size={13} /> Team
+              </button>
+              <div className="menu-sep" />
+              <button
+                onClick={async () => {
+                  setMenu(false)
+                  await signOut()
+                  navigate('/login', { replace: true })
+                }}
+                className="danger"
+              >
+                Sign out
+              </button>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </header>
   )
 }
 
-export default function AppShell({ children, vault = 'personal', topbar = true, variant = 'app' }) {
+const mobileNav = [
+  { label: 'Home', to: '/app/dashboard', icon: LayoutGrid },
+  { label: 'Documents', to: '/app/documents', icon: FileText },
+  { label: 'Upload', to: '/app/upload', icon: Upload, primary: true },
+  { label: 'Expiry', to: '/app/expiry', icon: Clock },
+]
+
+const mobileMore = [
+  { label: 'Categories', to: '/app/categories', icon: FolderOpen },
+  { label: 'Shared links', to: '/app/shared', icon: Share2 },
+  { label: 'Versions', to: '/app/versions', icon: History },
+  { label: 'Team', to: '/app/team', icon: Users },
+  { label: 'Trash', to: '/app/trash', icon: Trash2 },
+  { label: 'Notifications', to: '/app/notifications', icon: Bell },
+  { label: 'Security', to: '/app/security', icon: Shield },
+  { label: 'Account', to: '/app/settings/account', icon: UserRound },
+  { label: 'Settings', to: '/app/settings/profile', icon: Settings },
+]
+
+/** Bottom tab bar for phones and small tablets, where the sidebar is hidden. */
+function MobileNav() {
+  const { pathname } = useLocation()
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreActive = mobileMore.some((item) => pathname.startsWith(item.to))
+
+  return (
+    <>
+      <nav className="mobile-nav" aria-label="Primary">
+        {mobileNav.map((item) => {
+          const Icon = item.icon
+          return (
+            <NavLink
+              key={item.label}
+              to={item.to}
+              className={({ isActive }) =>
+                `mobile-nav-item ${item.primary ? 'primary' : ''} ${isActive ? 'active' : ''}`
+              }
+            >
+              <span className="mobile-nav-icon">
+                <Icon size={item.primary ? 20 : 18} strokeWidth={1.8} />
+              </span>
+              <span className="mobile-nav-label">{item.label}</span>
+            </NavLink>
+          )
+        })}
+        <button
+          type="button"
+          className={`mobile-nav-item mobile-nav-more ${moreActive ? 'active' : ''}`}
+          onClick={() => setMoreOpen(true)}
+          aria-label="More sections"
+        >
+          <span className="mobile-nav-icon">
+            <MoreHorizontal size={18} strokeWidth={1.8} />
+          </span>
+          <span className="mobile-nav-label">More</span>
+        </button>
+      </nav>
+
+      {moreOpen && (
+        <div className="mobile-more-overlay" onMouseDown={() => setMoreOpen(false)}>
+          <div
+            className="mobile-more-sheet fade-up"
+            onMouseDown={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="More sections"
+          >
+            <div className="mobile-more-head">
+              <span>More</span>
+              <button
+                type="button"
+                className="icon-btn bare"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mobile-more-grid">
+              {mobileMore.map((item) => {
+                const Icon = item.icon
+                return (
+                  <Link
+                    key={item.label}
+                    to={item.to}
+                    className={`mobile-more-item ${pathname.startsWith(item.to) ? 'active' : ''}`}
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <span className="mobile-more-icon">
+                      <Icon size={17} strokeWidth={1.8} />
+                    </span>
+                    <span>{item.label}</span>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+export default function AppShell({
+  children,
+  vault = 'personal',
+  teamName,
+  teamMeta,
+  teamStats,
+  topbar = true,
+}) {
   const { pathname } = useLocation()
 
   return (
     <div className="app-shell">
-      <Sidebar vault={vault} />
+      <Sidebar
+        vault={vault}
+        teamName={teamName}
+        teamMeta={teamMeta}
+        teamStats={teamStats}
+      />
       <div className="app-main">
-        {topbar && <Topbar variant={variant} />}
+        {topbar && <Topbar />}
         <main className="app-content">
           <div className="motion-page" key={pathname}>
             {children}
           </div>
         </main>
       </div>
+      <MobileNav />
     </div>
   )
 }

@@ -135,8 +135,27 @@
   flex-direction: column;
 }
 
-.admin-topbar .search-trigger {
-  flex: 0 1 480px;
+.admin-topbar-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.14em;
+  color: var(--muted-2);
+}
+
+.admin-menu-btn {
+  display: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.admin-nav-backdrop {
+  display: none;
 }
 
 .admin-content {
@@ -261,6 +280,91 @@
   margin-left: auto;
   font-style: normal;
   font-size: 9px;
+}
+
+.overview-storage-users {
+  margin: 0 18px 16px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.overview-subhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 4px;
+}
+
+.overview-subhead strong {
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.overview-storage-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+  border: 0;
+  border-top: 1px solid var(--line-soft);
+  background: transparent;
+  padding: 8px 0;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+}
+
+.overview-storage-row:hover .overview-storage-copy strong {
+  color: var(--accent);
+}
+
+.overview-storage-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.overview-storage-copy strong,
+.overview-storage-value strong {
+  font-size: 9.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-storage-copy small,
+.overview-storage-value small {
+  font-size: 8px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-storage-bar {
+  height: 3px;
+  border-radius: 999px;
+  background: #eceeec;
+  overflow: hidden;
+  margin-top: 3px;
+}
+
+.overview-storage-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.overview-storage-value {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
 }
 
 .heatmap {
@@ -558,11 +662,73 @@
 
 @media (max-width: 900px) {
   .admin-sidebar {
+    display: flex;
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(282px, 86vw);
+    height: 100dvh;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: 16px 0 40px rgba(0, 0, 0, 0.18);
+  }
+
+  .admin-sidebar.open {
+    transform: translateX(0);
+  }
+
+  .admin-nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    border: 0;
+    background: rgba(10, 15, 18, 0.48);
+    cursor: pointer;
+  }
+
+  .admin-menu-btn {
+    display: grid;
+    flex: none;
+  }
+
+  .admin-topbar-label,
+  .admin-session {
     display: none;
+  }
+
+  .admin-main {
+    width: 100%;
   }
 
   .admin-content {
     padding: 22px 18px 36px;
+  }
+
+  .page-head {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .page-actions {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+
+  .admin-split {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-table-panel {
+    overflow-x: auto;
+  }
+
+  .admin-table {
+    min-width: 620px;
+  }
+
+  .admin-brand {
+    margin-bottom: 12px;
   }
 
   .admin-grid {
@@ -593,6 +759,46 @@
 @media (max-width: 600px) {
   .admin-stats {
     grid-template-columns: 1fr;
+  }
+
+  .admin-topbar {
+    padding: 0 10px;
+    gap: 6px;
+  }
+
+  .admin-visit-site {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+    font-size: 0;
+  }
+
+  .admin-visit-site svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .admin-content {
+    padding: 16px 12px 28px;
+  }
+
+  .page-title {
+    font-size: 25px;
+  }
+
+  .admin-settings-edit-row {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+
+  .admin-settings-edit-row .btn {
+    justify-self: start;
+  }
+
+  .admin-pagination {
+    align-items: flex-start;
+    gap: 8px;
   }
 
   .admin-users-head,

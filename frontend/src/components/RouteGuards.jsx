@@ -36,15 +36,3 @@ export function GuestOnly({ children }) {
   if (user) return <Navigate to="/app/dashboard" replace />
   return children
 }
-
-/**
- * Admin console gate. The admin API is protected by its own key, so a normal
- * DocVault account cannot open a deep admin page by URL; without a key the
- * visitor is sent to /admin where the key must be entered.
- */
-export function RequireAdminKey({ children }) {
-  const key =
-    typeof window !== 'undefined' ? localStorage.getItem('docvault.adminKey') : null
-  if (!key) return <Navigate to="/admin" replace />
-  return children
-}

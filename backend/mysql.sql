@@ -1,3 +1,10 @@
+-- DocVault schema.
+--
+-- One MySQL database shared by the user, document, admin and content services.
+-- The tables below are the only ones the backend reads or writes: identity and
+-- access, documents, billing, platform administration, CMS content and the
+-- operational telemetry shown on the admin dashboard.
+
 SET NAMES utf8mb4;
 
 CREATE DATABASE IF NOT EXISTS docvault
@@ -8,38 +15,90 @@ USE docvault;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
-DROP TABLE IF EXISTS notification_actions, notification_deliveries, notification_preferences, notifications;
-DROP TABLE IF EXISTS team_role_permissions, team_members, teams, team_approvals, team_comments;
-DROP TABLE IF EXISTS document_tag_links, document_tags, document_versions, document_comments, documents, document_folders, document_categories;
-DROP TABLE IF EXISTS shared_link_views, shared_links;
-DROP TABLE IF EXISTS webhooks, api_keys, integrations, sessions, audit_events;
-DROP TABLE IF EXISTS payment_methods, data_exports, account_deletion_requests;
-DROP TABLE IF EXISTS invoices, subscriptions, plans, plan_features;
-DROP TABLE IF EXISTS user_security_settings, user_storage, user_preferences, users;
-DROP TABLE IF EXISTS system_incidents, service_health, system_jobs;
-DROP TABLE IF EXISTS site_content_blocks, site_navigation, site_pages, plans_public, landing_faqs, landing_features;
-DROP TABLE IF EXISTS admin_role_permissions, admin_roles, admin_role_assignments, admin_settings;
-DROP TABLE IF EXISTS verification_tokens, password_reset_tokens, recovery_codes, data_exports, account_deletion_requests;
-DROP TABLE IF EXISTS uploads, upload_review_fields, renewal_checklists, expiry_reminders;
-DROP TABLE IF EXISTS team_approvals, team_comments, payment_methods;
-DROP TABLE IF EXISTS user_security_settings, system_background_queues, storage_classes, storage_health_checks;
-DROP TABLE IF EXISTS admin_metrics, admin_storage_history, admin_activity_heatmap;
-DROP TABLE IF EXISTS saved_searches, offline_documents, sync_queue_items, folder_access_requests;
-DROP TABLE IF EXISTS maintenance_windows, supported_file_types;
-DROP TABLE IF EXISTS user_onboarding, integration_sync_folders, integration_import_jobs;
-DROP TABLE IF EXISTS app_settings;
+-- Removed tables from earlier drafts of this schema are dropped so an existing
+-- database can be reset by re-running this file.
+DROP TABLE IF EXISTS
+  account_deletion_requests,
+  admin_activity_heatmap,
+  admin_metrics,
+  admin_role_assignments,
+  admin_role_permissions,
+  admin_roles,
+  admin_settings,
+  admin_storage_history,
+  api_keys,
+  app_settings,
+  audit_events,
+  auth_captchas,
+  auth_login_attempts,
+  auth_otps,
+  data_exports,
+  document_categories,
+  document_comments,
+  document_files,
+  document_folders,
+  document_reminders,
+  document_tag_links,
+  document_tags,
+  document_versions,
+  documents,
+  expiry_reminders,
+  folder_access_requests,
+  integration_import_jobs,
+  integration_sync_folders,
+  integrations,
+  invoices,
+  landing_faqs,
+  landing_features,
+  maintenance_windows,
+  notification_actions,
+  notification_preferences,
+  notifications,
+  offline_documents,
+  password_reset_tokens,
+  payment_methods,
+  plan_features,
+  plans,
+  plans_public,
+  recovery_codes,
+  renewal_checklists,
+  saved_searches,
+  service_health,
+  sessions,
+  shared_link_views,
+  shared_links,
+  site_content_blocks,
+  site_navigation,
+  site_pages,
+  storage_classes,
+  storage_health_checks,
+  subscriptions,
+  supported_file_types,
+  sync_queue_items,
+  system_background_queues,
+  system_incidents,
+  system_jobs,
+  team_approvals,
+  team_comments,
+  team_members,
+  team_role_permissions,
+  teams,
+  upload_review_fields,
+  uploads,
+  user_onboarding,
+  user_preferences,
+  user_security_settings,
+  user_storage,
+  user_vaults,
+  users,
+  verification_tokens,
+  webhooks;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
-CREATE TABLE app_settings (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  setting_key VARCHAR(100) NOT NULL UNIQUE,
-  setting_value LONGTEXT NULL,
-  setting_type ENUM('string','text','number','boolean','json') NOT NULL DEFAULT 'string',
-  is_public BOOLEAN NOT NULL DEFAULT FALSE,
-  updated_by BIGINT UNSIGNED NULL,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- ---------------------------------------------------------------------------
+-- Identity and access
+-- ---------------------------------------------------------------------------
 
 CREATE TABLE users (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -50,16 +109,12 @@ CREATE TABLE users (
   display_name VARCHAR(150) NULL,
   company VARCHAR(150) NULL,
   job_title VARCHAR(150) NULL,
+  avatar_url VARCHAR(500) NULL,
   password_hash VARCHAR(255) NULL,
   password_changed_at DATETIME NULL,
-  pending_email VARCHAR(190) NULL,
-  avatar_url VARCHAR(500) NULL,
   status ENUM('active','pending','suspended','deleted') NOT NULL DEFAULT 'active',
   email_verified_at DATETIME NULL,
   two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
-  two_factor_secret VARCHAR(255) NULL,
-  locale VARCHAR(20) NOT NULL DEFAULT 'en-IN',
-  timezone VARCHAR(60) NOT NULL DEFAULT 'Asia/Kolkata',
   last_login_at DATETIME NULL,
   last_login_ip VARCHAR(45) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -69,67 +124,13 @@ CREATE TABLE users (
   INDEX idx_users_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE user_preferences (
+CREATE TABLE user_storage (
   user_id BIGINT UNSIGNED PRIMARY KEY,
-  compact_mode BOOLEAN NOT NULL DEFAULT FALSE,
-  show_thumbnails BOOLEAN NOT NULL DEFAULT TRUE,
-  reduce_motion BOOLEAN NOT NULL DEFAULT FALSE,
-  theme ENUM('light','dark','system') NOT NULL DEFAULT 'system',
-  language VARCHAR(20) NOT NULL DEFAULT 'en',
-  date_format VARCHAR(30) NOT NULL DEFAULT 'DD MMM YYYY',
-  default_document_view ENUM('grid','list') NOT NULL DEFAULT 'list',
-  privacy_settings JSON NULL,
-  region VARCHAR(30) NOT NULL DEFAULT 'India',
-  timezone_label VARCHAR(100) NOT NULL DEFAULT '(UTC +05:30) Chennai, Kolkata, Mumbai, New Delhi',
-  week_starts_on VARCHAR(10) NOT NULL DEFAULT 'Monday',
-  keep_previous_versions BOOLEAN NOT NULL DEFAULT TRUE,
-  auto_empty_trash_after_days INT UNSIGNED NOT NULL DEFAULT 30,
-  auto_save_integrations BOOLEAN NOT NULL DEFAULT FALSE,
-  block_external_downloads BOOLEAN NOT NULL DEFAULT TRUE,
+  storage_used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  storage_limit_bytes BIGINT UNSIGNED NOT NULL DEFAULT 10737418240,
+  document_count INT UNSIGNED NOT NULL DEFAULT 0,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_preferences_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE user_security_settings (
-  user_id BIGINT UNSIGNED PRIMARY KEY,
-  block_downloads BOOLEAN NOT NULL DEFAULT TRUE,
-  require_two_factor_for_sharing BOOLEAN NOT NULL DEFAULT FALSE,
-  session_idle_timeout_minutes INT UNSIGNED NOT NULL DEFAULT 30,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_security_settings_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE verification_tokens (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NULL,
-  email VARCHAR(190) NOT NULL,
-  token_hash CHAR(64) NOT NULL UNIQUE,
-  purpose ENUM('email_verification','signup_verification','password_reset') NOT NULL,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_verification_email (email),
-  CONSTRAINT fk_verification_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE password_reset_tokens (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  token_hash CHAR(64) NOT NULL UNIQUE,
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE recovery_codes (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  code_hash CHAR(64) NOT NULL UNIQUE,
-  used_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_recovery_codes_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_recovery_codes_user (user_id)
+  CONSTRAINT fk_storage_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE user_onboarding (
@@ -144,13 +145,22 @@ CREATE TABLE user_onboarding (
   CONSTRAINT fk_onboarding_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE user_storage (
-  user_id BIGINT UNSIGNED PRIMARY KEY,
-  storage_used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  storage_limit_bytes BIGINT UNSIGNED NOT NULL DEFAULT 10737418240,
-  document_count INT UNSIGNED NOT NULL DEFAULT 0,
+CREATE TABLE user_vaults (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  public_id CHAR(26) NOT NULL UNIQUE,
+  owner_id BIGINT UNSIGNED NOT NULL,
+  name VARCHAR(150) NOT NULL,
+  use_case VARCHAR(30) NOT NULL DEFAULT 'personal',
+  region VARCHAR(40) NOT NULL DEFAULT 'ap-south-1',
+  encryption_mode VARCHAR(40) NOT NULL DEFAULT 'AES-256-GCM',
+  reminder_days JSON NULL,
+  categories JSON NULL,
+  settings JSON NULL,
+  status ENUM('active','archived','deleted') NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_storage_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_user_vaults_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_user_vaults_owner (owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE sessions (
@@ -172,35 +182,90 @@ CREATE TABLE sessions (
   INDEX idx_sessions_expiry (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE password_reset_tokens (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_password_reset_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE user_security_settings (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  require_2fa_for_shares BOOLEAN NOT NULL DEFAULT FALSE,
+  block_new_device_downloads BOOLEAN NOT NULL DEFAULT TRUE,
+  auto_signout_minutes INT UNSIGNED NOT NULL DEFAULT 30,
+  trash_retention_days INT UNSIGNED NOT NULL DEFAULT 30,
+  version_retention_months INT UNSIGNED NOT NULL DEFAULT 12,
+  last_audit_export_at DATETIME NULL,
+  last_audit_export_count INT UNSIGNED NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_security_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_otps (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  purpose VARCHAR(40) NOT NULL DEFAULT 'signup',
+  code_hash CHAR(64) NOT NULL,
+  attempts INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  consumed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_auth_otp_email_purpose (email, purpose),
+  INDEX idx_auth_otp_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_captchas (
+  id VARCHAR(40) NOT NULL PRIMARY KEY,
+  answer_hash CHAR(64) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  consumed_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_auth_captcha_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE auth_login_attempts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL,
+  ip_address VARCHAR(45) NULL,
+  succeeded BOOLEAN NOT NULL DEFAULT FALSE,
+  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_login_attempt_email_time (email, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE audit_events (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NULL,
-  actor_type ENUM('user','admin','system') NOT NULL DEFAULT 'user',
-  actor_name VARCHAR(150) NULL,
   action VARCHAR(100) NOT NULL,
-  resource_type VARCHAR(100) NULL,
-  resource_id VARCHAR(100) NULL,
-  description VARCHAR(255) NULL,
-  ip_address VARCHAR(45) NULL,
-  location VARCHAR(150) NULL,
-  user_agent VARCHAR(500) NULL,
   outcome ENUM('success','allowed','denied','flagged','logged','failed') NOT NULL DEFAULT 'success',
-  metadata JSON NULL,
   occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_audit_user_time (user_id, occurred_at),
-  INDEX idx_audit_action (action),
-  INDEX idx_audit_outcome (outcome)
+  INDEX idx_audit_outcome_time (outcome, occurred_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ---------------------------------------------------------------------------
+-- Documents
+-- ---------------------------------------------------------------------------
+
+-- user_id NULL marks a built-in category shared by every account; a value
+-- marks a category created by that user.
 CREATE TABLE document_categories (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
   parent_id BIGINT UNSIGNED NULL,
   name VARCHAR(100) NOT NULL,
-  slug VARCHAR(100) NOT NULL UNIQUE,
+  slug VARCHAR(100) NOT NULL,
   icon VARCHAR(50) NULL,
   sort_order INT NOT NULL DEFAULT 0,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE KEY uk_categories_user_slug (user_id, slug),
+  INDEX idx_categories_user (user_id),
+  CONSTRAINT fk_categories_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_categories_parent FOREIGN KEY (parent_id) REFERENCES document_categories(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -209,297 +274,80 @@ CREATE TABLE documents (
   public_id CHAR(26) NOT NULL UNIQUE,
   owner_id BIGINT UNSIGNED NOT NULL,
   category_id BIGINT UNSIGNED NULL,
-  team_id BIGINT UNSIGNED NULL,
-  folder_id BIGINT UNSIGNED NULL,
   name VARCHAR(255) NOT NULL,
   original_filename VARCHAR(255) NULL,
   file_type VARCHAR(20) NULL,
   mime_type VARCHAR(150) NULL,
   file_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
   storage_key VARCHAR(500) NULL,
-  thumbnail_key VARCHAR(500) NULL,
-  preview_key VARCHAR(500) NULL,
   checksum_sha256 CHAR(64) NULL,
-  expiry_date DATE NULL,
   issue_date DATE NULL,
+  expiry_date DATE NULL,
   status ENUM('valid','expiring','expired') NOT NULL DEFAULT 'valid',
   ocr_status ENUM('pending','processing','completed','failed','not_requested') NOT NULL DEFAULT 'not_requested',
-  ocr_confidence DECIMAL(5,2) NULL,
-  extracted_metadata JSON NULL,
   description TEXT NULL,
-  is_locked BOOLEAN NOT NULL DEFAULT FALSE,
-  is_favorite BOOLEAN NOT NULL DEFAULT FALSE,
   is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
   deleted_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_documents_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_documents_category FOREIGN KEY (category_id) REFERENCES document_categories(id) ON DELETE SET NULL,
-  INDEX idx_documents_owner (owner_id),
+  INDEX idx_documents_owner (owner_id, is_deleted, created_at),
   INDEX idx_documents_category (category_id),
   INDEX idx_documents_expiry (expiry_date),
-  INDEX idx_documents_status (status),
-  INDEX idx_documents_deleted (is_deleted)
+  INDEX idx_documents_status (status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE document_tags (
+CREATE TABLE document_files (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  owner_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(80) NOT NULL,
-  color VARCHAR(20) NULL,
-  UNIQUE KEY uk_tag_owner (owner_id, name),
-  CONSTRAINT fk_tags_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+  document_id BIGINT UNSIGNED NOT NULL UNIQUE,
+  backend VARCHAR(20) NOT NULL DEFAULT 's3',
+  bucket VARCHAR(255) NULL,
+  object_key VARCHAR(500) NOT NULL,
+  algorithm VARCHAR(40) NOT NULL DEFAULT 'aes-256-gcm',
+  iv VARBINARY(16) NOT NULL,
+  content_length BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_document_files_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE document_tag_links (
+CREATE TABLE document_reminders (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   document_id BIGINT UNSIGNED NOT NULL,
-  tag_id BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (document_id, tag_id),
-  CONSTRAINT fk_tag_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
-  CONSTRAINT fk_tag_link FOREIGN KEY (tag_id) REFERENCES document_tags(id) ON DELETE CASCADE
+  user_id BIGINT UNSIGNED NOT NULL,
+  kind VARCHAR(20) NOT NULL,
+  email VARCHAR(190) NULL,
+  sent_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_document_reminder (document_id, kind),
+  CONSTRAINT fk_document_reminders_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_document_reminders_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_document_reminders_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Append-only history of document content. Each row maps to an immutable S3
+-- object version of the same key; `is_current` marks the version served by
+-- normal document downloads.
 CREATE TABLE document_versions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   document_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NULL,
-  version_number INT UNSIGNED NOT NULL,
-  storage_key VARCHAR(500) NOT NULL,
-  file_size_bytes BIGINT UNSIGNED NOT NULL,
+  version_number INT NOT NULL,
+  object_key VARCHAR(500) NOT NULL,
+  storage_version_id VARCHAR(200) NULL,
+  backend VARCHAR(20) NOT NULL DEFAULT 's3',
+  algorithm VARCHAR(40) NOT NULL DEFAULT 'aes-256-gcm',
+  iv VARBINARY(16) NOT NULL,
+  content_length BIGINT UNSIGNED NOT NULL DEFAULT 0,
   checksum_sha256 CHAR(64) NULL,
-  change_note VARCHAR(255) NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_document_version (document_id, version_number),
-  CONSTRAINT fk_versions_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
-  CONSTRAINT fk_versions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE document_comments (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  document_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  parent_id BIGINT UNSIGNED NULL,
-  body TEXT NOT NULL,
-  is_resolved BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_comments_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
-  CONSTRAINT fk_comments_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_comments_parent FOREIGN KEY (parent_id) REFERENCES document_comments(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE saved_searches (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(150) NOT NULL,
-  icon VARCHAR(50) NULL,
-  query_text VARCHAR(255) NULL,
-  filters JSON NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_saved_search_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_saved_search_user (user_id, sort_order)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE offline_documents (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NOT NULL,
-  availability ENUM('available_offline','cloud_only','waiting_to_upload') NOT NULL DEFAULT 'cloud_only',
-  local_cache_key VARCHAR(500) NULL,
-  local_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  last_synced_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_user_offline_document (user_id, document_id),
-  CONSTRAINT fk_offline_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_offline_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE sync_queue_items (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NULL,
-  upload_id BIGINT UNSIGNED NULL,
-  operation ENUM('upload','download','update','delete') NOT NULL,
-  status ENUM('pending','syncing','synced','failed') NOT NULL DEFAULT 'pending',
-  encrypted_locally BOOLEAN NOT NULL DEFAULT TRUE,
-  progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  retry_count INT UNSIGNED NOT NULL DEFAULT 0,
-  error_message TEXT NULL,
-  queued_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  synced_at DATETIME NULL,
-  CONSTRAINT fk_sync_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_sync_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL,
-  INDEX idx_sync_user_status (user_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE folder_access_requests (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  folder_id BIGINT UNSIGNED NOT NULL,
-  requester_id BIGINT UNSIGNED NOT NULL,
-  reviewer_id BIGINT UNSIGNED NULL,
-  team_id BIGINT UNSIGNED NULL,
-  message TEXT NULL,
-  status ENUM('pending','approved','denied') NOT NULL DEFAULT 'pending',
-  reviewed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_folder_access_requester FOREIGN KEY (requester_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_folder_access_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE uploads (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NULL,
-  original_filename VARCHAR(255) NOT NULL,
-  file_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  original_filename VARCHAR(255) NULL,
   file_type VARCHAR(20) NULL,
   mime_type VARCHAR(150) NULL,
-  storage_key VARCHAR(500) NULL,
-  status ENUM('queued','uploading','reading','reviewing','ready','completed','failed','canceled') NOT NULL DEFAULT 'queued',
-  progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  ocr_progress_percent TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  error_message TEXT NULL,
+  note VARCHAR(255) NULL,
+  created_by BIGINT UNSIGNED NULL,
+  is_current BOOLEAN NOT NULL DEFAULT FALSE,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  completed_at DATETIME NULL,
-  CONSTRAINT fk_uploads_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_uploads_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL,
-  INDEX idx_uploads_user_status (user_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-ALTER TABLE sync_queue_items
-  ADD CONSTRAINT fk_sync_upload FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE SET NULL;
-
-CREATE TABLE upload_review_fields (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  upload_id BIGINT UNSIGNED NOT NULL,
-  field_label VARCHAR(100) NOT NULL,
-  field_key VARCHAR(100) NOT NULL,
-  field_value TEXT NULL,
-  confidence_percent DECIMAL(5,2) NULL,
-  needs_review BOOLEAN NOT NULL DEFAULT FALSE,
-  is_encrypted BOOLEAN NOT NULL DEFAULT FALSE,
-  sort_order INT NOT NULL DEFAULT 0,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_upload_fields_upload FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE CASCADE,
-  INDEX idx_upload_fields_upload (upload_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE renewal_checklists (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  document_id BIGINT UNSIGNED NOT NULL,
-  title VARCHAR(255) NOT NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  is_completed BOOLEAN NOT NULL DEFAULT FALSE,
-  completed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_renewal_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
-  INDEX idx_renewal_document (document_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE expiry_reminders (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NOT NULL,
-  reminder_days INT UNSIGNED NOT NULL,
-  channel ENUM('email','push','banner') NOT NULL,
-  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  sent_at DATETIME NULL,
-  snoozed_until DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_expiry_reminder (user_id, document_id, reminder_days, channel),
-  CONSTRAINT fk_expiry_reminder_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_expiry_reminder_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE teams (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  owner_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(150) NOT NULL,
-  slug VARCHAR(150) NOT NULL UNIQUE,
-  avatar_url VARCHAR(500) NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_teams_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE document_folders (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  owner_id BIGINT UNSIGNED NOT NULL,
-  team_id BIGINT UNSIGNED NULL,
-  parent_id BIGINT UNSIGNED NULL,
-  name VARCHAR(150) NOT NULL,
-  color VARCHAR(20) NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_folder_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_folder_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
-  CONSTRAINT fk_folder_parent FOREIGN KEY (parent_id) REFERENCES document_folders(id) ON DELETE CASCADE,
-  INDEX idx_folders_owner (owner_id),
-  INDEX idx_folders_team (team_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-ALTER TABLE folder_access_requests
-  ADD CONSTRAINT fk_folder_access_folder FOREIGN KEY (folder_id) REFERENCES document_folders(id) ON DELETE CASCADE,
-  ADD CONSTRAINT fk_folder_access_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL;
-
-ALTER TABLE documents ADD CONSTRAINT fk_documents_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL;
-ALTER TABLE documents ADD CONSTRAINT fk_documents_folder FOREIGN KEY (folder_id) REFERENCES document_folders(id) ON DELETE SET NULL;
-
-CREATE TABLE team_members (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  team_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NULL,
-  invited_email VARCHAR(190) NULL,
-  role ENUM('owner','admin','editor','viewer') NOT NULL,
-  status ENUM('active','pending','revoked') NOT NULL DEFAULT 'active',
-  invited_at DATETIME NULL,
-  joined_at DATETIME NULL,
-  UNIQUE KEY uk_team_user (team_id, user_id),
-  UNIQUE KEY uk_team_invite (team_id, invited_email),
-  CONSTRAINT fk_team_members_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
-  CONSTRAINT fk_team_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE team_role_permissions (
-  role_name VARCHAR(30) NOT NULL PRIMARY KEY,
-  permissions JSON NOT NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE team_approvals (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  team_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NULL,
-  requested_by BIGINT UNSIGNED NOT NULL,
-  reviewer_id BIGINT UNSIGNED NULL,
-  title VARCHAR(255) NOT NULL,
-  description TEXT NULL,
-  status ENUM('pending','approved','rejected','changes_requested') NOT NULL DEFAULT 'pending',
-  resolved_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_approval_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
-  CONSTRAINT fk_approval_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL,
-  CONSTRAINT fk_approval_requester FOREIGN KEY (requested_by) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_approval_reviewer FOREIGN KEY (reviewer_id) REFERENCES users(id) ON DELETE SET NULL,
-  INDEX idx_team_approval_status (team_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE team_comments (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  team_id BIGINT UNSIGNED NOT NULL,
-  document_id BIGINT UNSIGNED NULL,
-  approval_id BIGINT UNSIGNED NULL,
-  author_id BIGINT UNSIGNED NOT NULL,
-  body TEXT NOT NULL,
-  is_pinned BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_team_comment_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
-  CONSTRAINT fk_team_comment_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE SET NULL,
-  CONSTRAINT fk_team_comment_approval FOREIGN KEY (approval_id) REFERENCES team_approvals(id) ON DELETE CASCADE,
-  CONSTRAINT fk_team_comment_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+  UNIQUE KEY uq_document_version (document_id, version_number),
+  CONSTRAINT fk_document_versions_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+  INDEX idx_document_versions_document (document_id, version_number)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE shared_links (
@@ -507,101 +355,118 @@ CREATE TABLE shared_links (
   public_id CHAR(26) NOT NULL UNIQUE,
   document_id BIGINT UNSIGNED NOT NULL,
   created_by BIGINT UNSIGNED NOT NULL,
-  recipient_name VARCHAR(150) NULL,
-  recipient_email VARCHAR(190) NULL,
   access_type ENUM('view','download','edit','code') NOT NULL DEFAULT 'view',
-  access_code VARCHAR(20) NULL,
-  password_hash VARCHAR(255) NULL,
-  max_views INT UNSIGNED NULL,
-  view_count INT UNSIGNED NOT NULL DEFAULT 0,
   allow_download BOOLEAN NOT NULL DEFAULT FALSE,
+  allow_print BOOLEAN NOT NULL DEFAULT FALSE,
+  password_hash VARCHAR(255) NULL,
+  max_views INT NULL,
+  view_count INT NOT NULL DEFAULT 0,
+  download_count INT NOT NULL DEFAULT 0,
+  last_accessed_at DATETIME NULL,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
   expires_at DATETIME NULL,
   revoked_at DATETIME NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL,
   CONSTRAINT fk_shares_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
   CONSTRAINT fk_shares_user FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE CASCADE,
   INDEX idx_shares_document (document_id),
+  INDEX idx_shares_owner (created_by, is_active),
   INDEX idx_shares_active_expiry (is_active, expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE shared_link_views (
+-- Team workspaces. Documents are shared into a team explicitly through
+-- team_documents; joining a team never exposes the owner's whole vault.
+CREATE TABLE teams (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  shared_link_id BIGINT UNSIGNED NOT NULL,
-  viewer_id BIGINT UNSIGNED NULL,
-  ip_address VARCHAR(45) NULL,
-  user_agent VARCHAR(500) NULL,
-  event_type ENUM('view','download','password_attempt') NOT NULL,
-  viewed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_share_views_link FOREIGN KEY (shared_link_id) REFERENCES shared_links(id) ON DELETE CASCADE,
-  CONSTRAINT fk_share_views_user FOREIGN KEY (viewer_id) REFERENCES users(id) ON DELETE SET NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE notifications (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  category ENUM('security','expiry','sharing','team','document','billing','system') NOT NULL,
-  icon VARCHAR(50) NULL,
-  tone VARCHAR(20) NULL,
-  title VARCHAR(255) NOT NULL,
-  body TEXT NULL,
-  action_url VARCHAR(500) NULL,
-  urgency BOOLEAN NOT NULL DEFAULT FALSE,
-  is_read BOOLEAN NOT NULL DEFAULT FALSE,
-  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  public_id CHAR(26) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  owner_id BIGINT UNSIGNED NOT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  read_at DATETIME NULL,
-  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_notifications_user_read (user_id, is_read, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE notification_actions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  notification_id BIGINT UNSIGNED NOT NULL,
-  label VARCHAR(100) NOT NULL,
-  action_type VARCHAR(50) NOT NULL,
-  action_payload JSON NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  CONSTRAINT fk_notification_actions FOREIGN KEY (notification_id) REFERENCES notifications(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE notification_preferences (
-  user_id BIGINT UNSIGNED PRIMARY KEY,
-  expiry_reminders BOOLEAN NOT NULL DEFAULT TRUE,
-  security_alerts BOOLEAN NOT NULL DEFAULT TRUE,
-  share_activity BOOLEAN NOT NULL DEFAULT TRUE,
-  team_activity BOOLEAN NOT NULL DEFAULT TRUE,
-  billing_alerts BOOLEAN NOT NULL DEFAULT TRUE,
-  marketing_emails BOOLEAN NOT NULL DEFAULT FALSE,
-  email_digest ENUM('realtime','daily','weekly','none') NOT NULL DEFAULT 'daily',
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_notification_preferences_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  CONSTRAINT fk_teams_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_teams_owner (owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE team_members (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  team_id BIGINT UNSIGNED NOT NULL,
+  user_id BIGINT UNSIGNED NULL,
+  email VARCHAR(190) NOT NULL,
+  name VARCHAR(150) NULL,
+  role ENUM('owner','admin','editor','viewer') NOT NULL DEFAULT 'viewer',
+  status ENUM('active','pending') NOT NULL DEFAULT 'pending',
+  invited_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  joined_at DATETIME NULL,
+  UNIQUE KEY uq_team_member_email (team_id, email),
+  CONSTRAINT fk_team_members_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+  CONSTRAINT fk_team_members_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_team_members_team (team_id),
+  INDEX idx_team_members_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE team_documents (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  team_id BIGINT UNSIGNED NOT NULL,
+  document_id BIGINT UNSIGNED NOT NULL,
+  permission ENUM('view','edit','manage') NOT NULL DEFAULT 'view',
+  added_by BIGINT UNSIGNED NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_team_document (team_id, document_id),
+  CONSTRAINT fk_team_documents_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,
+  CONSTRAINT fk_team_documents_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+  INDEX idx_team_documents_team (team_id),
+  INDEX idx_team_documents_document (document_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE team_document_shares (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  team_document_id BIGINT UNSIGNED NOT NULL,
+  member_id BIGINT UNSIGNED NOT NULL,
+  permission ENUM('view','edit','manage') NOT NULL DEFAULT 'view',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_team_document_share (team_document_id, member_id),
+  CONSTRAINT fk_team_document_shares_document FOREIGN KEY (team_document_id) REFERENCES team_documents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_team_document_shares_member FOREIGN KEY (member_id) REFERENCES team_members(id) ON DELETE CASCADE,
+  INDEX idx_team_document_shares_document (team_document_id),
+  INDEX idx_team_document_shares_member (member_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE document_comments (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  document_id BIGINT UNSIGNED NOT NULL,
+  team_id BIGINT UNSIGNED NULL,
+  author_id BIGINT UNSIGNED NOT NULL,
+  body TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_document_comments_document FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+  CONSTRAINT fk_document_comments_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE SET NULL,
+  CONSTRAINT fk_document_comments_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_document_comments_document (document_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Billing
+-- ---------------------------------------------------------------------------
 
 CREATE TABLE plans (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  code VARCHAR(50) NOT NULL UNIQUE,
+  plan_key VARCHAR(50) NOT NULL UNIQUE,
   name VARCHAR(100) NOT NULL,
   description VARCHAR(255) NULL,
   monthly_price DECIMAL(10,2) NOT NULL DEFAULT 0,
-  yearly_price DECIMAL(10,2) NOT NULL DEFAULT 0,
+  yearly_price DECIMAL(10,2) NULL,
   currency CHAR(3) NOT NULL DEFAULT 'INR',
-  storage_bytes BIGINT UNSIGNED NOT NULL,
+  storage_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
   max_members INT UNSIGNED NULL,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  sort_order INT NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE plan_features (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  plan_id BIGINT UNSIGNED NOT NULL,
-  feature_key VARCHAR(100) NOT NULL,
-  feature_label VARCHAR(150) NOT NULL,
-  feature_value VARCHAR(255) NULL,
-  is_included BOOLEAN NOT NULL DEFAULT TRUE,
+  cta_label VARCHAR(100) NULL,
+  cta_url VARCHAR(500) NOT NULL DEFAULT '/signup',
+  badge VARCHAR(50) NULL,
+  features JSON NULL,
   sort_order INT NOT NULL DEFAULT 0,
-  UNIQUE KEY uk_plan_feature (plan_id, feature_key),
-  CONSTRAINT fk_plan_features_plan FOREIGN KEY (plan_id) REFERENCES plans(id) ON DELETE CASCADE
+  is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE subscriptions (
@@ -612,15 +477,16 @@ CREATE TABLE subscriptions (
   provider_subscription_id VARCHAR(255) NULL,
   status ENUM('active','trialing','past_due','canceled','expired') NOT NULL DEFAULT 'active',
   billing_cycle ENUM('monthly','yearly') NOT NULL DEFAULT 'monthly',
-  amount DECIMAL(10,2) NOT NULL,
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   currency CHAR(3) NOT NULL DEFAULT 'INR',
-  starts_at DATETIME NOT NULL,
+  starts_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   renews_at DATETIME NULL,
   ends_at DATETIME NULL,
   canceled_at DATETIME NULL,
   CONSTRAINT fk_subscriptions_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_subscriptions_plan FOREIGN KEY (plan_id) REFERENCES plans(id),
-  INDEX idx_subscriptions_user_status (user_id, status)
+  INDEX idx_subscriptions_user_status (user_id, status),
+  INDEX idx_subscriptions_plan_status (plan_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE invoices (
@@ -628,8 +494,7 @@ CREATE TABLE invoices (
   user_id BIGINT UNSIGNED NOT NULL,
   subscription_id BIGINT UNSIGNED NULL,
   invoice_number VARCHAR(50) NOT NULL UNIQUE,
-  provider_invoice_id VARCHAR(255) NULL,
-  amount DECIMAL(10,2) NOT NULL,
+  amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   tax_amount DECIMAL(10,2) NOT NULL DEFAULT 0,
   currency CHAR(3) NOT NULL DEFAULT 'INR',
   status ENUM('draft','open','paid','void','failed') NOT NULL DEFAULT 'open',
@@ -638,238 +503,51 @@ CREATE TABLE invoices (
   paid_at DATETIME NULL,
   invoice_url VARCHAR(500) NULL,
   CONSTRAINT fk_invoices_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_invoices_subscription FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE SET NULL
+  CONSTRAINT fk_invoices_subscription FOREIGN KEY (subscription_id) REFERENCES subscriptions(id) ON DELETE SET NULL,
+  INDEX idx_invoices_status_date (status, billing_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE payment_methods (
+-- ---------------------------------------------------------------------------
+-- Platform administration
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE admin_roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL UNIQUE,
+  description VARCHAR(255) NULL,
+  is_system BOOLEAN NOT NULL DEFAULT FALSE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_role_assignments (
   user_id BIGINT UNSIGNED NOT NULL,
-  provider VARCHAR(50) NOT NULL,
-  provider_payment_method_id VARCHAR(255) NOT NULL,
-  method_type VARCHAR(30) NOT NULL,
-  brand VARCHAR(50) NULL,
-  last4 VARCHAR(4) NULL,
-  expiry_month TINYINT UNSIGNED NULL,
-  expiry_year SMALLINT UNSIGNED NULL,
-  is_default BOOLEAN NOT NULL DEFAULT FALSE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_payment_methods_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_payment_methods_user (user_id)
+  role_id BIGINT UNSIGNED NOT NULL,
+  PRIMARY KEY (user_id, role_id),
+  CONSTRAINT fk_admin_assignment_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_admin_assignment_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE data_exports (
+CREATE TABLE admin_role_permissions (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  export_type ENUM('full_account','audit_csv') NOT NULL,
-  format ENUM('zip','csv') NOT NULL,
-  status ENUM('requested','processing','ready','failed','expired') NOT NULL DEFAULT 'requested',
-  storage_key VARCHAR(500) NULL,
-  expires_at DATETIME NULL,
-  error_message TEXT NULL,
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  completed_at DATETIME NULL,
-  CONSTRAINT fk_data_exports_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_data_exports_user (user_id, status)
+  role_id BIGINT UNSIGNED NOT NULL,
+  permission_key VARCHAR(100) NOT NULL,
+  is_allowed BOOLEAN NOT NULL DEFAULT TRUE,
+  UNIQUE KEY uk_role_permission (role_id, permission_key),
+  CONSTRAINT fk_admin_permission_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE account_deletion_requests (
+CREATE TABLE admin_settings (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  reason VARCHAR(255) NULL,
-  status ENUM('pending_confirmation','scheduled','canceled','completed') NOT NULL DEFAULT 'pending_confirmation',
-  recovery_expires_at DATETIME NULL,
-  confirmation_token_hash CHAR(64) NULL,
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  completed_at DATETIME NULL,
-  CONSTRAINT fk_account_deletion_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_account_deletion_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE integrations (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  provider VARCHAR(50) NOT NULL,
-  provider_account_id VARCHAR(255) NULL,
-  provider_email VARCHAR(190) NULL,
-  inbound_vault_email VARCHAR(190) NULL,
-  auto_save BOOLEAN NOT NULL DEFAULT FALSE,
-  credentials_encrypted TEXT NULL,
-  status ENUM('connected','disconnected','error') NOT NULL DEFAULT 'connected',
-  last_synced_at DATETIME NULL,
-  metadata JSON NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uk_user_provider (user_id, provider),
-  CONSTRAINT fk_integrations_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE integration_sync_folders (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  integration_id BIGINT UNSIGNED NOT NULL,
-  provider_folder_id VARCHAR(255) NULL,
-  provider_folder_path VARCHAR(500) NULL,
-  sync_direction ENUM('import','bidirectional') NOT NULL DEFAULT 'import',
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  last_synced_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_sync_folder_integration FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE,
-  INDEX idx_sync_folder_integration (integration_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE integration_import_jobs (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  integration_id BIGINT UNSIGNED NOT NULL,
-  provider_file_id VARCHAR(255) NULL,
-  provider_file_name VARCHAR(255) NULL,
-  status ENUM('queued','downloading','importing','completed','failed') NOT NULL DEFAULT 'queued',
-  upload_id BIGINT UNSIGNED NULL,
-  error_message TEXT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  completed_at DATETIME NULL,
-  CONSTRAINT fk_import_integration FOREIGN KEY (integration_id) REFERENCES integrations(id) ON DELETE CASCADE,
-  CONSTRAINT fk_import_upload FOREIGN KEY (upload_id) REFERENCES uploads(id) ON DELETE SET NULL,
-  INDEX idx_import_integration_status (integration_id, status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE api_keys (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(100) NOT NULL,
-  key_prefix VARCHAR(20) NOT NULL,
-  key_hash CHAR(64) NOT NULL UNIQUE,
-  permissions JSON NULL,
-  last_used_at DATETIME NULL,
-  expires_at DATETIME NULL,
-  revoked_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_api_keys_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE webhooks (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(100) NOT NULL,
-  endpoint_url VARCHAR(500) NOT NULL,
-  secret_hash VARCHAR(255) NOT NULL,
-  events JSON NOT NULL,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE,
-  last_triggered_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_webhooks_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE system_jobs (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  job_type VARCHAR(100) NOT NULL,
-  status ENUM('queued','running','completed','failed','canceled') NOT NULL DEFAULT 'queued',
-  payload JSON NULL,
-  result JSON NULL,
-  error_message TEXT NULL,
-  attempts INT UNSIGNED NOT NULL DEFAULT 0,
-  started_at DATETIME NULL,
-  completed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_jobs_status_type (status, job_type),
-  INDEX idx_jobs_created (created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE service_health (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  service_key VARCHAR(100) NOT NULL UNIQUE,
-  service_name VARCHAR(150) NOT NULL,
-  status ENUM('operational','degraded','down','maintenance') NOT NULL DEFAULT 'operational',
-  latency_ms INT UNSIGNED NULL,
-  uptime_percent DECIMAL(5,3) NULL,
-  last_checked_at DATETIME NULL,
-  metadata JSON NULL
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE system_incidents (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  title VARCHAR(255) NOT NULL,
-  service_key VARCHAR(100) NULL,
-  severity ENUM('minor','major','critical') NOT NULL DEFAULT 'minor',
-  status ENUM('investigating','identified','monitoring','resolved') NOT NULL DEFAULT 'investigating',
-  description TEXT NULL,
-  started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  resolved_at DATETIME NULL,
-  INDEX idx_incidents_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE system_background_queues (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  queue_key VARCHAR(100) NOT NULL UNIQUE,
-  queue_name VARCHAR(150) NOT NULL,
-  queued_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  processing_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  failed_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  utilization_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE storage_classes (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  class_key VARCHAR(100) NOT NULL UNIQUE,
-  name VARCHAR(150) NOT NULL,
-  used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  capacity_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE storage_health_checks (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  check_key VARCHAR(100) NOT NULL UNIQUE,
+  setting_key VARCHAR(100) NOT NULL UNIQUE,
   label VARCHAR(150) NOT NULL,
-  status_value VARCHAR(100) NOT NULL,
-  status_type ENUM('ok','warning','error') NOT NULL DEFAULT 'ok',
-  checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+  description VARCHAR(255) NULL,
+  value VARCHAR(500) NOT NULL DEFAULT '',
+  category VARCHAR(30) NOT NULL DEFAULT 'policy',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE admin_metrics (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  metric_key VARCHAR(100) NOT NULL,
-  metric_date DATE NOT NULL,
-  metric_value DECIMAL(20,4) NOT NULL,
-  dimension VARCHAR(100) NULL,
-  UNIQUE KEY uk_admin_metric (metric_key, metric_date, dimension),
-  INDEX idx_admin_metric_date (metric_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE admin_storage_history (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  record_date DATE NOT NULL,
-  standard_documents_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  ocr_derivatives_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  UNIQUE KEY uk_admin_storage_history_date (record_date)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE admin_activity_heatmap (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  activity_date DATE NOT NULL,
-  hour_slot TINYINT UNSIGNED NOT NULL,
-  activity_level TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  UNIQUE KEY uk_admin_activity (activity_date, hour_slot)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE maintenance_windows (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  title VARCHAR(255) NOT NULL,
-  description TEXT NULL,
-  starts_at DATETIME NOT NULL,
-  ends_at DATETIME NOT NULL,
-  status ENUM('scheduled','in_progress','completed','canceled') NOT NULL DEFAULT 'scheduled',
-  is_read_only BOOLEAN NOT NULL DEFAULT TRUE,
-  show_status BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE supported_file_types (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  extension VARCHAR(20) NOT NULL UNIQUE,
-  mime_type VARCHAR(150) NOT NULL,
-  max_file_size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 52428800,
-  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  sort_order INT NOT NULL DEFAULT 0
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- ---------------------------------------------------------------------------
+-- CMS content
+-- ---------------------------------------------------------------------------
 
 CREATE TABLE site_pages (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -927,75 +605,92 @@ CREATE TABLE landing_faqs (
   is_active BOOLEAN NOT NULL DEFAULT TRUE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE plans_public (
+-- ---------------------------------------------------------------------------
+-- Operational telemetry (admin dashboard, refreshed by operations jobs)
+-- ---------------------------------------------------------------------------
+
+CREATE TABLE service_health (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  plan_key VARCHAR(50) NOT NULL UNIQUE,
-  name VARCHAR(100) NOT NULL,
-  description VARCHAR(255) NULL,
-  monthly_price DECIMAL(10,2) NOT NULL,
-  yearly_price DECIMAL(10,2) NULL,
-  cta_label VARCHAR(100) NULL,
-  cta_url VARCHAR(500) NOT NULL DEFAULT '/signup',
-  badge VARCHAR(50) NULL,
-  features JSON NULL,
-  sort_order INT NOT NULL DEFAULT 0,
-  is_featured BOOLEAN NOT NULL DEFAULT FALSE,
-  is_active BOOLEAN NOT NULL DEFAULT TRUE
+  service_key VARCHAR(100) NOT NULL UNIQUE,
+  service_name VARCHAR(150) NOT NULL,
+  status ENUM('operational','degraded','down','maintenance') NOT NULL DEFAULT 'operational',
+  latency_ms INT UNSIGNED NULL,
+  uptime_percent DECIMAL(5,3) NULL,
+  last_checked_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE admin_roles (
+CREATE TABLE storage_classes (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL UNIQUE,
-  description VARCHAR(255) NULL,
-  is_system BOOLEAN NOT NULL DEFAULT FALSE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE admin_role_assignments (
-  user_id BIGINT UNSIGNED NOT NULL,
-  role_id BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (user_id, role_id),
-  CONSTRAINT fk_admin_assignment_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
-  CONSTRAINT fk_admin_assignment_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE admin_role_permissions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  role_id BIGINT UNSIGNED NOT NULL,
-  permission_key VARCHAR(100) NOT NULL,
-  is_allowed BOOLEAN NOT NULL DEFAULT TRUE,
-  UNIQUE KEY uk_role_permission (role_id, permission_key),
-  CONSTRAINT fk_admin_permission_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE admin_settings (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  setting_key VARCHAR(100) NOT NULL UNIQUE,
-  setting_group VARCHAR(50) NOT NULL,
-  setting_label VARCHAR(150) NOT NULL,
-  setting_value JSON NULL,
-  value_type ENUM('boolean','string','number','json') NOT NULL DEFAULT 'string',
+  class_key VARCHAR(100) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  capacity_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE storage_health_checks (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  check_key VARCHAR(100) NOT NULL UNIQUE,
+  label VARCHAR(150) NOT NULL,
+  status_value VARCHAR(100) NOT NULL,
+  status_type ENUM('ok','warning','error') NOT NULL DEFAULT 'ok',
+  checked_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE system_background_queues (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  queue_key VARCHAR(100) NOT NULL UNIQUE,
+  queue_name VARCHAR(150) NOT NULL,
+  queued_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  processing_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  failed_jobs BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  utilization_percent DECIMAL(5,2) NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_storage_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  record_date DATE NOT NULL UNIQUE,
+  standard_documents_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  ocr_derivatives_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_activity_heatmap (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  activity_date DATE NOT NULL,
+  hour_slot TINYINT UNSIGNED NOT NULL,
+  activity_level TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  UNIQUE KEY uk_admin_activity (activity_date, hour_slot)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------------------------------------------------------------------------
+-- Seed data
+-- ---------------------------------------------------------------------------
+
 INSERT INTO document_categories (name, slug, icon, sort_order) VALUES
-  ('Identity', 'identity', 'id-card', 1),
-  ('Education', 'education', 'graduation-cap', 2),
-  ('Finance', 'finance', 'landmark', 3),
-  ('Property', 'property', 'house', 4),
-  ('Medical', 'medical', 'heart-pulse', 5),
-  ('Vehicle', 'vehicle', 'car', 6);
+  ('Education', 'education', 'graduation-cap', 1);
 
-INSERT INTO plans (code, name, monthly_price, yearly_price, storage_bytes, max_members) VALUES
-  ('free', 'Free', 0, 0, 10737418240, 1),
-  ('plus', 'Plus', 199, 1990, 107374182400, 1),
-  ('team', 'Team', 799, 7990, 549755813888, 10),
-  ('enterprise', 'Enterprise', 0, 0, 1099511627776, NULL);
-
-INSERT INTO team_role_permissions (role_name, permissions) VALUES
-  ('owner', JSON_OBJECT('view', true, 'comment', true, 'upload', true, 'share', true, 'approve', true, 'delete', true, 'manage_members', true, 'manage_billing', true)),
-  ('admin', JSON_OBJECT('view', true, 'comment', true, 'upload', true, 'share', true, 'approve', true, 'delete', true, 'manage_members', true, 'manage_billing', false)),
-  ('editor', JSON_OBJECT('view', true, 'comment', true, 'upload', true, 'share', false, 'approve', false, 'delete', false, 'manage_members', false, 'manage_billing', false)),
-  ('viewer', JSON_OBJECT('view', true, 'comment', true, 'upload', false, 'share', false, 'approve', false, 'delete', false, 'manage_members', false, 'manage_billing', false));
+INSERT INTO plans
+  (plan_key, name, description, monthly_price, yearly_price, currency,
+   storage_bytes, max_members, cta_label, cta_url, badge, features,
+   sort_order, is_featured, is_active)
+VALUES
+  ('free', 'Free', 'Secure essentials for personal documents', 0, 0, 'INR',
+   10737418240, 1, 'Your plan', '/signup', NULL,
+   JSON_ARRAY('10 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'),
+   1, FALSE, TRUE),
+  ('plus', 'Plus', 'More space and protection for power users', 199, 1990, 'INR',
+   107374182400, 1, 'Upgrade to Plus', '/signup', NULL,
+   JSON_ARRAY('100 GB storage', 'Unlimited OCR', 'Password and view-limit links', 'Redaction and e-sign'),
+   2, TRUE, TRUE),
+  ('team', 'Team', 'Shared workflows and controls for teams', 799, 7990, 'INR',
+   549755813888, 10, 'Upgrade to Team', '/signup', NULL,
+   JSON_ARRAY('500 GB shared storage', 'Roles and approvals', 'Audit log export', 'API keys and webhooks'),
+   3, FALSE, TRUE),
+  ('enterprise', 'Enterprise', 'Custom storage, security, and support', 0, NULL, 'INR',
+   1099511627776, NULL, 'Contact sales', '/signup', 'CUSTOM',
+   JSON_ARRAY('Custom storage', 'Unlimited members', 'Dedicated support', 'Enterprise controls'),
+   4, FALSE, TRUE);
 
 INSERT INTO admin_roles (name, description, is_system) VALUES
   ('Super Admin', 'Full platform administration access', TRUE),
@@ -1024,6 +719,29 @@ WHERE name IN ('Super Admin', 'Support Admin', 'Billing Admin', 'Operations');
 
 INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
 SELECT id, 'access.manage', TRUE FROM admin_roles WHERE name = 'Super Admin';
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'overview.view', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Support Admin', 'Billing Admin', 'Operations');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'storage.manage', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Operations');
+
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'settings.manage', TRUE FROM admin_roles WHERE name = 'Super Admin';
+
+INSERT INTO admin_settings (setting_key, label, description, value, category) VALUES
+  ('default_region', 'Default region', 'Primary storage region for new vaults', 'ap-south-1', 'policy'),
+  ('timezone', 'Timezone', 'Timezone used across the admin console', 'IST (UTC +05:30)', 'policy'),
+  ('mfa_required', 'MFA for administrators', 'Require two-factor authentication for privileged accounts', 'Disabled', 'policy'),
+  ('session_idle_timeout', 'Session idle timeout', 'Automatically end inactive admin sessions', '30 minutes', 'policy'),
+  ('failed_login_attempts', 'Failed login attempts', 'Lock after repeated failures', '5 attempts', 'policy'),
+  ('password_min_length', 'Password minimum length', 'Account password policy', '12 characters', 'policy'),
+  ('audit_retention_days', 'Audit log retention', 'Immutable event history retention', '365 days', 'policy'),
+  ('incident_alerts', 'Service incident alerts', 'Notify administrators about service incidents', 'Enabled', 'notification'),
+  ('payment_failure_alerts', 'Payment failure alerts', 'Notify billing administrators about failed payments', 'Enabled', 'notification'),
+  ('weekly_digest', 'Weekly usage digest', 'Delivery schedule for the weekly platform digest', 'Monday 09:00 IST', 'notification');
 
 INSERT INTO site_pages (slug, title, meta_title, meta_description, status) VALUES
   ('home', 'DocVault', 'DocVault - Secure document vault', 'Store, organize, share, and track important documents securely.', 'published'),
@@ -1187,35 +905,6 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
     'copyright', '© 2026 DocVault'
   ), 18);
 
-INSERT INTO site_navigation (location, label, url, sort_order, is_active) VALUES
-  ('header', 'Features', '/#features', 1, TRUE),
-  ('header', 'Security', '/#security', 2, TRUE),
-  ('header', 'Pricing', '/#pricing', 3, TRUE),
-  ('header', 'FAQ', '/#faq', 4, TRUE),
-  ('footer', 'Privacy', '/pages/privacy', 1, TRUE),
-  ('footer', 'Terms', '/pages/terms', 2, TRUE),
-  ('footer', 'Security', '/#security', 3, TRUE),
-  ('footer', 'System states', '/states', 4, TRUE);
-
-INSERT INTO landing_features (icon, eyebrow, title, description, sort_order, is_active) VALUES
-  ('UploadCloud', 'Capture', 'Upload once. Find it anywhere.', 'Add documents in seconds with secure cloud storage and OCR.', 1, TRUE),
-  ('ScanText', 'Understand', 'OCR that reads the details.', 'Extract expiry dates and important metadata automatically.', 2, TRUE),
-  ('FolderOpen', 'Organize', 'A place for every document.', 'Organize with categories, tags, search, and linked records.', 3, TRUE),
-  ('Bell', 'Remember', 'Renewals without the scramble.', 'Receive reminders before passports, policies, and certificates expire.', 4, TRUE),
-  ('ShieldCheck', 'Protect', 'Private by design.', 'Encrypted storage and fine-grained access keep files controlled.', 5, TRUE);
-
-INSERT INTO landing_faqs (question, answer, sort_order, is_active) VALUES
-  ('Is DocVault secure?', 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', 1, TRUE),
-  ('How much storage is included?', 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', 2, TRUE),
-  ('Can I share documents securely?', 'Yes. Create password-protected links or access codes with expiry and view limits.', 3, TRUE),
-  ('Does DocVault read documents?', 'OCR can extract supported text and metadata for review before saving.', 4, TRUE);
-
-INSERT INTO plans_public (plan_key, name, description, monthly_price, yearly_price, cta_label, cta_url, badge, features, sort_order, is_featured, is_active) VALUES
-  ('free', 'Free', 'Secure essentials for personal documents', 0, 0, 'Your plan', '/signup', NULL, JSON_ARRAY('10 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'), 1, FALSE, TRUE),
-  ('plus', 'Plus', 'More space and protection for power users', 199, 1990, 'Upgrade to Plus', '/signup', NULL, JSON_ARRAY('100 GB storage', 'Unlimited OCR', 'Password and view-limit links', 'Redaction and e-sign'), 2, TRUE, TRUE),
-  ('team', 'Team', 'Shared workflows and controls for teams', 799, 7990, 'Upgrade to Team', '/signup', NULL, JSON_ARRAY('500 GB shared storage', 'Roles and approvals', 'Audit log export', 'API keys and webhooks'), 3, FALSE, TRUE),
-  ('enterprise', 'Enterprise', 'Custom storage, security, and support', 0, NULL, 'Contact sales', '/signup', 'CUSTOM', JSON_ARRAY('Custom storage', 'Unlimited members', 'Dedicated support', 'Enterprise controls'), 4, FALSE, TRUE);
-
 INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_order) VALUES
   ('privacy', 'hero', 'en', JSON_OBJECT(
     'title', 'Privacy Policy',
@@ -1240,6 +929,29 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
     )
   ), 2);
 
+INSERT INTO site_navigation (location, label, url, sort_order, is_active) VALUES
+  ('header', 'Features', '/#features', 1, TRUE),
+  ('header', 'Security', '/#security', 2, TRUE),
+  ('header', 'Pricing', '/#pricing', 3, TRUE),
+  ('header', 'FAQ', '/#faq', 4, TRUE),
+  ('footer', 'Privacy', '/pages/privacy', 1, TRUE),
+  ('footer', 'Terms', '/pages/terms', 2, TRUE),
+  ('footer', 'Security', '/#security', 3, TRUE),
+  ('footer', 'System states', '/states', 4, TRUE);
+
+INSERT INTO landing_features (icon, eyebrow, title, description, sort_order, is_active) VALUES
+  ('UploadCloud', 'Capture', 'Upload once. Find it anywhere.', 'Add documents in seconds with secure cloud storage and OCR.', 1, TRUE),
+  ('ScanText', 'Understand', 'OCR that reads the details.', 'Extract expiry dates and important metadata automatically.', 2, TRUE),
+  ('FolderOpen', 'Organize', 'A place for every document.', 'Organize with categories, tags, search, and linked records.', 3, TRUE),
+  ('Bell', 'Remember', 'Renewals without the scramble.', 'Receive reminders before passports, policies, and certificates expire.', 4, TRUE),
+  ('ShieldCheck', 'Protect', 'Private by design.', 'Encrypted storage and fine-grained access keep files controlled.', 5, TRUE);
+
+INSERT INTO landing_faqs (question, answer, sort_order, is_active) VALUES
+  ('Is DocVault secure?', 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', 1, TRUE),
+  ('How much storage is included?', 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', 2, TRUE),
+  ('Can I share documents securely?', 'Yes. Create password-protected links or access codes with expiry and view limits.', 3, TRUE),
+  ('Does DocVault read documents?', 'OCR can extract supported text and metadata for review before saving.', 4, TRUE);
+
 INSERT INTO system_background_queues (queue_key, queue_name, queued_jobs, processing_jobs, failed_jobs, utilization_percent) VALUES
   ('ocr-processing', 'OCR processing', 1248, 42, 0, 62),
   ('document-previews', 'Document previews', 84, 8, 0, 9),
@@ -1256,68 +968,3 @@ INSERT INTO storage_health_checks (check_key, label, status_value, status_type) 
   ('lifecycle-policies', 'Lifecycle policies', 'Synced', 'ok'),
   ('cross-region-backup', 'Cross-region backup', 'Complete', 'ok'),
   ('multipart-uploads', 'Multipart uploads', '18 stale', 'warning');
-
-INSERT INTO supported_file_types (extension, mime_type, max_file_size_bytes, is_enabled, sort_order) VALUES
-  ('pdf', 'application/pdf', 52428800, TRUE, 1),
-  ('jpg', 'image/jpeg', 52428800, TRUE, 2),
-  ('jpeg', 'image/jpeg', 52428800, TRUE, 3),
-  ('png', 'image/png', 52428800, TRUE, 4),
-  ('docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 52428800, TRUE, 5);
-
-INSERT INTO maintenance_windows (title, description, starts_at, ends_at, status, is_read_only, show_status) VALUES
-  ('Storage platform upgrade', 'Documents, share links and access codes remain safe and read-only access continues through available offline copies.', '2026-11-03 23:30:00', '2026-11-04 00:15:00', 'scheduled', TRUE, TRUE);
-
--- ---------------------------------------------------------------------------
--- user-service tables (registration, OTP, captcha, login throttling, vaults).
--- user-service/app/main.py also creates these idempotently on boot, so an existing volume
--- does not need a manual migration.
--- ---------------------------------------------------------------------------
-
-CREATE TABLE auth_otps (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  email VARCHAR(190) NOT NULL,
-  purpose VARCHAR(40) NOT NULL DEFAULT 'signup',
-  code_hash CHAR(64) NOT NULL,
-  attempts INT UNSIGNED NOT NULL DEFAULT 0,
-  expires_at DATETIME NOT NULL,
-  consumed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_auth_otp_email_purpose (email, purpose),
-  INDEX idx_auth_otp_expiry (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE auth_captchas (
-  id VARCHAR(40) NOT NULL PRIMARY KEY,
-  answer_hash CHAR(64) NOT NULL,
-  expires_at DATETIME NOT NULL,
-  consumed_at DATETIME NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_auth_captcha_expiry (expires_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE auth_login_attempts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  email VARCHAR(190) NOT NULL,
-  ip_address VARCHAR(45) NULL,
-  succeeded BOOLEAN NOT NULL DEFAULT FALSE,
-  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  INDEX idx_login_attempt_email_time (email, attempted_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE user_vaults (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  public_id CHAR(26) NOT NULL UNIQUE,
-  owner_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(150) NOT NULL,
-  use_case VARCHAR(30) NOT NULL DEFAULT 'personal',
-  region VARCHAR(40) NOT NULL DEFAULT 'ap-south-1',
-  encryption_mode VARCHAR(40) NOT NULL DEFAULT 'client-side',
-  reminder_days JSON NULL,
-  categories JSON NULL,
-  settings JSON NULL,
-  status ENUM('active','archived','deleted') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_user_vaults_owner FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
-  INDEX idx_user_vaults_owner (owner_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

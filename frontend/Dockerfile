@@ -3,7 +3,7 @@
 # ---------------------------------------------------------------------------
 # Build stage: install dependencies first so npm ci is cached across source edits.
 # ---------------------------------------------------------------------------
-FROM node:20-alpine AS build
+FROM node:22-alpine AS build
 
 WORKDIR /app
 

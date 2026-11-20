@@ -5,10 +5,14 @@
 # Build context is `backend/` so the image can copy the shared package:
 #   docker build -f backend/document-service/Dockerfile backend
 
+# ---------------------------------------------------------------------------
+# Build stage: dependencies are installed once into a throwaway virtualenv.
+# BuildKit's pip cache mount keeps rebuilds fast without growing the image.
+# ---------------------------------------------------------------------------
 FROM python:3.12-slim AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1 \
+    PIP_NO_INPUT=1 \
     PYTHONDONTWRITEBYTECODE=1
 
 WORKDIR /build
@@ -17,31 +21,46 @@ RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+# boto3/botocore are only needed here (S3 storage), so the other four
+# services skip the ~30 MB of AWS SDK packages.
+RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
+    pip install --no-compile -r requirements.txt boto3==1.35.90 \
+    && rm -rf /opt/venv/lib/python3.12/site-packages/pip \
+              /opt/venv/lib/python3.12/site-packages/pip-* \
+              /opt/venv/lib/python3.12/site-packages/setuptools \
+              /opt/venv/lib/python3.12/site-packages/setuptools-* \
+              /opt/venv/lib/python3.12/site-packages/wheel \
+              /opt/venv/lib/python3.12/site-packages/wheel-* \
+              /opt/venv/bin/pip /opt/venv/bin/pip3 /opt/venv/bin/pip3.12 \
+    && find /opt/venv -type d -name '__pycache__' -prune -exec rm -rf {} + \
+    && find /opt/venv -type d -name 'tests' -prune -exec rm -rf {} + \
+    && find /opt/venv -name '*.pyc' -delete
 
+# ---------------------------------------------------------------------------
+# Runtime stage: slim image, non-root user, only this service's code.
+# ---------------------------------------------------------------------------
 FROM python:3.12-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/srv/service:/srv \
-    UVICORN_WORKERS=1
+    UVICORN_WORKERS=1 \
+    DOCUMENT_LOCAL_DIR=/srv/storage
 
 WORKDIR /srv/service
 
 RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /srv/service --shell /usr/sbin/nologin app
+    && useradd --system --gid app --home-dir /srv/service --shell /usr/sbin/nologin app \
+    && mkdir -p /srv/storage \
+    && chown app:app /srv/storage
 
-COPY --from=builder /opt/venv /opt/venv
-COPY shared /srv/shared
-COPY document-service/app ./app
+COPY --from=builder --chown=app:app /opt/venv /opt/venv
+COPY --chown=app:app shared /srv/shared
+COPY --chown=app:app document-service/app ./app
 
 USER app
 
 EXPOSE 8000
-
-HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=5 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"
 
 CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS} --proxy-headers --forwarded-allow-ips='*'"]

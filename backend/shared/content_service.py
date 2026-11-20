@@ -12,7 +12,7 @@ from .models import (
     DocumentCategory,
     LandingFaq,
     LandingFeature,
-    PublicPlan,
+    Plan,
     SiteContentBlock,
     SiteNavigation,
     SitePage,
@@ -102,15 +102,17 @@ def load_faqs(db: Session, active_only: bool = True) -> list[FaqOut]:
 
 
 def load_plans(db: Session, active_only: bool = True) -> list[PlanOut]:
-    statement = select(PublicPlan)
+    statement = select(Plan)
     if active_only:
-        statement = statement.where(PublicPlan.is_active.is_(True))
-    statement = statement.order_by(PublicPlan.sort_order.asc(), PublicPlan.id.asc())
+        statement = statement.where(Plan.is_active.is_(True))
+    statement = statement.order_by(Plan.sort_order.asc(), Plan.id.asc())
     return [PlanOut.model_validate(item) for item in db.scalars(statement).all()]
 
 
 def load_categories(db: Session, active_only: bool = True) -> list[CategoryOut]:
-    statement = select(DocumentCategory)
+    # Only built-in categories belong to the public site; user-created ones are
+    # private to their owner.
+    statement = select(DocumentCategory).where(DocumentCategory.user_id.is_(None))
     if active_only:
         statement = statement.where(DocumentCategory.is_active.is_(True))
     statement = statement.order_by(

@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
-  ScanText,
+  Clock,
   Share2,
   Shield,
+  Trash2,
   UploadCloud,
   Car,
   HeartPulse,
@@ -12,12 +13,14 @@ import {
   FileText,
   GraduationCap,
   Check,
+  Users,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
+import { members } from '../data'
 import { dashboardApi } from '../lib/authApi'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
 import { firstName, useSession } from '../lib/session'
-import { formatBytes, formatDate, formatNumber } from '../lib/format'
+import { formatBytes, formatDate, formatNumber, relativeTime } from '../lib/format'
 
 const categoryIcons = {
   identity: ImageIcon,
@@ -28,51 +31,26 @@ const categoryIcons = {
   property: FileText,
 }
 
-const activities = [
-  {
-    icon: ScanText,
-    text: (
-      <>
-        <strong>OCR finished</strong> for Aadhaar Card — 6 fields extracted
-      </>
-    ),
-    time: '2 MIN AGO',
-    green: true,
-  },
-  {
-    icon: Share2,
-    text: (
-      <>
-        <strong>Share link opened</strong> — Degree certificate, view only
-      </>
-    ),
-    time: '1 HR AGO',
-  },
-  {
-    icon: Shield,
-    text: (
-      <>
-        <strong>New sign-in</strong> from Chrome on Windows, Ahmedabad
-      </>
-    ),
-    time: 'YESTERDAY',
-  },
-  {
-    icon: UploadCloud,
-    text: (
-      <>
-        <strong>Uploaded</strong> Bank Statement — Oct (1.1 MB)
-      </>
-    ),
-    time: '30 OCT',
-  },
-]
+const activityIcons = {
+  upload: UploadCloud,
+  share: Share2,
+  reminder: Clock,
+  trash: Trash2,
+  auth: Shield,
+}
+
+const activityTones = {
+  upload: 'green',
+  reminder: 'amber',
+  trash: 'red',
+}
 
 export default function Dashboard() {
   const navigate = useNavigate()
   const { user } = useSession()
   const [summary, setSummary] = useState(null)
   const [documents, setDocuments] = useState([])
+  const [activity, setActivity] = useState(null)
 
   useEffect(() => {
     let active = true
@@ -88,6 +66,14 @@ export default function Dashboard() {
         if (active) setDocuments(data?.documents || [])
       })
       .catch(() => {})
+    dashboardApi
+      .activity(6)
+      .then((data) => {
+        if (active) setActivity(Array.isArray(data?.items) ? data.items : [])
+      })
+      .catch(() => {
+        if (active) setActivity([])
+      })
     return () => {
       active = false
     }
@@ -241,21 +227,60 @@ export default function Dashboard() {
               <span className="panel-title">Recent activity</span>
             </div>
             <div className="activity-list">
-              {activities.map((item, i) => {
-                const Icon = item.icon
+              {activity === null && (
+                <p className="activity-empty">Loading recent activity…</p>
+              )}
+              {activity?.length === 0 && (
+                <p className="activity-empty">
+                  No activity yet. Upload a document to see it here.
+                </p>
+              )}
+              {activity?.map((item) => {
+                const Icon = activityIcons[item.kind] || FileText
                 return (
-                  <div className="activity-item" key={i}>
-                    <span className={`activity-icon ${item.green ? 'green' : ''}`}>
+                  <div className="activity-item" key={item.id}>
+                    <span className={`activity-icon ${activityTones[item.kind] || ''}`}>
                       <Icon size={13} />
                     </span>
                     <div>
-                      <p>{item.text}</p>
-                      <span className="activity-time">{item.time}</span>
+                      <p>
+                        <strong>{item.title}</strong>
+                        {item.detail ? <> — {item.detail}</> : null}
+                      </p>
+                      <span className="activity-time">{relativeTime(item.at)}</span>
                     </div>
                   </div>
                 )
               })}
             </div>
+          </section>
+
+          <section className="panel dash-team-panel">
+            <div className="panel-head">
+              <span className="panel-title">
+                <Users size={14} /> Team
+              </span>
+              <Link to="/app/team" className="panel-link">
+                Manage <ArrowRight size={12} />
+              </Link>
+            </div>
+            <div className="dash-team-list">
+              {members.slice(0, 4).map((member) => (
+                <Link to="/app/team" className="dash-team-row" key={member.id}>
+                  <span className={`avatar small ${member.color}`}>{member.initials}</span>
+                  <span className="dash-team-copy">
+                    <strong>{member.name}</strong>
+                    <small>{member.email}</small>
+                  </span>
+                  <span className={`member-status ${member.status === 'Pending' ? 'pending' : ''}`}>
+                    {member.role}
+                  </span>
+                </Link>
+              ))}
+            </div>
+            <Link to="/app/team" className="btn btn-white btn-sm dash-team-cta">
+              <Users size={13} /> Open team workspace
+            </Link>
           </section>
         </aside>
       </div>

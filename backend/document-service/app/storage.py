@@ -18,13 +18,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
-import os
+import logging
 import secrets
+import shutil
+import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from shared.config import settings
+
+logger = logging.getLogger("docvault.storage")
 
 
 class StorageUnavailable(RuntimeError):
@@ -116,28 +120,61 @@ def _local_path(key: str) -> Path:
     return target
 
 
-def put_object(key: str, payload: bytes) -> None:
+# ---------------------------------------------------------------------------
+# Object versions
+#
+# Bucket versioning is enabled automatically on startup (unless
+# DOCUMENT_VERSIONING_ENABLED=false), so every PUT keeps the previous ciphertext
+# instead of overwriting it. Document versions therefore survive accidental
+# replacements, restores and even a delete marker.
+#
+# The local backend mirrors this layout so the whole history feature works
+# without cloud credentials:
+#
+#     <key>                                  current object
+#     <dir>/.<name>.versions/<version_id>    immutable historical object
+# ---------------------------------------------------------------------------
+
+
+def _local_version_dir(key: str) -> Path:
+    path = _local_path(key)
+    return path.parent / f".{path.name}.versions"
+
+
+def put_object(key: str, payload: bytes) -> str | None:
+    """Write a new object version and return its version id (when available)."""
+
     if settings.storage_backend == "local":
         path = _local_path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
+        version_dir = _local_version_dir(key)
+        version_dir.mkdir(parents=True, exist_ok=True)
+        version_id = f"local-{int(time.time() * 1000)}-{secrets.token_hex(4)}"
+        (version_dir / version_id).write_bytes(payload)
         path.write_bytes(payload)
-        return
+        return version_id
 
     client = _s3_client()
     try:
-        client.put_object(
+        response = client.put_object(
             Bucket=settings.s3_bucket,
             Key=key,
             Body=payload,
             ContentType="application/octet-stream",
             ServerSideEncryption="AES256",
         )
+        return response.get("VersionId")
     except Exception as exc:  # pragma: no cover - network/credential errors
         raise StorageUnavailable("Could not store the document in S3.") from exc
 
 
-def get_object(key: str) -> bytes:
+def get_object(key: str, version_id: str | None = None) -> bytes:
     if settings.storage_backend == "local":
+        if version_id:
+            path = _local_version_dir(key) / version_id
+            if not path.exists():
+                raise StorageUnavailable("That document version is missing.")
+            return path.read_bytes()
         path = _local_path(key)
         if not path.exists():
             raise StorageUnavailable("The stored document is missing.")
@@ -145,7 +182,10 @@ def get_object(key: str) -> bytes:
 
     client = _s3_client()
     try:
-        response = client.get_object(Bucket=settings.s3_bucket, Key=key)
+        kwargs: dict[str, object] = {"Bucket": settings.s3_bucket, "Key": key}
+        if version_id:
+            kwargs["VersionId"] = version_id
+        response = client.get_object(**kwargs)
         return response["Body"].read()
     except Exception as exc:  # pragma: no cover - network/credential errors
         raise StorageUnavailable("Could not read the document from S3.") from exc
@@ -165,6 +205,94 @@ def delete_object(key: str) -> None:
         pass
 
 
+def delete_object_versions(key: str) -> None:
+    """Permanently remove every stored version of one object key.
+
+    Used only when a document is purged from the trash. A plain delete would
+    merely add an S3 delete marker and keep the ciphertext recoverable.
+    """
+
+    try:
+        if settings.storage_backend == "local":
+            path = _local_path(key)
+            if path.exists():
+                path.unlink()
+            shutil.rmtree(_local_version_dir(key), ignore_errors=True)
+            return
+
+        client = _s3_client()
+        paginator = client.get_paginator("list_object_versions")
+        pending: list[dict[str, str]] = []
+        for page in paginator.paginate(Bucket=settings.s3_bucket, Prefix=key):
+            for item in page.get("Versions", []) + page.get("DeleteMarkers", []):
+                if item.get("Key") == key and item.get("VersionId"):
+                    pending.append({"Key": key, "VersionId": item["VersionId"]})
+        for start in range(0, len(pending), 1000):
+            client.delete_objects(
+                Bucket=settings.s3_bucket,
+                Delete={"Objects": pending[start : start + 1000], "Quiet": True},
+            )
+        if not pending:
+            client.delete_object(Bucket=settings.s3_bucket, Key=key)
+    except Exception:  # pragma: no cover - deletion is best effort
+        pass
+
+
+def delete_object_version(key: str, version_id: str | None) -> None:
+    """Remove a single historical version, leaving the current object alone."""
+
+    if not version_id:
+        return
+    try:
+        if settings.storage_backend == "local":
+            path = _local_version_dir(key) / version_id
+            if path.exists():
+                path.unlink()
+            return
+        _s3_client().delete_object(
+            Bucket=settings.s3_bucket, Key=key, VersionId=version_id
+        )
+    except Exception:  # pragma: no cover - deletion is best effort
+        pass
+
+
+def ensure_versioning() -> str:
+    """Enable bucket versioning on startup when it is not already on."""
+
+    if not settings.document_versioning_enabled:
+        return versioning_status()
+    if settings.storage_backend == "local":
+        return "enabled"
+    if not settings.s3_bucket:
+        return "unconfigured"
+    try:
+        client = _s3_client()
+        current = client.get_bucket_versioning(Bucket=settings.s3_bucket).get("Status")
+        if current != "Enabled":
+            client.put_bucket_versioning(
+                Bucket=settings.s3_bucket,
+                VersioningConfiguration={"Status": "Enabled"},
+            )
+            logger.info("enabled object versioning on bucket %s", settings.s3_bucket)
+            return "enabled"
+        return current or "enabled"
+    except Exception as exc:  # pragma: no cover - permissions/network
+        logger.warning("could not enable bucket versioning: %s", exc)
+        return "unknown"
+
+
+def versioning_status() -> str:
+    if settings.storage_backend == "local":
+        return "enabled"
+    if not settings.s3_bucket:
+        return "unconfigured"
+    try:
+        status = _s3_client().get_bucket_versioning(Bucket=settings.s3_bucket).get("Status")
+        return (status or "suspended").lower()
+    except Exception:  # pragma: no cover - permissions/network
+        return "unknown"
+
+
 def current_backend() -> str:
     return settings.storage_backend if storage_ready() else "unconfigured"
 
@@ -178,7 +306,10 @@ __all__ = [
     "StorageUnavailable",
     "current_backend",
     "delete_object",
+    "delete_object_version",
+    "delete_object_versions",
     "encryption_ready",
+    "ensure_versioning",
     "get_object",
     "local_dir",
     "object_key",
@@ -186,4 +317,5 @@ __all__ = [
     "put_object",
     "seal",
     "storage_ready",
+    "versioning_status",
 ]

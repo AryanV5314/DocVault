@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   Check,
   Download,
-  KeyRound,
   Plus,
   RefreshCw,
   Search,
@@ -43,17 +43,14 @@ function statusLabel(status) {
 
 export default function AdminUsers() {
   const { notify } = useUI()
-  const [adminKey, setAdminKey] = useState(
-    () => localStorage.getItem('docvault.adminKey') || import.meta.env.VITE_ADMIN_API_KEY || '',
-  )
-  const [keyInput, setKeyInput] = useState(adminKey)
-  const [connected, setConnected] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const [searchParams] = useSearchParams()
+  const initialQuery = searchParams.get('q') || ''
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
 
-  const [search, setSearch] = useState('')
-  const [query, setQuery] = useState('')
+  const [search, setSearch] = useState(initialQuery)
+  const [query, setQuery] = useState(initialQuery)
   const [category, setCategory] = useState('all')
   const [plan, setPlan] = useState('')
   const [sort, setSort] = useState('recent')
@@ -73,11 +70,10 @@ export default function AdminUsers() {
   const [exporting, setExporting] = useState(false)
 
   const load = useCallback(async () => {
-    if (!adminKey) return
     setLoading(true)
     setError('')
     try {
-      const next = await adminApi.getUsers(adminKey, {
+      const next = await adminApi.getUsers({
         q: query || undefined,
         category,
         plan: plan || undefined,
@@ -86,14 +82,12 @@ export default function AdminUsers() {
         page_size: PAGE_SIZE,
       })
       setData(next)
-      setConnected(true)
     } catch (err) {
-      setConnected(false)
       setError(err.message)
     } finally {
       setLoading(false)
     }
-  }, [adminKey, query, category, plan, sort, page])
+  }, [query, category, plan, sort, page])
 
   useEffect(() => {
     load()
@@ -109,28 +103,15 @@ export default function AdminUsers() {
     return () => clearTimeout(handle)
   }, [search, query])
 
-  function connect(event) {
-    event.preventDefault()
-    const nextKey = keyInput.trim()
-    if (!nextKey) {
-      setError('Enter the ADMIN_API_KEY configured for the admin service.')
-      return
-    }
-    localStorage.setItem('docvault.adminKey', nextKey)
-    if (nextKey === adminKey) load()
-    else setAdminKey(nextKey)
-  }
-
   function chooseCategory(next) {
     setCategory(next)
     setPage(1)
   }
 
   async function exportReport() {
-    if (!adminKey) return
     setExporting(true)
     try {
-      const { blob, filename } = await adminApi.exportUsers(adminKey, {
+      const { blob, filename } = await adminApi.exportUsers({
         q: query || undefined,
         category,
         plan: plan || undefined,
@@ -183,7 +164,7 @@ export default function AdminUsers() {
     setDeleting(true)
     setDeleteError('')
     try {
-      await adminApi.deleteUser(adminKey, selectedUser.id)
+      await adminApi.deleteUser(selectedUser.id)
       notify(`Removed ${selectedUser.name}`)
       const lastOnPage = (data?.items?.length ?? 0) === 1
       setSelectedUser(null)
@@ -243,7 +224,7 @@ export default function AdminUsers() {
     setInviting(true)
     setInviteError('')
     try {
-      const created = await adminApi.inviteUser(adminKey, {
+      const created = await adminApi.inviteUser({
         name: invite.name.trim(),
         email: invite.email.trim(),
       })
@@ -260,47 +241,23 @@ export default function AdminUsers() {
 
   const subtitle = 'Accounts, plans, storage and verification, read live from MySQL.'
 
-  if (!connected) {
+  if (!data && loading) {
     return (
       <AdminLayout title="Users & workspaces" subtitle={subtitle}>
-        {loading ? (
-          <section className="panel">
-            <p className="panel-empty">Reading accounts from MySQL…</p>
-          </section>
-        ) : (
-          <section className="panel content-gate">
-            <div className="content-gate-icon">
-              <KeyRound size={22} />
-            </div>
-            <span className="eyebrow">ADMIN API AUTHENTICATION</span>
-            <h2 className="serif">Connect to the admin service.</h2>
-            <p>
-              Account data is read through the admin API, which is protected by{' '}
-              <code>ADMIN_API_KEY</code>. Enter it to browse, invite and export users.
-            </p>
-            <form className="content-key-row" onSubmit={connect}>
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(event) => setKeyInput(event.target.value)}
-                placeholder="ADMIN_API_KEY"
-                autoComplete="current-password"
-              />
-              <button className="btn btn-primary" type="submit" disabled={loading}>
-                {loading ? 'Connecting…' : 'Connect'}
-              </button>
-            </form>
-            {error && (
-              <div className="content-alert">
-                <AlertCircle size={14} /> {error}
-              </div>
-            )}
-            <p className="content-hint">
-              Local compose default: <code>docvault-admin-dev-key</code>. Change it in your{' '}
-              <code>.env</code> before exposing the admin service.
-            </p>
-          </section>
-        )}
+        <section className="panel">
+          <p className="panel-empty">Reading accounts from MySQL…</p>
+        </section>
+      </AdminLayout>
+    )
+  }
+
+  if (!data && error) {
+    return (
+      <AdminLayout title="Users & workspaces" subtitle={subtitle}>
+        <section className="panel">
+          <div className="content-alert"><AlertCircle size={14} /> {error}</div>
+          <button className="btn btn-white" onClick={load}>Retry</button>
+        </section>
       </AdminLayout>
     )
   }

@@ -87,34 +87,21 @@ class LandingFaq(Base):
     is_active = Column(Boolean, nullable=False, default=True)
 
 
-class PublicPlan(Base):
-    __tablename__ = "plans_public"
-
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
-    plan_key = Column(String(50), nullable=False, unique=True)
-    name = Column(String(100), nullable=False)
-    description = Column(String(255))
-    monthly_price = Column(Numeric(10, 2), nullable=False, default=0)
-    yearly_price = Column(Numeric(10, 2))
-    cta_label = Column(String(100))
-    cta_url = Column(String(500), nullable=False, default="/signup")
-    badge = Column(String(50))
-    features = Column(JSON)
-    sort_order = Column(Integer, nullable=False, default=0)
-    is_featured = Column(Boolean, nullable=False, default=False)
-    is_active = Column(Boolean, nullable=False, default=True)
-
-
 class DocumentCategory(Base):
+    """Built-in category (user_id NULL) or one created by a single user."""
+
     __tablename__ = "document_categories"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger)
     parent_id = Column(BigInteger)
     name = Column(String(100), nullable=False)
-    slug = Column(String(100), nullable=False, unique=True)
+    slug = Column(String(100), nullable=False)
     icon = Column(String(50))
     sort_order = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (UniqueConstraint("user_id", "slug", name="uk_categories_user_slug"),)
 
 
 # ---------------------------------------------------------------------------
@@ -136,14 +123,10 @@ class User(Base):
     job_title = Column(String(150))
     password_hash = Column(String(255))
     password_changed_at = Column(DateTime)
-    pending_email = Column(String(190))
     avatar_url = Column(String(500))
     status = Column(String(20), nullable=False, default="active")
     email_verified_at = Column(DateTime)
     two_factor_enabled = Column(Boolean, nullable=False, default=False)
-    two_factor_secret = Column(String(255))
-    locale = Column(String(20), nullable=False, default="en-IN")
-    timezone = Column(String(60), nullable=False, default="Asia/Kolkata")
     last_login_at = Column(DateTime)
     last_login_ip = Column(String(45))
     created_at = Column(DateTime)
@@ -208,6 +191,43 @@ class DocumentFile(Base):
     __table_args__ = (Index("idx_document_files_document", "document_id"),)
 
 
+class DocumentVersion(Base):
+    """One historical copy of a document, mirrored by an S3 object version.
+
+    Every upload, replacement or restore appends a row here and never
+    overwrites earlier rows, so the version history is append-only. The
+    ciphertext for a row lives in the same object key as the document; the
+    `storage_version_id` selects the exact immutable S3 version.
+    """
+
+    __tablename__ = "document_versions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    document_id = Column(BigInteger, nullable=False)
+    version_number = Column(Integer, nullable=False)
+    object_key = Column(String(500), nullable=False)
+    storage_version_id = Column(String(200))
+    backend = Column(String(20), nullable=False, default="s3")
+    algorithm = Column(String(40), nullable=False, default="aes-256-gcm")
+    iv = Column(LargeBinary(16), nullable=False)
+    content_length = Column(BigInteger, nullable=False, default=0)
+    checksum_sha256 = Column(String(64))
+    original_filename = Column(String(255))
+    file_type = Column(String(20))
+    mime_type = Column(String(150))
+    note = Column(String(255))
+    created_by = Column(BigInteger)
+    is_current = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "version_number", name="uq_document_version"
+        ),
+        Index("idx_document_versions_document", "document_id", "version_number"),
+    )
+
+
 class DocumentReminder(Base):
     """One row per reminder actually delivered for a document.
 
@@ -231,6 +251,14 @@ class DocumentReminder(Base):
 
 
 class SharedLink(Base):
+    """A revocable, optionally password-protected public link to a document.
+
+    `access_type` is the role restriction (view / download / edit), and
+    `allow_download` narrows it further. A link can be deactivated and
+    reactivated; revocation is final. `password_hash` is scrypt, never the
+    password itself.
+    """
+
     __tablename__ = "shared_links"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
@@ -238,33 +266,161 @@ class SharedLink(Base):
     document_id = Column(BigInteger, nullable=False)
     created_by = Column(BigInteger, nullable=False)
     access_type = Column(String(20), nullable=False, default="view")
+    allow_download = Column(Boolean, nullable=False, default=False)
+    allow_print = Column(Boolean, nullable=False, default=False)
+    password_hash = Column(String(255))
+    max_views = Column(Integer)
+    view_count = Column(Integer, nullable=False, default=0)
+    download_count = Column(Integer, nullable=False, default=0)
+    last_accessed_at = Column(DateTime)
     is_active = Column(Boolean, nullable=False, default=True)
     expires_at = Column(DateTime)
     revoked_at = Column(DateTime)
     created_at = Column(DateTime)
+    updated_at = Column(DateTime)
 
 
-class Plan(Base):
-    __tablename__ = "plans"
+class Team(Base):
+    """A shared workspace owned by one account.
+
+    Members belong to a team through `team_members`; a single user can be an
+    active member of several teams at once. Documents are never exposed just
+    because someone joined a team: each one is added explicitly through
+    `team_documents` with its own permission level.
+    """
+
+    __tablename__ = "teams"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    code = Column(String(50), nullable=False, unique=True)
-    name = Column(String(100), nullable=False)
-    monthly_price = Column(Numeric(10, 2), nullable=False, default=0)
-    yearly_price = Column(Numeric(10, 2), nullable=False, default=0)
-    currency = Column(String(3), nullable=False, default="INR")
-    is_active = Column(Boolean, nullable=False, default=True)
-    sort_order = Column(Integer, nullable=False, default=0)
+    public_id = Column(String(26), nullable=False, unique=True)
+    name = Column(String(150), nullable=False)
+    owner_id = Column(BigInteger, nullable=False)
+    created_at = Column(DateTime)
+    updated_at = Column(DateTime)
+
+    __table_args__ = (Index("idx_teams_owner", "owner_id"),)
 
 
 class TeamMember(Base):
+    """A member or a pending invitation.
+
+    `user_id` is NULL until the invited email belongs to a DocVault account;
+    the first time that account opens the team list the pending row is claimed
+    by matching its email.
+    """
+
     __tablename__ = "team_members"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     team_id = Column(BigInteger, nullable=False)
     user_id = Column(BigInteger)
-    role = Column(String(20), nullable=False)
-    status = Column(String(20), nullable=False, default="active")
+    email = Column(String(190), nullable=False)
+    name = Column(String(150))
+    role = Column(String(20), nullable=False, default="viewer")
+    status = Column(String(20), nullable=False, default="pending")
+    invited_by = Column(BigInteger)
+    created_at = Column(DateTime)
+    joined_at = Column(DateTime)
+
+    __table_args__ = (
+        UniqueConstraint("team_id", "email", name="uq_team_member_email"),
+        Index("idx_team_members_user", "user_id"),
+        Index("idx_team_members_team", "team_id"),
+    )
+
+
+class TeamDocument(Base):
+    """One document explicitly shared inside one team.
+
+    `permission` is the per-document grant: view, edit or manage. The member's
+    team role still caps what they can do, so a viewer can never edit even if a
+    document is shared with edit permission.
+    """
+
+    __tablename__ = "team_documents"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    team_id = Column(BigInteger, nullable=False)
+    document_id = Column(BigInteger, nullable=False)
+    permission = Column(String(20), nullable=False, default="view")
+    added_by = Column(BigInteger)
+    created_at = Column(DateTime)
+
+    __table_args__ = (
+        UniqueConstraint("team_id", "document_id", name="uq_team_document"),
+        Index("idx_team_documents_team", "team_id"),
+        Index("idx_team_documents_document", "document_id"),
+    )
+
+
+class TeamDocumentShare(Base):
+    """A document shared with a specific team member.
+
+    A `team_documents` row with no share rows is visible to the whole team.
+    As soon as share rows exist, only those members (plus the document owner
+    and team admins) can open the document, each with their own grant.
+    """
+
+    __tablename__ = "team_document_shares"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    team_document_id = Column(BigInteger, nullable=False)
+    member_id = Column(BigInteger, nullable=False)
+    permission = Column(String(20), nullable=False, default="view")
+    created_at = Column(DateTime)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "team_document_id", "member_id", name="uq_team_document_share"
+        ),
+        Index("idx_team_document_shares_document", "team_document_id"),
+        Index("idx_team_document_shares_member", "member_id"),
+    )
+
+
+class DocumentComment(Base):
+    """A comment thread attached to one document.
+
+    Comments are visible to the owner and to members of any team the document
+    is shared with. Each comment remembers its author so only that person (or
+    the document owner) can delete it.
+    """
+
+    __tablename__ = "document_comments"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    document_id = Column(BigInteger, nullable=False)
+    team_id = Column(BigInteger)
+    author_id = Column(BigInteger, nullable=False)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime)
+
+    __table_args__ = (
+        Index("idx_document_comments_document", "document_id", "created_at"),
+    )
+
+
+class Plan(Base):
+    """Billing plan and the public pricing card shown on the landing page."""
+
+    __tablename__ = "plans"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    plan_key = Column(String(50), nullable=False, unique=True)
+    name = Column(String(100), nullable=False)
+    description = Column(String(255))
+    monthly_price = Column(Numeric(10, 2), nullable=False, default=0)
+    yearly_price = Column(Numeric(10, 2))
+    currency = Column(String(3), nullable=False, default="INR")
+    storage_bytes = Column(BigInteger, nullable=False, default=0)
+    max_members = Column(Integer)
+    cta_label = Column(String(100))
+    cta_url = Column(String(500), nullable=False, default="/signup")
+    badge = Column(String(50))
+    features = Column(JSON)
+    sort_order = Column(Integer, nullable=False, default=0)
+    is_featured = Column(Boolean, nullable=False, default=False)
+    is_active = Column(Boolean, nullable=False, default=True)
 
 
 class Subscription(Base):
@@ -286,12 +442,16 @@ class Invoice(Base):
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     user_id = Column(BigInteger, nullable=False)
+    subscription_id = Column(BigInteger)
+    invoice_number = Column(String(50), nullable=False, unique=True)
     amount = Column(Numeric(10, 2), nullable=False)
     tax_amount = Column(Numeric(10, 2), nullable=False, default=0)
     currency = Column(String(3), nullable=False, default="INR")
     status = Column(String(20), nullable=False, default="open")
     billing_date = Column(Date, nullable=False)
+    due_date = Column(Date)
     paid_at = Column(DateTime)
+    invoice_url = Column(String(500))
 
 
 class AuditEvent(Base):
@@ -372,6 +532,18 @@ class AdminRolePermission(Base):
     role_id = Column(BigInteger, nullable=False)
     permission_key = Column(String(100), nullable=False)
     is_allowed = Column(Boolean, nullable=False, default=True)
+
+
+class AdminSetting(Base):
+    __tablename__ = "admin_settings"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    setting_key = Column(String(100), nullable=False, unique=True)
+    label = Column(String(150), nullable=False)
+    description = Column(String(255))
+    value = Column(String(500), nullable=False, default="")
+    category = Column(String(30), nullable=False, default="policy")
+    updated_at = Column(DateTime)
 
 
 class AdminStorageHistory(Base):
@@ -478,6 +650,22 @@ class PasswordResetToken(Base):
     created_at = Column(DateTime)
 
 
+class UserSecuritySettings(Base):
+    """Account-wide security preferences that are independent of any vault."""
+
+    __tablename__ = "user_security_settings"
+
+    user_id = Column(BigInteger, primary_key=True)
+    require_2fa_for_shares = Column(Boolean, nullable=False, default=False)
+    block_new_device_downloads = Column(Boolean, nullable=False, default=True)
+    auto_signout_minutes = Column(Integer, nullable=False, default=30)
+    trash_retention_days = Column(Integer, nullable=False, default=30)
+    version_retention_months = Column(Integer, nullable=False, default=12)
+    last_audit_export_at = Column(DateTime)
+    last_audit_export_count = Column(Integer, nullable=False, default=0)
+    updated_at = Column(DateTime)
+
+
 class UserVault(Base):
     __tablename__ = "user_vaults"
 
@@ -487,7 +675,7 @@ class UserVault(Base):
     name = Column(String(150), nullable=False)
     use_case = Column(String(30), nullable=False, default="personal")
     region = Column(String(40), nullable=False, default="ap-south-1")
-    encryption_mode = Column(String(40), nullable=False, default="client-side")
+    encryption_mode = Column(String(40), nullable=False, default="AES-256-GCM")
     reminder_days = Column(JSON)
     categories = Column(JSON)
     settings = Column(JSON)

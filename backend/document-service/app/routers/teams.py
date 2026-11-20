@@ -1,0 +1,860 @@
+"""Team workspaces with explicit, per-document permissions.
+
+A team never sees its owner's vault implicitly. Every shared document is added
+to the team through `team_documents` with one of three grants:
+
+* view    - open/download the document and comment
+* edit    - also edit its content
+* manage  - also change its team permission or remove it from the team
+
+The member's team role caps each grant, so an editor can never manage and a
+viewer can never edit. A user can belong to any number of teams; memberships
+and role checks are always scoped to the team in the URL.
+"""
+
+from __future__ import annotations
+
+import secrets
+from collections import defaultdict
+from urllib.parse import quote
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from shared import mailer
+from shared.config import settings
+from shared.database import get_db
+from shared.models import (
+    Document,
+    DocumentCategory,
+    DocumentComment,
+    DocumentFile,
+    Team,
+    TeamDocument,
+    TeamDocumentShare,
+    TeamMember,
+    User,
+)
+from shared.security import get_current_user, utcnow
+
+from .. import storage
+from ..schemas import (
+    InviteIn,
+    MemberUpdate,
+    PermissionRow,
+    TeamCreate,
+    TeamDetailOut,
+    TeamDocumentIn,
+    TeamDocumentMemberOut,
+    TeamDocumentOut,
+    TeamDocumentUpdate,
+    TeamMemberOut,
+    TeamSummary,
+    TeamUpdate,
+)
+
+router = APIRouter(prefix="/api/teams", tags=["teams"])
+
+_ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+_ROLE_LEVEL = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
+_ROLE_LABEL = {"owner": "Owner", "admin": "Admin", "editor": "Editor", "viewer": "Viewer"}
+
+# The single source of truth for both enforcement and the matrix shown in the UI.
+_CAPABILITIES: list[tuple[str, str, int]] = [
+    ("view_documents", "View and download shared documents", 1),
+    ("comment", "Comment and @mention", 1),
+    ("upload", "Upload documents into the team", 2),
+    ("edit_documents", "Edit document content", 2),
+    ("share_documents", "Share own documents into the team", 2),
+    ("manage_documents", "Change or remove team document access", 3),
+    ("invite_members", "Invite members", 3),
+    ("manage_roles", "Change member roles", 3),
+    ("remove_members", "Remove members", 3),
+    ("manage_team", "Rename or delete the team", 4),
+]
+
+
+def _new_team_id(db: Session) -> str:
+    for _ in range(8):
+        candidate = "".join(secrets.choice(_ID_ALPHABET) for _ in range(26))
+        if not db.scalar(select(Team.id).where(Team.public_id == candidate)):
+            return candidate
+    raise HTTPException(status_code=500, detail="Could not allocate a team id.")
+
+
+def _role_level(role: str | None) -> int:
+    return _ROLE_LEVEL.get((role or "").lower(), 0)
+
+
+def _capabilities(role: str | None) -> dict[str, bool]:
+    level = _role_level(role)
+    if not level:
+        return {key: False for key, _, _ in _CAPABILITIES}
+    return {key: level >= required for key, _, required in _CAPABILITIES}
+
+
+def _matrix() -> list[PermissionRow]:
+    return [
+        PermissionRow(
+            key=key,
+            action=action,
+            owner=True,
+            admin=3 >= required,
+            editor=2 >= required,
+            viewer=1 >= required,
+        )
+        for key, action, required in _CAPABILITIES
+    ]
+
+
+def _claim_invites(db: Session, user: User) -> None:
+    """Turn pending invitations for this email into active memberships."""
+
+    email = (user.email or "").strip().lower()
+    if not email:
+        return
+    rows = db.scalars(
+        select(TeamMember).where(
+            func.lower(TeamMember.email) == email,
+            TeamMember.status == "pending",
+        )
+    ).all()
+    if not rows:
+        return
+    now = utcnow()
+    for row in rows:
+        row.user_id = int(user.id)
+        row.status = "active"
+        row.name = user.display_name or user.name
+        row.joined_at = now
+    db.commit()
+
+
+def _membership(db: Session, team_id: int, user: User) -> TeamMember | None:
+    return db.scalar(
+        select(TeamMember).where(
+            TeamMember.team_id == team_id,
+            TeamMember.user_id == int(user.id),
+            TeamMember.status == "active",
+        )
+    )
+
+
+def _team_access(
+    db: Session, user: User, team_public_id: str, minimum: int = 1
+) -> tuple[Team, TeamMember]:
+    team = db.scalar(select(Team).where(Team.public_id == team_public_id))
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found.")
+    member = _membership(db, int(team.id), user)
+    if member is None:
+        raise HTTPException(status_code=404, detail="Team not found.")
+    if _role_level(member.role) < minimum:
+        raise HTTPException(
+            status_code=403,
+            detail="Your team role does not allow that action.",
+        )
+    return team, member
+
+
+def _display_name(user: User | None) -> str:
+    if user is None:
+        return "Unknown member"
+    return user.display_name or user.name or user.email
+
+
+def _summary(db: Session, team: Team, role: str) -> TeamSummary:
+    owner = db.get(User, int(team.owner_id))
+    member_count = int(
+        db.scalar(
+            select(func.count(TeamMember.id)).where(
+                TeamMember.team_id == int(team.id),
+                TeamMember.status == "active",
+            )
+        )
+        or 0
+    )
+    document_count = int(
+        db.scalar(
+            select(func.count(TeamDocument.id)).where(
+                TeamDocument.team_id == int(team.id)
+            )
+        )
+        or 0
+    )
+    storage_used = int(
+        db.scalar(
+            select(func.coalesce(func.sum(Document.file_size_bytes), 0))
+            .select_from(TeamDocument)
+            .join(Document, Document.id == TeamDocument.document_id)
+            .where(
+                TeamDocument.team_id == int(team.id),
+                Document.is_deleted.is_(False),
+            )
+        )
+        or 0
+    )
+    return TeamSummary(
+        public_id=team.public_id,
+        name=team.name,
+        owner_name=_display_name(owner),
+        my_role=role,
+        member_count=member_count,
+        document_count=document_count,
+        storage_used_bytes=storage_used,
+        created_at=team.created_at,
+    )
+
+
+def _member_out(row: TeamMember, user: User) -> TeamMemberOut:
+    account = None
+    if row.user_id:
+        account = user if int(row.user_id) == int(user.id) else None
+    return TeamMemberOut(
+        id=int(row.id),
+        user_public_id=account.public_id if account else None,
+        name=row.name or (account.display_name or account.name if account else row.email),
+        email=row.email,
+        role=row.role,
+        status=row.status,
+        is_me=bool(row.user_id) and int(row.user_id) == int(user.id),
+        joined_at=row.joined_at,
+    )
+
+
+def _share_rows(
+    db: Session, team_document_ids: list[int]
+) -> dict[int, list[tuple[TeamDocumentShare, TeamMember]]]:
+    """Member grants keyed by the team_documents row they belong to."""
+
+    if not team_document_ids:
+        return {}
+    rows = db.execute(
+        select(TeamDocumentShare, TeamMember)
+        .join(TeamMember, TeamMember.id == TeamDocumentShare.member_id)
+        .where(TeamDocumentShare.team_document_id.in_(team_document_ids))
+        .order_by(TeamMember.name, TeamMember.email)
+    ).all()
+    grouped: dict[int, list[tuple[TeamDocumentShare, TeamMember]]] = defaultdict(list)
+    for share, member in rows:
+        grouped[int(share.team_document_id)].append((share, member))
+    return grouped
+
+
+def _member_label(row: TeamMember) -> str:
+    return row.name or row.email
+
+
+def _document_rows(
+    db: Session, team_id: int, viewer: TeamMember | None = None
+) -> list[TeamDocumentOut]:
+    comments = {
+        int(document_id): int(count)
+        for document_id, count in db.execute(
+            select(DocumentComment.document_id, func.count(DocumentComment.id))
+            .where(DocumentComment.document_id.in_(select(TeamDocument.document_id).where(TeamDocument.team_id == team_id)))
+            .group_by(DocumentComment.document_id)
+        ).all()
+    }
+    categories = {
+        int(row.id): row.name for row in db.scalars(select(DocumentCategory))
+    }
+    rows = db.execute(
+        select(TeamDocument, Document, User)
+        .join(Document, Document.id == TeamDocument.document_id)
+        .join(User, User.id == Document.owner_id)
+        .where(
+            TeamDocument.team_id == team_id,
+            Document.is_deleted.is_(False),
+        )
+        .order_by(TeamDocument.created_at.desc(), TeamDocument.id.desc())
+    ).all()
+    shares = _share_rows(db, [int(shared.id) for shared, _, _ in rows])
+    adder_ids = {int(shared.added_by) for shared, _, _ in rows if shared.added_by}
+    adders = {
+        int(account.id): account
+        for account in db.scalars(select(User).where(User.id.in_(adder_ids)))
+    } if adder_ids else {}
+    viewer_level = _role_level(viewer.role) if viewer else 4
+    viewer_member_id = int(viewer.id) if viewer else None
+    viewer_user_id = int(viewer.user_id) if viewer and viewer.user_id else None
+
+    out: list[TeamDocumentOut] = []
+    for shared, doc, owner in rows:
+        grants = shares.get(int(shared.id), [])
+        is_doc_owner = bool(viewer_user_id) and int(doc.owner_id) == viewer_user_id
+        my_grant = next(
+            (grant for grant in grants if int(grant[0].member_id) == viewer_member_id),
+            None,
+        )
+        # A member-specific share is invisible to everyone left out of it, and
+        # their own grant is the permission the UI should show and enforce.
+        if grants and viewer is not None and viewer_level < 3 and not is_doc_owner:
+            if my_grant is None:
+                continue
+            permission = my_grant[0].permission
+        else:
+            permission = shared.permission
+        adder = adders.get(int(shared.added_by)) if shared.added_by else None
+        out.append(
+            TeamDocumentOut(
+                document_public_id=doc.public_id,
+                name=doc.name,
+                file_type=doc.file_type,
+                mime_type=doc.mime_type,
+                file_size_bytes=int(doc.file_size_bytes or 0),
+                category=categories.get(int(doc.category_id)) if doc.category_id else None,
+                owner_name=_display_name(owner),
+                shared_by_name=_display_name(adder) if adder else _display_name(owner),
+                is_owner=is_doc_owner,
+                permission=permission,
+                shared_with_everyone=not grants,
+                shared_with=[
+                    TeamDocumentMemberOut(
+                        member_id=int(member.id),
+                        name=_member_label(member),
+                        email=member.email,
+                        role=member.role,
+                        permission=grant.permission,
+                    )
+                    for grant, member in grants
+                ],
+                comment_count=comments.get(int(doc.id), 0),
+                added_at=shared.created_at,
+            )
+        )
+    return out
+
+
+# ---------------------------------------------------------------------------
+# List / create / detail
+# ---------------------------------------------------------------------------
+
+
+@router.get("", response_model=list[TeamSummary])
+def list_teams(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[TeamSummary]:
+    _claim_invites(db, user)
+    rows = db.execute(
+        select(Team, TeamMember.role)
+        .join(TeamMember, TeamMember.team_id == Team.id)
+        .where(
+            TeamMember.user_id == int(user.id),
+            TeamMember.status == "active",
+        )
+        .order_by(Team.name)
+    ).all()
+    return [_summary(db, team, role) for team, role in rows]
+
+
+@router.post("", response_model=TeamSummary, status_code=status.HTTP_201_CREATED)
+def create_team(
+    payload: TeamCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamSummary:
+    now = utcnow()
+    team = Team(
+        public_id=_new_team_id(db),
+        name=payload.name,
+        owner_id=int(user.id),
+        created_at=now,
+        updated_at=now,
+    )
+    db.add(team)
+    db.flush()
+    db.add(
+        TeamMember(
+            team_id=int(team.id),
+            user_id=int(user.id),
+            email=(user.email or "").lower(),
+            name=user.display_name or user.name,
+            role="owner",
+            status="active",
+            created_at=now,
+            joined_at=now,
+        )
+    )
+    db.commit()
+    db.refresh(team)
+    return _summary(db, team, "owner")
+
+
+@router.get("/{team_public_id}", response_model=TeamDetailOut)
+def get_team(
+    team_public_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamDetailOut:
+    _claim_invites(db, user)
+    team, member = _team_access(db, user, team_public_id)
+    members = db.scalars(
+        select(TeamMember)
+        .where(TeamMember.team_id == int(team.id))
+        .order_by(TeamMember.role, TeamMember.name, TeamMember.email)
+    ).all()
+    # Resolve account names for pending rows that already have an account.
+    account_ids = [int(row.user_id) for row in members if row.user_id]
+    accounts = {
+        int(account.id): account
+        for account in db.scalars(select(User).where(User.id.in_(account_ids)))
+    }
+    member_out: list[TeamMemberOut] = []
+    for row in members:
+        account = accounts.get(int(row.user_id)) if row.user_id else None
+        member_out.append(
+            TeamMemberOut(
+                id=int(row.id),
+                user_public_id=account.public_id if account else None,
+                name=row.name or (account.display_name or account.name if account else row.email),
+                email=row.email,
+                role=row.role,
+                status=row.status,
+                is_me=bool(row.user_id) and int(row.user_id) == int(user.id),
+                joined_at=row.joined_at,
+            )
+        )
+    return TeamDetailOut(
+        team=_summary(db, team, member.role),
+        members=member_out,
+        documents=_document_rows(db, int(team.id), member),
+        capabilities=_capabilities(member.role),
+        permission_matrix=_matrix(),
+    )
+
+
+@router.patch("/{team_public_id}", response_model=TeamSummary)
+def rename_team(
+    team_public_id: str,
+    payload: TeamUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamSummary:
+    team, member = _team_access(db, user, team_public_id, minimum=4)
+    team.name = " ".join(payload.name.split())
+    team.updated_at = utcnow()
+    db.commit()
+    db.refresh(team)
+    return _summary(db, team, member.role)
+
+
+@router.delete("/{team_public_id}")
+def delete_team(
+    team_public_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    team, _ = _team_access(db, user, team_public_id, minimum=4)
+    db.query(TeamDocument).filter(TeamDocument.team_id == int(team.id)).delete(
+        synchronize_session=False
+    )
+    db.query(TeamMember).filter(TeamMember.team_id == int(team.id)).delete(
+        synchronize_session=False
+    )
+    db.query(DocumentComment).filter(DocumentComment.team_id == int(team.id)).update(
+        {DocumentComment.team_id: None}, synchronize_session=False
+    )
+    db.delete(team)
+    db.commit()
+    return {"message": "Team deleted. Shared documents stay in their owners' vaults."}
+
+
+# ---------------------------------------------------------------------------
+# Members
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{team_public_id}/members",
+    response_model=TeamMemberOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def invite_member(
+    team_public_id: str,
+    payload: InviteIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamMemberOut:
+    team, _ = _team_access(db, user, team_public_id, minimum=3)
+    if payload.role == "owner":
+        raise HTTPException(status_code=422, detail="A team has exactly one owner.")
+    existing = db.scalar(
+        select(TeamMember).where(
+            TeamMember.team_id == int(team.id),
+            func.lower(TeamMember.email) == payload.email,
+        )
+    )
+    if existing is not None:
+        raise HTTPException(
+            status_code=409, detail="That email is already invited to this team."
+        )
+    account = db.scalar(
+        select(User).where(func.lower(User.email) == payload.email)
+    )
+    now = utcnow()
+    row = TeamMember(
+        team_id=int(team.id),
+        user_id=int(account.id) if account else None,
+        email=payload.email,
+        name=(account.display_name or account.name) if account else None,
+        role=payload.role,
+        status="active" if account else "pending",
+        invited_by=int(user.id),
+        created_at=now,
+        joined_at=now if account else None,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+
+    subject = f"{_display_name(user)} invited you to {team.name} on DocVault"
+    text = (
+        f"{_display_name(user)} invited you to the {team.name} team as "
+        f"{_ROLE_LABEL.get(payload.role, payload.role)}.\n\n"
+        f"Open {settings.frontend_base_url.rstrip('/')}/app/team to see the team "
+        "and the documents shared with it.\n"
+    )
+    try:
+        mailer.send_email(to=payload.email, subject=subject, text=text)
+    except Exception:  # pragma: no cover - delivery is best effort
+        pass
+
+    return TeamMemberOut(
+        id=int(row.id),
+        user_public_id=account.public_id if account else None,
+        name=row.name or payload.email,
+        email=row.email,
+        role=row.role,
+        status=row.status,
+        is_me=bool(account) and int(account.id) == int(user.id),
+        joined_at=row.joined_at,
+    )
+
+
+@router.patch("/{team_public_id}/members/{member_id}", response_model=TeamMemberOut)
+def update_member(
+    team_public_id: str,
+    member_id: int,
+    payload: MemberUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamMemberOut:
+    team, me = _team_access(db, user, team_public_id, minimum=3)
+    row = db.scalar(
+        select(TeamMember).where(
+            TeamMember.id == member_id, TeamMember.team_id == int(team.id)
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Member not found.")
+    if row.role == "owner" or payload.role == "owner":
+        raise HTTPException(status_code=403, detail="The team owner's role is fixed.")
+    if payload.role == "admin" and me.role != "owner":
+        raise HTTPException(
+            status_code=403, detail="Only the owner can make someone an admin."
+        )
+    if row.role == "admin" and me.role != "owner":
+        raise HTTPException(
+            status_code=403, detail="Only the owner can change an admin's role."
+        )
+    row.role = payload.role
+    db.commit()
+    db.refresh(row)
+    account = db.get(User, int(row.user_id)) if row.user_id else None
+    return TeamMemberOut(
+        id=int(row.id),
+        user_public_id=account.public_id if account else None,
+        name=row.name or (account.display_name or account.name if account else row.email),
+        email=row.email,
+        role=row.role,
+        status=row.status,
+        is_me=bool(row.user_id) and int(row.user_id) == int(user.id),
+        joined_at=row.joined_at,
+    )
+
+
+@router.delete("/{team_public_id}/members/{member_id}")
+def remove_member(
+    team_public_id: str,
+    member_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    team, me = _team_access(db, user, team_public_id, minimum=3)
+    row = db.scalar(
+        select(TeamMember).where(
+            TeamMember.id == member_id, TeamMember.team_id == int(team.id)
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Member not found.")
+    if row.role == "owner":
+        raise HTTPException(status_code=403, detail="The team owner cannot be removed.")
+    if bool(row.user_id) and int(row.user_id) == int(user.id):
+        raise HTTPException(status_code=422, detail="You cannot remove yourself.")
+    if row.role == "admin" and me.role != "owner":
+        raise HTTPException(
+            status_code=403, detail="Only the owner can remove an admin."
+        )
+    db.delete(row)
+    db.commit()
+    return {"message": "Member removed."}
+
+
+# ---------------------------------------------------------------------------
+# Team documents
+# ---------------------------------------------------------------------------
+
+
+def _grant_members(
+    db: Session, team: Team, entries
+) -> list[tuple[TeamMember, str]]:
+    """Validate that every requested member actually belongs to the team."""
+
+    member_ids = {int(entry.member_id) for entry in entries}
+    rows = db.scalars(
+        select(TeamMember).where(
+            TeamMember.team_id == int(team.id), TeamMember.id.in_(member_ids)
+        )
+    ).all()
+    by_id = {int(row.id): row for row in rows}
+    if len(by_id) != len(member_ids):
+        raise HTTPException(
+            status_code=404, detail="Choose members of this team only."
+        )
+    return [(by_id[int(entry.member_id)], entry.permission) for entry in entries]
+
+
+def _replace_grants(
+    db: Session,
+    shared: TeamDocument,
+    grants: list[tuple[TeamMember, str]],
+    granter_level: int,
+) -> None:
+    """Replace a document's member grants; an empty list makes it team-wide."""
+
+    db.query(TeamDocumentShare).filter(
+        TeamDocumentShare.team_document_id == int(shared.id)
+    ).delete(synchronize_session=False)
+    seen: set[int] = set()
+    now = utcnow()
+    for member, permission in grants:
+        if int(member.id) in seen:
+            continue
+        seen.add(int(member.id))
+        if permission == "manage" and granter_level < 3:
+            raise HTTPException(
+                status_code=403,
+                detail="Only team admins can grant manage permission.",
+            )
+        db.add(
+            TeamDocumentShare(
+                team_document_id=int(shared.id),
+                member_id=int(member.id),
+                permission=permission,
+                created_at=now,
+            )
+        )
+
+
+def _owned_document(db: Session, user: User, public_id: str) -> Document:
+    doc = db.scalar(
+        select(Document).where(
+            Document.public_id == public_id,
+            Document.owner_id == int(user.id),
+            Document.is_deleted.is_(False),
+        )
+    )
+    if doc is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Only documents in your own vault can be shared here.",
+        )
+    return doc
+
+
+@router.post(
+    "/{team_public_id}/documents",
+    response_model=TeamDocumentOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def share_document(
+    team_public_id: str,
+    payload: TeamDocumentIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamDocumentOut:
+    team, member = _team_access(db, user, team_public_id, minimum=2)
+    if payload.permission == "manage" and _role_level(member.role) < 3:
+        raise HTTPException(
+            status_code=403,
+            detail="Only team admins can grant manage permission.",
+        )
+    doc = _owned_document(db, user, payload.document_public_id)
+    grants = _grant_members(db, team, payload.members) if payload.members else []
+    shared = db.scalar(
+        select(TeamDocument).where(
+            TeamDocument.team_id == int(team.id),
+            TeamDocument.document_id == int(doc.id),
+        )
+    )
+    now = utcnow()
+    if shared is None:
+        shared = TeamDocument(
+            team_id=int(team.id),
+            document_id=int(doc.id),
+            permission=payload.permission,
+            added_by=int(user.id),
+            created_at=now,
+        )
+        db.add(shared)
+        db.flush()
+    else:
+        shared.permission = payload.permission
+    _replace_grants(db, shared, grants, _role_level(member.role))
+    db.commit()
+    rows = _document_rows(db, int(team.id), member)
+    for row in rows:
+        if row.document_public_id == doc.public_id:
+            return row
+    raise HTTPException(status_code=500, detail="Could not share that document.")
+
+
+def _team_document(
+    db: Session, team: Team, user: User, document_public_id: str
+) -> tuple[Document, TeamDocument, TeamMember]:
+    member = _membership(db, int(team.id), user)
+    if member is None:
+        raise HTTPException(status_code=404, detail="Team not found.")
+    row = db.execute(
+        select(TeamDocument, Document)
+        .join(Document, Document.id == TeamDocument.document_id)
+        .where(
+            TeamDocument.team_id == int(team.id),
+            Document.public_id == document_public_id,
+            Document.is_deleted.is_(False),
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail="That document is not shared with this team."
+        )
+    shared, doc = row
+    if int(doc.owner_id) != int(user.id) and _role_level(member.role) < 3:
+        granted = db.scalars(
+            select(TeamDocumentShare.member_id).where(
+                TeamDocumentShare.team_document_id == int(shared.id)
+            )
+        ).all()
+        if granted and int(member.id) not in {int(value) for value in granted}:
+            raise HTTPException(
+                status_code=403,
+                detail="This document was shared with specific team members only.",
+            )
+    return doc, shared, member
+
+
+@router.patch(
+    "/{team_public_id}/documents/{document_public_id}",
+    response_model=TeamDocumentOut,
+)
+def update_team_document(
+    team_public_id: str,
+    document_public_id: str,
+    payload: TeamDocumentUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamDocumentOut:
+    team, member = _team_access(db, user, team_public_id)
+    doc, shared, _ = _team_document(db, team, user, document_public_id)
+    is_doc_owner = int(doc.owner_id) == int(user.id)
+    if not is_doc_owner and _role_level(member.role) < 3:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the document owner or a team admin can change this.",
+        )
+    granter_level = _role_level(member.role)
+    if payload.permission is not None:
+        if payload.permission == "manage" and granter_level < 3:
+            raise HTTPException(
+                status_code=403,
+                detail="Only team admins can grant manage permission.",
+            )
+        shared.permission = payload.permission
+    if payload.members is not None:
+        grants = _grant_members(db, team, payload.members)
+        _replace_grants(db, shared, grants, granter_level)
+    db.commit()
+    rows = _document_rows(db, int(team.id), member)
+    for row in rows:
+        if row.document_public_id == document_public_id:
+            return row
+    raise HTTPException(status_code=500, detail="Could not update that document.")
+
+
+@router.delete("/{team_public_id}/documents/{document_public_id}")
+def unshare_document(
+    team_public_id: str,
+    document_public_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    team, member = _team_access(db, user, team_public_id)
+    doc, shared, _ = _team_document(db, team, user, document_public_id)
+    if int(doc.owner_id) != int(user.id) and _role_level(member.role) < 3:
+        raise HTTPException(
+            status_code=403,
+            detail="Only the document owner or a team admin can remove this.",
+        )
+    db.delete(shared)
+    db.commit()
+    return {"message": "Document removed from the team."}
+
+
+@router.get("/{team_public_id}/documents/{document_public_id}/file")
+def team_document_file(
+    team_public_id: str,
+    document_public_id: str,
+    download: bool = Query(default=False),
+    inline: bool = Query(default=False),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    team, _ = _team_access(db, user, team_public_id)
+    doc, _, _ = _team_document(db, team, user, document_public_id)
+    owner = db.get(User, int(doc.owner_id))
+    if owner is None:
+        raise HTTPException(status_code=404, detail="The document owner no longer exists.")
+    stored = db.scalar(
+        select(DocumentFile).where(DocumentFile.document_id == int(doc.id))
+    )
+    if stored is None:
+        raise HTTPException(status_code=404, detail="The stored file is missing.")
+    try:
+        ciphertext = storage.get_object(stored.object_key)
+        plaintext = storage.open_sealed(owner.public_id, doc.public_id, ciphertext, stored.iv)
+    except storage.StorageNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except storage.StorageUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    filename = doc.original_filename or f"{doc.name}.{doc.file_type or 'bin'}"
+    ascii_name = "".join(
+        ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in filename
+    )
+    disposition = "inline" if inline and not download else "attachment"
+    headers = {
+        "Content-Disposition": (
+            f"{disposition}; filename=\"{ascii_name}\"; "
+            f"filename*=UTF-8''{quote(filename)}"
+        ),
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+    }
+    media_type = (
+        (doc.mime_type or "application/octet-stream") if inline and not download
+        else "application/octet-stream"
+    )
+    return Response(content=plaintext, media_type=media_type, headers=headers)

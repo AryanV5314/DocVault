@@ -224,7 +224,7 @@ export default function Login() {
       <section className="auth-right">
         <div className="auth-right-top">
           <span className="auth-step">
-            {step === 'otp' ? 'STEP 2 OF 2 · EMAIL VERIFICATION' : 'STEP 1 OF 2 · PASSWORD'}
+            {step === 'otp' ? 'STEP 2 OF 2 · TWO-FACTOR CODE' : 'PASSWORD'}
           </span>
           <span className="secured-stamp">{step === 'otp' ? 'CODE SENT' : 'SECURED'}</span>
         </div>
@@ -233,11 +233,11 @@ export default function Login() {
           <span className="twofactor-icon">
             <ShieldCheck size={17} />
           </span>
-          <h2>{step === 'otp' ? 'Enter the 6-digit code' : 'One more lock'}</h2>
+          <h2>{step === 'otp' ? 'Enter the 6-digit code' : 'Sign in securely'}</h2>
           <p>
             {step === 'otp'
               ? `We emailed a code to ${email}. It expires in 60 seconds.`
-              : 'After your password we email a one-time code to finish signing in.'}
+              : 'If two-factor is enabled on your account, we email a one-time code after your password.'}
           </p>
 
           {step === 'otp' ? (

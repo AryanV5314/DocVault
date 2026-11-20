@@ -4,15 +4,21 @@ import {
   ArrowLeft,
   Download,
   Trash2,
-  FileText,
-  Image as ImageIcon,
   ShieldCheck,
   LockKeyhole,
   CalendarClock,
   AlertCircle,
   Check,
+  PencilLine,
+  X,
+  Share2,
+  History,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
+import DocumentViewer from '../components/DocumentViewer'
+import VersionHistory from '../components/VersionHistory'
+import FileTypeIcon from '../components/FileTypeIcon'
+import { describeFile, formatDescription } from '../lib/fileFormats'
 import { useUI } from '../ui'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
 import { formatDate } from '../lib/format'
@@ -46,13 +52,24 @@ function daysText(doc) {
 export default function DocumentDetail() {
   const { publicId } = useParams()
   const navigate = useNavigate()
-  const { notify } = useUI()
+  const { notify, openShare } = useUI()
   const { user } = useSession()
   const [doc, setDoc] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [editError, setEditError] = useState('')
+  const [categories, setCategories] = useState([])
+  const [fields, setFields] = useState({
+    name: '',
+    category: '',
+    issue_date: '',
+    expiry_date: '',
+    description: '',
+  })
 
   useEffect(() => {
     let active = true
@@ -74,6 +91,61 @@ export default function DocumentDetail() {
     }
   }, [publicId])
 
+  useEffect(() => {
+    documentsApi
+      .categories()
+      .then((rows) => setCategories(Array.isArray(rows) ? rows : []))
+      .catch(() => setCategories([]))
+  }, [])
+
+  function startEdit() {
+    setEditError('')
+    setFields({
+      name: doc.name || '',
+      category:
+        categories.find((row) => row.name === doc.category)?.slug || '',
+      issue_date: doc.issue_date || '',
+      expiry_date: doc.expiry_date || '',
+      description: doc.description || '',
+    })
+    setEditing(true)
+  }
+
+  async function saveEdit(event) {
+    event.preventDefault()
+    setEditError('')
+    if (!fields.name.trim()) {
+      setEditError('Give this document a name.')
+      return
+    }
+    if (fields.issue_date && fields.expiry_date && fields.issue_date > fields.expiry_date) {
+      setEditError('The issue date cannot be after the expiry date.')
+      return
+    }
+    setSaving(true)
+    try {
+      const updated = await documentsApi.update(doc.public_id, {
+        name: fields.name.trim(),
+        category: fields.category,
+        issue_date: fields.issue_date || null,
+        expiry_date: fields.expiry_date || null,
+        description: fields.description.trim() || null,
+      })
+      setDoc(updated)
+      setEditing(false)
+      notify('Document details updated')
+    } catch (err) {
+      setEditError(err.message || 'Could not save those changes.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const format = doc ? describeFile(doc) : null
+  const canEditContent = Boolean(
+    format && (format.kind === 'text' || format.family === 'docx' || format.family === 'xlsx'),
+  )
+
   async function remove() {
     if (!confirmDelete) {
       setConfirmDelete(true)
@@ -91,8 +163,6 @@ export default function DocumentDetail() {
     }
   }
 
-  const Icon = doc?.file_type === 'pdf' ? FileText : ImageIcon
-  const isImage = doc && doc.mime_type?.startsWith('image/')
 
   return (
     <AppShell>
@@ -134,6 +204,26 @@ export default function DocumentDetail() {
               </span>
             </div>
             <div className="detail-actions">
+              {canEditContent && (
+                <button
+                  className="btn btn-white"
+                  onClick={() => navigate(`/app/documents/${doc.public_id}/edit`)}
+                >
+                  <PencilLine size={14} /> Edit content
+                </button>
+              )}
+              <button className="btn btn-white" onClick={startEdit}>
+                <PencilLine size={14} /> Edit details
+              </button>
+              <button className="btn btn-white" onClick={() => openShare(doc)}>
+                <Share2 size={14} /> Share
+              </button>
+              <button
+                className="btn btn-white"
+                onClick={() => navigate(`/app/versions?doc=${doc.public_id}`)}
+              >
+                <History size={14} /> Versions
+              </button>
               <button className="btn btn-white" onClick={() => window.open(documentsApi.downloadUrl(doc.public_id), '_blank', 'noopener')}>
                 <Download size={14} /> Download
               </button>
@@ -151,36 +241,19 @@ export default function DocumentDetail() {
             <section className="panel viewer">
               <div className="viewer-toolbar">
                 <span className="viewer-file">
-                  <Icon size={15} />
+                  <FileTypeIcon doc={doc} size={15} />
                   <strong>{doc.original_filename || doc.name}</strong>
-                  <small>{formatFileSize(doc.file_size_bytes)} · {(doc.file_type || 'file').toUpperCase()}</small>
+                  <small>
+                    {formatFileSize(doc.file_size_bytes)} · {formatDescription(doc)}
+                  </small>
                 </span>
                 <span className="viewer-secure">
                   <LockKeyhole size={12} /> AES-256 encrypted
                 </span>
               </div>
 
-              <div className="doc-viewer-body">
-                {isImage ? (
-                  <img
-                    className="doc-preview-img"
-                    src={documentsApi.downloadUrl(doc.public_id)}
-                    alt={doc.name}
-                  />
-                ) : (
-                  <div className="doc-preview-fallback">
-                    <span className="doc-preview-icon"><FileText size={44} strokeWidth={1.2} /></span>
-                    <strong>{doc.name}</strong>
-                    <p>
-                      {doc.file_type === 'pdf'
-                        ? 'This PDF is encrypted at rest. Download it to open the original in your PDF viewer.'
-                        : 'Download the original file to open it.'}
-                    </p>
-                    <button className="btn btn-white btn-sm" onClick={() => window.open(documentsApi.downloadUrl(doc.public_id), '_blank', 'noopener')}>
-                      <Download size={13} /> Download original
-                    </button>
-                  </div>
-                )}
+              <div className="doc-viewer-body viewer-live">
+                <DocumentViewer doc={doc} />
               </div>
             </section>
 
@@ -235,6 +308,10 @@ export default function DocumentDetail() {
               </section>
 
               <section className="panel detail-panel">
+                <VersionHistory publicId={doc.public_id} compact />
+              </section>
+
+              <section className="panel detail-panel">
                 <div className="panel-head">
                   <span className="panel-title">Expiry reminders</span>
                   <span className="settings-hint">Email</span>
@@ -272,6 +349,121 @@ export default function DocumentDetail() {
             </aside>
           </div>
         </>
+      )}
+
+      {editing && doc && (
+        <div className="modal-overlay" onMouseDown={() => setEditing(false)}>
+          <form
+            className="edit-doc-card fade-up"
+            onMouseDown={(event) => event.stopPropagation()}
+            onSubmit={saveEdit}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-doc-title"
+          >
+            <div className="edit-doc-head">
+              <div>
+                <span className="eyebrow">DOCUMENT DETAILS</span>
+                <h2 id="edit-doc-title" className="serif">
+                  Edit “{doc.name}”
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="icon-btn bare close-btn"
+                onClick={() => setEditing(false)}
+                aria-label="Close"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {editError && (
+              <div className="upload-error" role="alert">
+                <AlertCircle size={15} /> {editError}
+              </div>
+            )}
+
+            <label className="field">
+              <span>Document name</span>
+              <input
+                value={fields.name}
+                onChange={(event) =>
+                  setFields((current) => ({ ...current, name: event.target.value }))
+                }
+                maxLength={200}
+                required
+              />
+            </label>
+
+            <label className="field">
+              <span>Category</span>
+              <select
+                value={fields.category}
+                onChange={(event) =>
+                  setFields((current) => ({ ...current, category: event.target.value }))
+                }
+              >
+                <option value="">Uncategorised</option>
+                {categories.map((category) => (
+                  <option key={category.slug} value={category.slug}>
+                    {category.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="edit-doc-dates">
+              <label className="field">
+                <span>Issue date</span>
+                <input
+                  type="date"
+                  value={fields.issue_date}
+                  onChange={(event) =>
+                    setFields((current) => ({ ...current, issue_date: event.target.value }))
+                  }
+                />
+              </label>
+              <label className="field">
+                <span>Expiry date</span>
+                <input
+                  type="date"
+                  value={fields.expiry_date}
+                  onChange={(event) =>
+                    setFields((current) => ({ ...current, expiry_date: event.target.value }))
+                  }
+                />
+              </label>
+            </div>
+
+            <label className="field">
+              <span>Notes</span>
+              <textarea
+                rows={3}
+                maxLength={2000}
+                value={fields.description}
+                onChange={(event) =>
+                  setFields((current) => ({ ...current, description: event.target.value }))
+                }
+                placeholder="Renewal portal, fee, reference number…"
+              />
+            </label>
+
+            <div className="edit-doc-foot">
+              <button
+                type="button"
+                className="btn btn-white"
+                onClick={() => setEditing(false)}
+                disabled={saving}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? 'Saving…' : 'Save changes'}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
     </AppShell>
   )

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
-import { AlertCircle, Download, KeyRound, RefreshCw } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { AlertCircle, Download, RefreshCw } from 'lucide-react'
 import AdminLayout from '../components/AdminLayout'
 import { adminApi } from '../lib/api'
-import { formatBytes, formatCount, formatINR, formatNumber, relativeTime } from '../lib/format'
+import { formatBytes, formatCount, formatINR, formatNumber, initials, relativeTime } from '../lib/format'
 import { useUI } from '../ui'
 
 const TB = 1024 ** 4
@@ -32,24 +33,17 @@ function deltaLabel(delta) {
 
 export default function Admin() {
   const { notify } = useUI()
-  const [adminKey, setAdminKey] = useState(
-    () => localStorage.getItem('docvault.adminKey') || import.meta.env.VITE_ADMIN_API_KEY || '',
-  )
-  const [keyInput, setKeyInput] = useState(adminKey)
-  const [connected, setConnected] = useState(false)
-  const [loading, setLoading] = useState(false)
+  const navigate = useNavigate()
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState(null)
 
-  const load = useCallback(async (key) => {
+  const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const next = await adminApi.getPlatformOverview(key)
-      setData(next)
-      setConnected(true)
+      setData(await adminApi.getPlatformOverview())
     } catch (err) {
-      setConnected(false)
       setError(err.message)
     } finally {
       setLoading(false)
@@ -57,75 +51,127 @@ export default function Admin() {
   }, [])
 
   useEffect(() => {
-    if (adminKey) load(adminKey)
-  }, [adminKey, load])
+    load()
+  }, [load])
 
-  function connect(event) {
-    event.preventDefault()
-    const nextKey = keyInput.trim()
-    if (!nextKey) {
-      setError('Enter the ADMIN_API_KEY configured for the admin service.')
+  function exportReport() {
+    if (!data) return
+    const rows = [
+      ['DocVault platform overview', new Date().toISOString()],
+      [],
+      ['Metric', 'Value'],
+      ['Users', data.kpis.total_users],
+      ['Active users (30 days)', data.kpis.active_users],
+      ['New users this month', data.kpis.users_this_month],
+      ['Documents stored', data.kpis.documents],
+      ['Documents this month', data.kpis.documents_this_month],
+      ['OCR success rate', data.kpis.ocr_success_rate ?? ''],
+      ['OCR scanned', data.kpis.ocr_scanned],
+      ['Monthly revenue', data.kpis.monthly_revenue],
+      ['Paid workspaces', data.kpis.paid_workspaces],
+      ['Storage used bytes', data.storage_used_bytes],
+      ['Storage capacity bytes', data.storage_capacity_bytes],
+      [],
+      ['Top storage user', 'Email', 'Used bytes', 'Limit bytes', 'Documents'],
+      ...data.top_storage_users.map((user) => [
+        user.name,
+        user.email,
+        user.used_bytes,
+        user.limit_bytes,
+        user.document_count,
+      ]),
+      [],
+      ['Plan', 'Workspaces', 'Monthly price', 'Monthly revenue', 'Share %'],
+      ...data.plans.map((plan) => [
+        plan.name,
+        plan.workspaces,
+        plan.monthly_price,
+        plan.monthly_revenue,
+        plan.share_pct,
+      ]),
+      [],
+      ['User needing attention', 'Email', 'Plan', 'Reason', 'Next action'],
+      ...data.attention_users.map((user) => [
+        user.name,
+        user.email,
+        user.plan,
+        user.reason,
+        user.action,
+      ]),
+    ]
+    const csv = rows
+      .map((row) =>
+        row.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(','),
+      )
+      .join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `docvault-overview-${new Date().toISOString().slice(0, 10)}.csv`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+    notify('Overview report exported')
+  }
+
+  async function runAttentionAction(user) {
+    if (user.action === 'Suspend') {
+      if (!window.confirm(`Suspend ${user.name}? They will not be able to sign in.`)) return
+      try {
+        await adminApi.setUserStatus(user.id, 'suspended')
+        notify(`${user.name} suspended`)
+        load()
+      } catch (err) {
+        notify(err.message)
+      }
       return
     }
-    localStorage.setItem('docvault.adminKey', nextKey)
-    if (nextKey === adminKey) load(nextKey)
-    else setAdminKey(nextKey)
+    navigate(`/admin/users?q=${encodeURIComponent(user.email)}`)
   }
 
   const subtitle = 'Live totals read from MySQL across users, documents, storage, billing and health.'
 
-  if (!connected) {
+  if (!data) {
     return (
       <AdminLayout title="Overview" subtitle={subtitle}>
-        {loading ? (
-          <section className="panel">
+        <section className="panel">
+          {loading ? (
             <p className="panel-empty">Reading the platform database…</p>
-          </section>
-        ) : (
-          <section className="panel content-gate">
-            <div className="content-gate-icon">
-              <KeyRound size={22} />
+          ) : (
+            <div className="content-alert">
+              <AlertCircle size={14} /> {error || 'The overview could not be loaded.'}
             </div>
-            <span className="eyebrow">ADMIN API AUTHENTICATION</span>
-            <h2 className="serif">Connect to the admin service.</h2>
-            <p>
-              Platform metrics are read from the database through the admin API, which is
-              protected by <code>ADMIN_API_KEY</code>. Enter it to view live activity.
-            </p>
-            <form className="content-key-row" onSubmit={connect}>
-              <input
-                type="password"
-                value={keyInput}
-                onChange={(event) => setKeyInput(event.target.value)}
-                placeholder="ADMIN_API_KEY"
-                autoComplete="current-password"
-              />
-              <button className="btn btn-primary" type="submit" disabled={loading}>
-                {loading ? 'Connecting…' : 'Connect'}
-              </button>
-            </form>
-            {error && (
-              <div className="content-alert">
-                <AlertCircle size={14} /> {error}
-              </div>
-            )}
-            <p className="content-hint">
-              Local compose default: <code>docvault-admin-dev-key</code>. Change it in your{' '}
-              <code>.env</code> before exposing the admin service.
-            </p>
-          </section>
-        )}
+          )}
+          {!loading && (
+            <button className="btn btn-white" onClick={load}>
+              <RefreshCw size={13} /> Retry
+            </button>
+          )}
+        </section>
       </AdminLayout>
     )
   }
 
-  const { kpis, storage_history: storageHistory, heatmap, health, attention_users: attentionUsers, plans } = data
+  const {
+    kpis,
+    storage_history: storageHistory,
+    top_storage_users: topStorageUsers,
+    heatmap,
+    health,
+    attention_users: attentionUsers,
+    plans,
+  } = data
   const storageTotals = storageHistory.map((point) => point.documents_bytes + point.ocr_bytes)
+  const topStorageMax = Math.max(0, ...topStorageUsers.map((user) => user.used_bytes))
+  const storageUsedPct = data.storage_capacity_bytes
+    ? (data.storage_used_bytes / data.storage_capacity_bytes) * 100
+    : 0
   const topTb = niceCeiling(Math.max(0, ...storageTotals) / TB)
   const axisTicks = [topTb, (topTb * 2) / 3, topTb / 3, 0]
   const heatCells = new Map(heatmap.map((cell) => [`${cell.weekday}-${cell.slot}`, cell.level]))
   const activeDelta = deltaLabel(kpis.active_users_delta_pct)
-  const revenueDelta = deltaLabel(kpis.revenue_delta_pct)
 
   return (
     <AdminLayout
@@ -133,11 +179,14 @@ export default function Admin() {
       subtitle={subtitle}
       actions={
         <>
-          <button className="btn btn-white" onClick={() => load(adminKey)} disabled={loading}>
+          <button className="btn btn-white" onClick={load} disabled={loading}>
             <RefreshCw size={14} /> {loading ? 'Refreshing…' : 'Refresh'}
           </button>
-          <button className="btn btn-white" onClick={() => notify('Report exported')}>
+          <button className="btn btn-white" onClick={exportReport}>
             <Download size={14} /> Export report
+          </button>
+          <button className="btn btn-primary" onClick={() => navigate('/admin/users')}>
+            Manage users
           </button>
         </>
       }
@@ -150,24 +199,29 @@ export default function Admin() {
 
       <div className="stat-grid admin-stats">
         <div className="stat-card">
-          <div className="stat-label">ACTIVE USERS</div>
-          <div className="stat-value">{formatCount(kpis.active_users)}</div>
+          <div className="stat-label">USERS</div>
+          <div className="stat-value">{formatCount(kpis.total_users)}</div>
           <div className="stat-foot">
             {activeDelta ? (
               <>
-                <span className="up">{activeDelta}</span> vs previous 30 days
+                <span className="up">{activeDelta}</span> active in the last 30 days
               </>
             ) : (
-              'No sign-in activity to compare yet'
+              `${formatCount(kpis.active_users)} active in the last 30 days`
             )}
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">DOCUMENTS STORED</div>
-          <div className="stat-value">{formatCount(kpis.documents)}</div>
+          <div className="stat-label">USED STORAGE</div>
+          <div className="stat-value">{formatTb(data.storage_used_bytes)}</div>
           <div className="stat-foot">
-            <span className="up">+{formatCount(kpis.documents_this_month)}</span> uploaded this month
+            {storageUsedPct.toFixed(1)}% of {formatTb(data.storage_capacity_bytes)} provisioned
           </div>
+        </div>
+        <div className="stat-card">
+          <div className="stat-label">THIS MONTH USERS</div>
+          <div className="stat-value">{formatCount(kpis.users_this_month)}</div>
+          <div className="stat-foot">New accounts this month</div>
         </div>
         <div className="stat-card">
           <div className="stat-label">OCR SUCCESS RATE</div>
@@ -180,22 +234,13 @@ export default function Admin() {
               : 'No OCR runs recorded yet'}
           </div>
         </div>
-        <div className="stat-card">
-          <div className="stat-label">MONTHLY REVENUE</div>
-          <div className="stat-value">{formatINR(kpis.monthly_revenue)}</div>
-          <div className="stat-foot">
-            {revenueDelta && <span className="up">{revenueDelta}</span>}
-            {revenueDelta ? ' · ' : ''}
-            {formatCount(kpis.paid_workspaces)} paid workspaces
-          </div>
-        </div>
       </div>
 
       <div className="admin-grid">
         <section className="panel chart-panel">
           <div className="panel-head">
             <span className="panel-title">Storage used (TB)</span>
-            <button className="link-accent" onClick={() => notify('Storage grouped by plan')}>By plan</button>
+            <button className="link-accent" onClick={() => navigate('/admin/billing')}>By plan</button>
           </div>
           {storageHistory.length ? (
             <>
@@ -245,6 +290,37 @@ export default function Admin() {
               </div>
             </>
           )}
+          <div className="overview-storage-users">
+            <div className="overview-subhead">
+              <strong>Highest storage users</strong>
+              <button className="link-accent" onClick={() => navigate('/admin/storage')}>Storage</button>
+            </div>
+            {topStorageUsers.length ? (
+              topStorageUsers.map((user, index) => (
+                <button
+                  type="button"
+                  className="overview-storage-row"
+                  key={user.id}
+                  onClick={() => navigate(`/admin/users?q=${encodeURIComponent(user.email)}`)}
+                >
+                  <span className={`avatar small ${AVATAR_TONES[index % AVATAR_TONES.length]}`}>{initials(user.name)}</span>
+                  <span className="overview-storage-copy">
+                    <strong>{user.name}</strong>
+                    <small>{user.email}</small>
+                    <span className="overview-storage-bar">
+                      <i style={{ width: `${topStorageMax ? (user.used_bytes / topStorageMax) * 100 : 0}%` }} />
+                    </span>
+                  </span>
+                  <span className="overview-storage-value">
+                    <strong>{formatBytes(user.used_bytes)}</strong>
+                    <small>{formatBytes(user.limit_bytes)} limit</small>
+                  </span>
+                </button>
+              ))
+            ) : (
+              <p className="panel-empty">No user storage is recorded yet.</p>
+            )}
+          </div>
         </section>
 
         <section className="panel heat-panel">
@@ -286,6 +362,7 @@ export default function Admin() {
         <section className="panel health-panel">
           <div className="panel-head">
             <span className="panel-title">System health</span>
+            <button className="link-accent" onClick={() => navigate('/admin/system-health')}>Open health</button>
           </div>
           {health.length ? (
             health.map((row) => (
@@ -305,7 +382,7 @@ export default function Admin() {
         <section className="panel admin-users">
           <div className="panel-head">
             <span className="panel-title">Users needing attention</span>
-            <button className="link-accent" onClick={() => notify('Opened user management')}>Open user management</button>
+            <button className="link-accent" onClick={() => navigate('/admin/users')}>Open user management</button>
           </div>
           {attentionUsers.length ? (
             <div className="admin-users-table">
@@ -340,7 +417,7 @@ export default function Admin() {
                     {'\n'}
                     {user.reason}
                   </span>
-                  <button className="link-accent" onClick={() => notify(`${user.action} · ${user.name}`)}>
+                  <button className="link-accent" onClick={() => runAttentionAction(user)}>
                     {user.action}
                   </button>
                 </div>
@@ -354,7 +431,7 @@ export default function Admin() {
         <section className="panel admin-plans">
           <div className="panel-head">
             <span className="panel-title">Plans</span>
-            <button className="link-accent" onClick={() => notify('Plan editor opened')}>Edit plans</button>
+            <button className="link-accent" onClick={() => navigate('/admin/content?tab=plans')}>Edit plans</button>
           </div>
           {plans.length ? (
             plans.map((plan) => (

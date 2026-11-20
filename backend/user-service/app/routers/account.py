@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 
 from ..auth_schemas import MessageOut, ProfileUpdateIn, UserOut, UserSessionOut
 from shared.database import get_db
-from shared.models import Session as UserSession
-from shared.models import User
+from shared.models import AuditEvent, Session as UserSession, User
 from shared.security import (
     AuthContext,
     get_auth_context,
@@ -22,6 +21,17 @@ from shared.security import (
 )
 
 router = APIRouter(prefix="/api/auth", tags=["account"])
+
+
+def _audit(db: Session, *, user_id: int, action: str) -> None:
+    db.add(
+        AuditEvent(
+            user_id=user_id,
+            action=action[:100],
+            outcome="success",
+            occurred_at=utcnow(),
+        )
+    )
 
 
 @router.patch("/me", response_model=UserOut)
@@ -81,6 +91,8 @@ def revoke_other_sessions(
     now = utcnow()
     for row in rows:
         row.revoked_at = now
+    if rows:
+        _audit(db, user_id=int(context.user.id), action="session.revoked_others")
     db.commit()
     count = len(rows)
     if count == 0:
@@ -111,5 +123,6 @@ def revoke_session(
         )
     if row.revoked_at is None:
         row.revoked_at = utcnow()
+        _audit(db, user_id=int(context.user.id), action="session.revoked")
         db.commit()
     return MessageOut(message="Session signed out.")

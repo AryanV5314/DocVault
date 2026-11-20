@@ -1,4 +1,5 @@
 import { ApiError } from './api'
+import { UPLOAD_ACCEPT, UPLOAD_EXTENSIONS, UPLOAD_HELP } from './fileFormats'
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 
@@ -15,8 +16,13 @@ async function request(path, options = {}) {
   try {
     response = await fetch(`${API_BASE}${path}`, {
       credentials: 'include',
-      headers: { Accept: 'application/json', 'X-Requested-With': 'docvault-web' },
       ...options,
+      headers: {
+        Accept: 'application/json',
+        'X-Requested-With': 'docvault-web',
+        ...(typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
+        ...(options.headers || {}),
+      },
     })
   } catch (error) {
     throw new ApiError('Cannot reach the document service. Check that the containers are running.', 0, error)
@@ -36,6 +42,12 @@ async function request(path, options = {}) {
 
 export const documentsApi = {
   categories: () => request('/api/documents/categories'),
+  createCategory: (name) =>
+    request('/api/documents/categories', { method: 'POST', body: JSON.stringify({ name }) }),
+  updateCategory: (id, name) =>
+    request(`/api/documents/categories/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) }),
+  deleteCategory: (id) =>
+    request(`/api/documents/categories/${id}`, { method: 'DELETE' }),
   get: (publicId) => request(`/api/documents/${publicId}`),
   list: (query = {}) => {
     const params = new URLSearchParams()
@@ -46,7 +58,38 @@ export const documentsApi = {
     return request(`/api/documents${suffix ? `?${suffix}` : ''}`)
   },
   remove: (publicId) => request(`/api/documents/${publicId}`, { method: 'DELETE' }),
+  trash: () => request('/api/documents/trash'),
+  restore: (publicId) =>
+    request(`/api/documents/${publicId}/restore`, { method: 'POST' }),
+  purge: (publicId) =>
+    request(`/api/documents/${publicId}/purge`, { method: 'DELETE' }),
+  emptyTrash: () => request('/api/documents/trash', { method: 'DELETE' }),
+  update: (publicId, data) =>
+    request(`/api/documents/${publicId}`, { method: 'PATCH', body: JSON.stringify(data) }),
   downloadUrl: (publicId) => `${API_BASE}/api/documents/${publicId}/download`,
+  inlineUrl: (publicId) => `${API_BASE}/api/documents/${publicId}/inline`,
+  text: (publicId) => request(`/api/documents/${publicId}/text`),
+  editor: (publicId) => request(`/api/documents/${publicId}/editor`),
+  saveEditor: (publicId, payload) =>
+    request(`/api/documents/${publicId}/content`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  comments: (publicId) => request(`/api/documents/${publicId}/comments`),
+  addComment: (publicId, body) =>
+    request(`/api/documents/${publicId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ body }),
+    }),
+  deleteComment: (publicId, commentId) =>
+    request(`/api/documents/${publicId}/comments/${commentId}`, { method: 'DELETE' }),
+  formats: () => request('/api/documents/formats'),
+  uploadFormats: () => request('/api/documents/formats'),
+  duplicates: ({ filename, checksum }) => {
+    const params = new URLSearchParams({ filename })
+    if (checksum) params.set('checksum', checksum)
+    return request(`/api/documents/duplicates?${params.toString()}`)
+  },
 
   /** XHR is used only because fetch cannot report upload progress. */
   upload: (formData, onProgress) =>
@@ -93,5 +136,4 @@ export function formatFileSize(bytes) {
 }
 
 export const UPLOAD_MAX_BYTES = 25 * 1024 * 1024
-export const UPLOAD_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp'
-export const UPLOAD_TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp']
+export { UPLOAD_ACCEPT, UPLOAD_EXTENSIONS, UPLOAD_HELP }

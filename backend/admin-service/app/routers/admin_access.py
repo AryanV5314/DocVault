@@ -7,11 +7,18 @@ import io
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from shared.database import get_db
-from shared.models import AdminRole, AdminRoleAssignment, AdminRolePermission, User
+from shared.models import (
+    AdminRole,
+    AdminRoleAssignment,
+    AdminRolePermission,
+    AuditEvent,
+    User,
+)
 from shared.schemas import (
     AccessAdminOut,
     AccessCandidateOut,
@@ -20,26 +27,32 @@ from shared.schemas import (
     AccessSummaryOut,
     AdminAccessOut,
     AdminAssignIn,
+    AdminRoleCreateIn,
+    AdminRolePermissionIn,
     AdminRoleUpdateIn,
 )
-from shared.security import require_admin
+from ..auth import AdminContext, get_admin_context, require_permission
 
 router = APIRouter(
     prefix="/api/admin/access",
     tags=["admin-access"],
-    dependencies=[Depends(require_admin)],
+    dependencies=[Depends(require_permission("access.manage"))],
 )
 
 SUPER_ROLE_NAME = "Super Admin"
 
-PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
-    ("users.manage", "Manage users", "Invite, review and remove customer accounts"),
-    ("content.manage", "Manage content", "Pages, blocks, features, FAQs and navigation"),
-    ("billing.manage", "Manage billing", "Plans, subscriptions, invoices and refunds"),
-    ("system.operate", "Operate infrastructure", "System health, queues and storage controls"),
-    ("audit.view", "View audit trail", "Read activity history and export reports"),
-    ("access.manage", "Manage access", "Assign administrator roles and permissions"),
-)
+
+def _audit(db: Session, action: str, context: AdminContext) -> None:
+    db.add(
+        AuditEvent(
+            user_id=int(context.user.id) if context.user else None,
+            action=action,
+            outcome="success",
+            occurred_at=datetime.utcnow(),
+        )
+    )
+
+from ..permissions import PERMISSION_CATALOG, PERMISSION_KEYS
 
 
 def _active_user(db: Session, user_id: int) -> User:
@@ -245,8 +258,82 @@ def export_access(db: Session = Depends(get_db)) -> Response:
     )
 
 
+@router.post("/roles", response_model=AdminAccessOut, status_code=status.HTTP_201_CREATED)
+def create_role(
+    payload: AdminRoleCreateIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> AdminAccessOut:
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="A role name is required.")
+    unknown = sorted(set(payload.permissions) - set(PERMISSION_KEYS))
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown permission keys: {', '.join(unknown)}.",
+        )
+    role = AdminRole(
+        name=name,
+        description=(payload.description or "").strip() or None,
+        is_system=False,
+    )
+    db.add(role)
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="A role with that name already exists.") from exc
+    for permission in dict.fromkeys(payload.permissions):
+        db.add(
+            AdminRolePermission(
+                role_id=role.id, permission_key=permission, is_allowed=True
+            )
+        )
+    _audit(db, "admin.role_created", context)
+    db.commit()
+    return _access_payload(db)
+
+
+@router.put("/roles/{role_id}/permissions", response_model=AdminAccessOut)
+def update_role_permissions(
+    role_id: int,
+    payload: AdminRolePermissionIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> AdminAccessOut:
+    role = _role_or_404(db, role_id)
+    if role.name == SUPER_ROLE_NAME:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The Super Admin role always keeps every permission.",
+        )
+    unknown = sorted(set(payload.permissions) - set(PERMISSION_KEYS))
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unknown permission keys: {', '.join(unknown)}.",
+        )
+    db.execute(
+        delete(AdminRolePermission).where(AdminRolePermission.role_id == role.id)
+    )
+    for permission in dict.fromkeys(payload.permissions):
+        db.add(
+            AdminRolePermission(
+                role_id=role.id, permission_key=permission, is_allowed=True
+            )
+        )
+    _audit(db, "admin.role_permissions_updated", context)
+    db.commit()
+    return _access_payload(db)
+
+
 @router.post("", response_model=AdminAccessOut, status_code=status.HTTP_201_CREATED)
-def assign_admin(payload: AdminAssignIn, db: Session = Depends(get_db)) -> AdminAccessOut:
+def assign_admin(
+    payload: AdminAssignIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> AdminAccessOut:
     user = _active_user(db, payload.user_id)
     role = _role_or_404(db, payload.role_id)
     if user.status == "suspended":
@@ -261,13 +348,17 @@ def assign_admin(payload: AdminAssignIn, db: Session = Depends(get_db)) -> Admin
         )
 
     db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
+    _audit(db, "admin.access_assigned", context)
     db.commit()
     return _access_payload(db)
 
 
 @router.patch("/{user_id}", response_model=AdminAccessOut)
 def update_admin_role(
-    user_id: int, payload: AdminRoleUpdateIn, db: Session = Depends(get_db)
+    user_id: int,
+    payload: AdminRoleUpdateIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
 ) -> AdminAccessOut:
     _active_user(db, user_id)
     assignment = _assignment_for(db, user_id)
@@ -285,12 +376,17 @@ def update_admin_role(
 
     _guard_last_super_admin(db, user_id)
     assignment.role_id = int(role.id)
+    _audit(db, "admin.access_role_updated", context)
     db.commit()
     return _access_payload(db)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def remove_admin(user_id: int, db: Session = Depends(get_db)) -> Response:
+def remove_admin(
+    user_id: int,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> Response:
     user = _active_user(db, user_id)
     assignments = list(
         db.scalars(
@@ -308,5 +404,6 @@ def remove_admin(user_id: int, db: Session = Depends(get_db)) -> Response:
     _guard_last_super_admin(db, user_id)
     for assignment in assignments:
         db.delete(assignment)
+    _audit(db, "admin.access_removed", context)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

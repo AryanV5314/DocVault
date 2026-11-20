@@ -291,6 +291,21 @@ class DashboardSummaryOut(BaseModel):
     storage_limit_bytes: int
     storage_document_count: int
     last_activity_at: datetime | None = None
+    plan_key: str = "free"
+    plan_name: str = "Free"
+    vault_name: str | None = None
+
+
+class ActivityItemOut(BaseModel):
+    id: str
+    kind: str
+    title: str
+    detail: str | None = None
+    at: datetime
+
+
+class ActivityFeedOut(BaseModel):
+    items: list[ActivityItemOut]
 
 
 class VaultCreateIn(BaseModel):
@@ -337,6 +352,42 @@ class VaultUpdateIn(BaseModel):
     categories: list[str] | None = Field(default=None, max_length=30)
     reminder_days: list[int] | None = Field(default=None, max_length=10)
     settings: dict[str, Any] | None = None
+
+
+class SecuritySettingsUpdateIn(BaseModel):
+    two_factor_enabled: bool | None = None
+    require_2fa_for_shares: bool | None = None
+    block_new_device_downloads: bool | None = None
+    auto_signout_minutes: int | None = Field(default=None, ge=5, le=240)
+    trash_retention_days: int | None = Field(default=None, ge=1, le=365)
+    version_retention_months: int | None = Field(default=None, ge=0, le=120)
+
+
+class SecurityOverviewOut(BaseModel):
+    two_factor_enabled: bool
+    encryption_mode: str
+    active_sessions: int
+    require_2fa_for_shares: bool
+    block_new_device_downloads: bool
+    auto_signout_minutes: int
+    trash_retention_days: int
+    version_retention_months: int
+    last_audit_export_at: datetime | None = None
+    last_audit_export_count: int = 0
+    updated_at: datetime | None = None
+
+
+class AuditEventOut(BaseModel):
+    id: int
+    action: str
+    label: str
+    outcome: str
+    occurred_at: datetime | None = None
+
+
+class AuditPageOut(BaseModel):
+    events: list[AuditEventOut]
+    total: int
 
 
 class VaultOut(BaseModel):

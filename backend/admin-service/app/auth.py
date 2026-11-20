@@ -1,0 +1,329 @@
+"""Admin authentication and section authorization.
+
+The admin console signs in with a regular DocVault account that has an
+administrator role. Tokens are bearer tokens backed by the shared ``sessions``
+table. The legacy ADMIN_API_KEY remains a break-glass credential for internal
+automation, but the browser console always uses a real admin login.
+"""
+
+from __future__ import annotations
+
+import secrets
+from dataclasses import dataclass
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from shared.config import settings
+from shared.database import get_db
+from shared.models import (
+    AdminRole,
+    AdminRoleAssignment,
+    AdminRolePermission,
+    AuditEvent,
+    Session as UserSession,
+    User,
+)
+from shared.schemas import (
+    AdminLoginIn,
+    AdminLoginOut,
+    AdminPasswordChangeIn,
+    AdminProfileOut,
+    AdminRoleOut,
+)
+from shared.security import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    hash_token,
+    password_policy_errors,
+    session_expiry,
+    utcnow,
+    verify_password,
+)
+
+from .permissions import PERMISSION_KEYS
+
+router = APIRouter(prefix="/api/admin/auth", tags=["admin-auth"])
+
+
+@dataclass
+class AdminContext:
+    user: User | None
+    session: UserSession | None
+    role: AdminRole | None
+    permissions: frozenset[str]
+    via_api_key: bool = False
+
+
+def _client_ip(request: Request) -> str | None:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",", 1)[0].strip()[:45]
+    return request.client.host[:45] if request.client else None
+
+
+def _audit(db: Session, action: str, outcome: str, user_id: int | None) -> None:
+    db.add(
+        AuditEvent(
+            user_id=user_id,
+            action=action,
+            outcome=outcome,
+            occurred_at=utcnow(),
+        )
+    )
+
+
+def _role_permissions(db: Session, role: AdminRole | None) -> frozenset[str]:
+    if role is None:
+        return frozenset()
+    if role.name == "Super Admin":
+        return frozenset(PERMISSION_KEYS)
+    return frozenset(
+        str(key)
+        for key in db.scalars(
+            select(AdminRolePermission.permission_key).where(
+                AdminRolePermission.role_id == role.id,
+                AdminRolePermission.is_allowed.is_(True),
+            )
+        )
+    )
+
+
+def _admin_identity(db: Session, user: User, session: UserSession | None = None) -> AdminContext:
+    assignment, role = db.execute(
+        select(AdminRoleAssignment, AdminRole)
+        .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
+        .where(AdminRoleAssignment.user_id == user.id)
+    ).first() or (None, None)
+    if assignment is None or role is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account does not have admin console access.",
+        )
+    return AdminContext(
+        user=user,
+        session=session,
+        role=role,
+        permissions=_role_permissions(db, role),
+    )
+
+
+def get_admin_context(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    x_admin_key: str | None = Header(default=None, alias="X-Admin-Key"),
+    db: Session = Depends(get_db),
+) -> AdminContext:
+    supplied = None
+    if authorization:
+        scheme, _, value = authorization.partition(" ")
+        if scheme.lower() == "bearer":
+            supplied = value.strip()
+    supplied = supplied or x_admin_key
+
+    if not supplied:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Admin sign-in required.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Break-glass access for internal scripts. Browser sessions never use this.
+    if x_admin_key and not authorization:
+        if secrets.compare_digest(
+            x_admin_key.encode("utf-8"), settings.admin_api_key.encode("utf-8")
+        ):
+            return AdminContext(
+                user=None,
+                session=None,
+                role=None,
+                permissions=frozenset(PERMISSION_KEYS),
+                via_api_key=True,
+            )
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid admin key.",
+        )
+
+    payload = decode_access_token(supplied)
+    if not payload:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Your admin session has expired. Sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    session_row = db.scalar(
+        select(UserSession).where(
+            UserSession.id == int(payload.get("sid", 0)),
+            UserSession.session_token_hash == hash_token(supplied),
+        )
+    )
+    if (
+        session_row is None
+        or session_row.revoked_at is not None
+        or (session_row.expires_at and session_row.expires_at < utcnow())
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This admin session is no longer valid. Sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    user = db.scalar(
+        select(User).where(
+            User.id == int(payload["sub"]),
+            User.deleted_at.is_(None),
+        )
+    )
+    if user is None or user.status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This administrator account is not active.",
+        )
+
+    session_row.last_seen_at = utcnow()
+    db.commit()
+    return _admin_identity(db, user, session_row)
+
+
+def require_permission(permission: str | tuple[str, ...]):
+    required = (permission,) if isinstance(permission, str) else permission
+
+    def dependency(context: AdminContext = Depends(get_admin_context)) -> AdminContext:
+        if not any(key in context.permissions for key in required):
+            label = " or ".join(f"'{key}'" for key in required)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Your role does not include the {label} permission.",
+            )
+        return context
+
+    return dependency
+
+
+def _profile(db: Session, context: AdminContext) -> AdminProfileOut:
+    role = context.role
+    user = context.user
+    return AdminProfileOut(
+        id=int(user.id) if user else 0,
+        name=user.name if user else "Internal automation",
+        email=user.email if user else "api-key",
+        role=AdminRoleOut(
+            id=int(role.id) if role else 0,
+            name=role.name if role else "Super Admin",
+        ),
+        permissions=sorted(context.permissions),
+        is_super_admin=context.via_api_key or (role is not None and role.name == "Super Admin"),
+    )
+
+
+@router.post("/login", response_model=AdminLoginOut)
+def login(
+    payload: AdminLoginIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> AdminLoginOut:
+    email = payload.email.strip().lower()
+    user = db.scalar(
+        select(User).where(
+            User.email == email,
+            User.deleted_at.is_(None),
+        )
+    )
+    if user is None or user.status != "active" or not verify_password(
+        payload.password, user.password_hash
+    ):
+        _audit(db, "admin.login", "failed", int(user.id) if user else None)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid administrator email or password.",
+        )
+
+    try:
+        context = _admin_identity(db, user)
+    except HTTPException:
+        _audit(db, "admin.login", "denied", int(user.id))
+        db.commit()
+        raise
+
+    if context.permissions.isdisjoint(PERMISSION_KEYS):
+        _audit(db, "admin.login", "denied", int(user.id))
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This role has no admin console permissions.",
+        )
+
+    now = utcnow()
+    token = create_access_token(int(user.id), 0)
+    # create_access_token needs a real session id in its payload, so create the
+    # row first with a unique placeholder hash and then replace the token/hash.
+    session_row = UserSession(
+        user_id=int(user.id),
+        session_token_hash=hash_token(f"{token}:{secrets.token_hex(8)}"),
+        device_name="Admin console",
+        browser=request.headers.get("user-agent", "")[:100] or None,
+        platform="web",
+        ip_address=_client_ip(request),
+        expires_at=session_expiry(),
+        created_at=now,
+        last_seen_at=now,
+    )
+    db.add(session_row)
+    db.flush()
+    token = create_access_token(int(user.id), int(session_row.id))
+    session_row.session_token_hash = hash_token(token)
+
+    user.last_login_at = now
+    user.last_login_ip = _client_ip(request)
+    user.updated_at = now
+    _audit(db, "admin.login", "success", int(user.id))
+    db.commit()
+    db.refresh(session_row)
+
+    return AdminLoginOut(
+        access_token=token,
+        expires_at=session_row.expires_at,
+        admin=_profile(db, context),
+    )
+
+
+@router.get("/me", response_model=AdminProfileOut)
+def me(context: AdminContext = Depends(get_admin_context), db: Session = Depends(get_db)) -> AdminProfileOut:
+    return _profile(db, context)
+
+
+@router.post("/logout")
+def logout(
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    if context.session is not None:
+        context.session.revoked_at = utcnow()
+        _audit(db, "admin.logout", "success", int(context.user.id) if context.user else None)
+        db.commit()
+    return {"ok": True}
+
+
+@router.post("/password")
+def change_password(
+    payload: AdminPasswordChangeIn,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    if context.user is None:
+        raise HTTPException(status_code=400, detail="API-key sessions cannot change a password.")
+    if not verify_password(payload.current_password, context.user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    errors = password_policy_errors(payload.new_password)
+    if errors:
+        raise HTTPException(status_code=422, detail=" ".join(errors))
+    context.user.password_hash = hash_password(payload.new_password)
+    context.user.password_changed_at = utcnow()
+    context.user.updated_at = utcnow()
+    _audit(db, "admin.password_changed", "success", int(context.user.id))
+    db.commit()
+    return {"ok": True}
