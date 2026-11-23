@@ -16,7 +16,7 @@ export function UIProvider({ children }) {
   const openShare = useCallback((doc) => {
     setShareDoc(
       doc || {
-        name: 'Passport — Aryan Vaishnani',
+        name: 'Passport — Ananya Malhotra',
         meta: 'JPG · 3.1 MB · Identity',
         type: 'jpg',
       },

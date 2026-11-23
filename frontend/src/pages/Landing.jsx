@@ -5,6 +5,7 @@ import {
   Check,
   ChevronDown,
   FolderOpen,
+  LogOut,
   ScanText,
   Share2,
   Sparkles,
@@ -13,6 +14,7 @@ import {
 import Logo from '../components/Logo'
 import { contentApi } from '../lib/api'
 import { getContentIcon } from '../lib/icons'
+import { firstName, initials, useSession } from '../lib/session'
 import { fallbackLanding } from '../content/fallback'
 
 const stepIcons = [UploadCloud, ScanText, FolderOpen, Share2]
@@ -113,6 +115,7 @@ function formatPlanPrice(plan, pricing) {
 export default function Landing() {
   const [content, setContent] = useState(null)
   const [openFaq, setOpenFaq] = useState(0)
+  const { user, signOut } = useSession()
 
   useEffect(() => {
     let active = true
@@ -214,12 +217,33 @@ export default function Landing() {
           ))}
         </nav>
         <div className="site-actions">
-          <Link to={header.signin_url || '/login'} className="signin">
-            {header.signin_label || 'Sign in'}
-          </Link>
-          <ActionLink to={header.cta_url || '/signup'} className="btn btn-primary header-cta">
-            {header.cta_label || 'Start your vault'}
-          </ActionLink>
+          {user ? (
+            <>
+              <Link to="/app/dashboard" className="site-user">
+                <span className="site-avatar">{initials(user)}</span>
+                <span>{firstName(user)}</span>
+              </Link>
+              <button
+                type="button"
+                className="site-logout"
+                onClick={() => signOut()}
+              >
+                <LogOut size={13} /> Log out
+              </button>
+            </>
+          ) : (
+            <>
+              <Link to={header.signin_url || '/login'} className="signin">
+                {header.signin_label || 'Sign in'}
+              </Link>
+              <ActionLink
+                to={header.cta_url || '/signup'}
+                className="btn btn-primary header-cta"
+              >
+                {header.cta_label || 'Start your vault'}
+              </ActionLink>
+            </>
+          )}
         </div>
       </header>
 
@@ -229,9 +253,18 @@ export default function Landing() {
           <h1 className="serif">{renderRichText(hero.title)}</h1>
           <p className="hero-lede">{hero.description}</p>
           <div className="hero-actions">
-            <ActionLink to={hero.primary_cta_url || '/signup'} className="btn btn-primary hero-btn">
-              {hero.primary_cta || 'Start your vault'} <ArrowRight size={14} />
-            </ActionLink>
+            {user ? (
+              <Link to="/app/dashboard" className="btn btn-primary hero-btn">
+                Go to dashboard <ArrowRight size={14} />
+              </Link>
+            ) : (
+              <ActionLink
+                to={hero.primary_cta_url || '/signup'}
+                className="btn btn-primary hero-btn"
+              >
+                {hero.primary_cta || 'Start your vault'} <ArrowRight size={14} />
+              </ActionLink>
+            )}
             <ActionLink to={hero.secondary_cta_url || '#how'} className="btn btn-white hero-btn">
               {hero.secondary_cta || 'See how it works'}
             </ActionLink>
@@ -590,18 +623,27 @@ export default function Landing() {
         <div className="eyebrow">{closing.eyebrow}</div>
         <h2 className="serif">{renderRichText(closing.title)}</h2>
         <div className="closing-actions">
-          <ActionLink
-            to={closing.primary_cta_url || '/signup'}
-            className="btn btn-primary hero-btn"
-          >
-            {closing.primary_cta || closing.cta || 'Start your vault'} <ArrowRight size={14} />
-          </ActionLink>
-          <ActionLink
-            to={closing.secondary_cta_url || '/login'}
-            className="btn btn-white hero-btn"
-          >
-            {closing.secondary_cta || 'Sign in'}
-          </ActionLink>
+          {user ? (
+            <Link to="/app/dashboard" className="btn btn-primary hero-btn">
+              Go to dashboard <ArrowRight size={14} />
+            </Link>
+          ) : (
+            <>
+              <ActionLink
+                to={closing.primary_cta_url || '/signup'}
+                className="btn btn-primary hero-btn"
+              >
+                {closing.primary_cta || closing.cta || 'Start your vault'}{' '}
+                <ArrowRight size={14} />
+              </ActionLink>
+              <ActionLink
+                to={closing.secondary_cta_url || '/login'}
+                className="btn btn-white hero-btn"
+              >
+                {closing.secondary_cta || 'Sign in'}
+              </ActionLink>
+            </>
+          )}
         </div>
         <span className="closing-note">{closing.description}</span>
       </section>

@@ -18,7 +18,7 @@ import { useUI } from '../ui'
 const results = [
   {
     id: 'passport',
-    name: 'Passport — Aryan Vaishnani',
+    name: 'Passport — Ananya Malhotra',
     meta: 'Identity · JPG · 1.8 MB · matched in file name and OCR text',
     badge: 'Expires 14 Dec',
     tone: 'amber',
@@ -181,7 +181,7 @@ export default function SearchModal({ onClose }) {
                 <Share2 size={15} />
               </span>
               <span className="result-body">
-                <span className="result-name">Share “Passport — Aryan Vaishnani”</span>
+                <span className="result-name">Share “Passport — Ananya Malhotra”</span>
                 <span className="result-meta">Generate a 10-character access code or restricted link</span>
               </span>
               <kbd className="kbd-inline">⌘ S</kbd>

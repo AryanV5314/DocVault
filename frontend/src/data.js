@@ -26,7 +26,7 @@ export const dashboardExpiries = [
     action: 'Renew',
   },
   {
-    name: 'Passport — Aryan Vaishnani',
+    name: 'Passport — Ananya Malhotra',
     meta: 'JPG · 3.1 MB',
     category: 'Identity',
     date: '14 Dec 2026',
@@ -109,7 +109,7 @@ export const documents = [
   },
   {
     id: 'passport',
-    name: 'Passport — Aryan Vaishnani',
+    name: 'Passport — Ananya Malhotra',
     meta: 'JPG · OCR read',
     tags: ['Travel', 'Govt ID'],
     expiry: '14 Dec 2026',
@@ -191,8 +191,8 @@ export const documents = [
 export const sharedLinks = [
   {
     id: 1,
-    doc: 'Passport — Aryan Vaishnani',
-    sub: 'Shared with Kavya Shah · 2h ago',
+    doc: 'Passport — Ananya Malhotra',
+    sub: 'Shared with Rohan Malhotra · 2h ago',
     kind: 'code',
     value: '7KQ4X9MD2P',
     access: 'View only',
@@ -266,9 +266,9 @@ export const sharedLinks = [
 export const members = [
   {
     id: 1,
-    name: 'Aryan Vaishnani',
-    email: 'aryan@patelshah.in',
-    initials: 'AV',
+    name: 'Ananya Malhotra',
+    email: 'ananya@patelshah.in',
+    initials: 'AM',
     role: 'Owner',
     active: 'Now',
     status: 'Active',
@@ -361,7 +361,7 @@ export const notifications = [
     group: 'TODAY',
     icon: 'eye',
     tone: 'plain',
-    title: 'Kavya Shah viewed Passport — Aryan Vaishnani',
+    title: 'Kavya Shah viewed Passport — Ananya Malhotra',
     body: 'Via access code 7KQ4X9MD2P · 3 of 10 views used.',
     time: '07:41',
     actions: ['Manage link'],

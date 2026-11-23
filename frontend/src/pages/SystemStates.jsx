@@ -76,7 +76,7 @@ export default function SystemStates() {
           <div className="state-sync-list">
             <div className="state-sync-row">
               <Check size={13} />
-              <div><strong>Passport — Aryan Vaishnani</strong><span>Available offline · synced 09:12</span></div>
+              <div><strong>Passport — Ananya Malhotra</strong><span>Available offline · synced 09:12</span></div>
             </div>
             <div className="state-sync-row warn">
               <RefreshCw size={13} />
