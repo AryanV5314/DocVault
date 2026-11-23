@@ -148,6 +148,16 @@ export const adminApi = {
     request(`/api/admin/content/plans/${id}`, { method: 'PUT', body: data }),
   deletePlan: (id) => request(`/api/admin/content/plans/${id}`, { method: 'DELETE' }),
 
+  getContactMessages: (filters = {}) =>
+    request('/api/admin/contact', { query: filters }),
+  setContactMessageStatus: (id, messageStatus) =>
+    request(`/api/admin/contact/${id}`, {
+      method: 'PATCH',
+      body: { status: messageStatus },
+    }),
+  deleteContactMessage: (id) =>
+    request(`/api/admin/contact/${id}`, { method: 'DELETE' }),
+
   getUsers: (filters = {}) => request('/api/admin/users', { query: filters }),
   inviteUser: (data) =>
     request('/api/admin/users/invite', { method: 'POST', body: data }),

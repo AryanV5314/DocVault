@@ -7,6 +7,7 @@ import Admin from './pages/Admin'
 import AdminLogin from './pages/AdminLogin'
 import AdminContent from './pages/AdminContent'
 import AdminUsers from './pages/AdminUsers'
+import AdminContact from './pages/AdminContact'
 import AdminStorage from './pages/AdminStorage'
 import AdminSystemHealth from './pages/AdminSystemHealth'
 import AdminBilling from './pages/AdminBilling'
@@ -18,6 +19,7 @@ const ROUTE_PERMISSIONS = {
   '/admin': 'overview.view',
   '/admin/content': 'content.manage',
   '/admin/users': 'users.manage',
+  '/admin/contact': 'contact.manage',
   '/admin/storage': 'storage.manage',
   '/admin/system-health': 'system.operate',
   '/admin/billing': 'billing.manage',
@@ -87,6 +89,7 @@ export default function App() {
           <Route path="/admin" element={<Protected permission="overview.view"><Admin /></Protected>} />
           <Route path="/admin/content" element={<Protected permission="content.manage"><AdminContent /></Protected>} />
           <Route path="/admin/users" element={<Protected permission="users.manage"><AdminUsers /></Protected>} />
+          <Route path="/admin/contact" element={<Protected permission="contact.manage"><AdminContact /></Protected>} />
           <Route path="/admin/storage" element={<Protected permission="storage.manage"><AdminStorage /></Protected>} />
           <Route path="/admin/system-health" element={<Protected permission="system.operate"><AdminSystemHealth /></Protected>} />
           <Route path="/admin/billing" element={<Protected permission="billing.manage"><AdminBilling /></Protected>} />

@@ -13,6 +13,7 @@ from .auth import router as auth_router
 from .bootstrap import bootstrap_admin
 from .routers.admin import overview_router, router
 from .routers.admin_access import router as access_router
+from .routers.admin_contact import router as contact_router
 from .routers.admin_ops import (
     audit_router,
     billing_router,
@@ -39,6 +40,7 @@ app.include_router(auth_router)
 app.include_router(overview_router)
 app.include_router(router)
 app.include_router(users_router)
+app.include_router(contact_router)
 app.include_router(access_router)
 app.include_router(audit_router)
 app.include_router(billing_router)

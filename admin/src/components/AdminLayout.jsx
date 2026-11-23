@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutGrid,
   Users,
+  Inbox,
   Cloud,
   Activity,
   CreditCard,
@@ -25,6 +26,7 @@ const nav = [
   { label: 'Overview', to: '/admin', icon: LayoutGrid, end: true, permission: 'overview.view' },
   { label: 'Content', to: '/admin/content', icon: FileText, permission: 'content.manage' },
   { label: 'Users', to: '/admin/users', icon: Users, permission: 'users.manage' },
+  { label: 'Contact', to: '/admin/contact', icon: Inbox, permission: 'contact.manage' },
   { label: 'Storage', to: '/admin/storage', icon: Cloud, permission: 'storage.manage' },
   { label: 'System health', to: '/admin/system-health', icon: Activity, permission: 'system.operate' },
   { label: 'Plans & billing', to: '/admin/billing', icon: CreditCard, permission: 'billing.manage' },
@@ -38,6 +40,7 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
   const navigate = useNavigate()
   const { admin, logout, hasPermission } = useAuth()
   const [accountCount, setAccountCount] = useState(null)
+  const [contactCount, setContactCount] = useState(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const visibleNav = nav.filter((item) => hasPermission(item.permission))
 
@@ -52,6 +55,20 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
       .getUsers({ page_size: 1 })
       .then((result) => {
         if (active) setAccountCount(result.total)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [hasPermission])
+
+  useEffect(() => {
+    if (!hasPermission('contact.manage')) return undefined
+    let active = true
+    adminApi
+      .getContactMessages({ status: 'new', page_size: 1 })
+      .then((result) => {
+        if (active) setContactCount(result.counts?.new ?? null)
       })
       .catch(() => {})
     return () => {
@@ -78,7 +95,11 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
         <nav className="admin-nav">
           {visibleNav.map(({ label, to, icon: Icon, count, end }) => {
             const badge =
-              label === 'Users' && accountCount !== null ? formatCount(accountCount) : count
+              label === 'Users' && accountCount !== null
+                ? formatCount(accountCount)
+                : label === 'Contact' && contactCount
+                  ? formatCount(contactCount)
+                  : count
             return (
               <NavLink
                 key={label}

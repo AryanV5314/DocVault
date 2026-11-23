@@ -8,6 +8,7 @@ import './styles/dashboard.css'
 import './styles/admin.css'
 import './styles/admin-pages.css'
 import './styles/content.css'
+import './styles/contact.css'
 import './styles/motion.css'
 import './styles/misc.css'
 

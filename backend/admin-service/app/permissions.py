@@ -16,13 +16,14 @@ PERMISSION_CATALOG: tuple[tuple[str, str, str], ...] = (
     ("audit.view", "View audit trail", "Read activity history and export reports"),
     ("access.manage", "Manage access", "Assign administrator roles and permissions"),
     ("settings.manage", "Manage settings", "Configure platform policies and notifications"),
+    ("contact.manage", "Manage contact inbox", "Read and triage messages from the Contact Us form"),
 )
 
 PERMISSION_KEYS = tuple(key for key, _label, _description in PERMISSION_CATALOG)
 
 ROLE_DEFAULTS: dict[str, tuple[str, ...]] = {
     "Super Admin": PERMISSION_KEYS,
-    "Support Admin": ("overview.view", "users.manage", "audit.view"),
+    "Support Admin": ("overview.view", "users.manage", "audit.view", "contact.manage"),
     "Billing Admin": ("overview.view", "billing.manage", "audit.view"),
     "Operations": ("overview.view", "storage.manage", "system.operate", "audit.view"),
 }
