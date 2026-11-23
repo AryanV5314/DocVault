@@ -50,6 +50,7 @@ async function request(path, { method = 'GET', body, query } = {}) {
     response = await fetch(url, {
       method,
       headers,
+      credentials: 'include',
       body: body === undefined ? undefined : JSON.stringify(body),
     })
   } catch (error) {
@@ -77,4 +78,8 @@ export const contentApi = {
   getFaqs: () => request('/api/content/faqs'),
   getPlans: () => request('/api/content/plans'),
   getCategories: () => request('/api/content/categories'),
+}
+
+export const contactApi = {
+  submit: (data) => request('/api/contact', { method: 'POST', body: data }),
 }

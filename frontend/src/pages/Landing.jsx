@@ -12,6 +12,7 @@ import {
   UploadCloud,
 } from 'lucide-react'
 import Logo from '../components/Logo'
+import ContactSection from '../components/ContactSection'
 import { contentApi } from '../lib/api'
 import { getContentIcon } from '../lib/icons'
 import { firstName, initials, useSession } from '../lib/session'
@@ -112,6 +113,13 @@ function formatPlanPrice(plan, pricing) {
   return pricing.free_label || 'Free'
 }
 
+function withContactLink(items) {
+  const hasContact = items.some((item) => String(item.url || '').includes('contact'))
+  return hasContact
+    ? items
+    : [...items, { id: 'contact', label: 'Contact', url: '/#contact' }]
+}
+
 export default function Landing() {
   const [content, setContent] = useState(null)
   const [openFaq, setOpenFaq] = useState(0)
@@ -198,12 +206,12 @@ export default function Landing() {
   const features = loaded ? content.features || [] : fallbackLanding.features
   const faqs = loaded ? content.faqs || [] : fallbackLanding.faqs
   const plans = loaded ? content.plans || [] : fallbackLanding.plans
-  const headerNav = loaded
-    ? content.navigation?.header || []
-    : fallbackLanding.navigation.header
-  const footerNav = loaded
-    ? content.navigation?.footer || []
-    : fallbackLanding.navigation.footer
+  const headerNav = withContactLink(
+    loaded ? content.navigation?.header || [] : fallbackLanding.navigation.header,
+  )
+  const footerNav = withContactLink(
+    loaded ? content.navigation?.footer || [] : fallbackLanding.navigation.footer,
+  )
 
   return (
     <div className="landing">
@@ -618,6 +626,8 @@ export default function Landing() {
           </div>
         </section>
       )}
+
+      <ContactSection />
 
       <section className="closing-cta" data-reveal>
         <div className="eyebrow">{closing.eyebrow}</div>

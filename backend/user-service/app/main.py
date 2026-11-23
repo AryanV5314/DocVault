@@ -21,6 +21,7 @@ from shared.models import (
     AuthCaptcha,
     AuthOtp,
     Base,
+    ContactMessage,
     LoginAttempt,
     PasswordResetToken,
     Session as UserSession,
@@ -30,6 +31,7 @@ from shared.models import (
 )
 from .routers.account import router as account_router
 from .routers.auth import router as auth_router
+from .routers.contact import router as contact_router
 from .routers.dashboard import router as dashboard_router
 from .routers.onboarding import router as onboarding_router
 from .routers.security import router as security_router
@@ -54,6 +56,7 @@ async def lifespan(_: FastAPI):
         LoginAttempt.__table__,
         UserSecuritySettings.__table__,
         UserVault.__table__,
+        ContactMessage.__table__,
     ]
     try:
         Base.metadata.create_all(bind=engine, tables=tables)
@@ -104,6 +107,7 @@ async def security_headers(request: Request, call_next):
 
 app.include_router(auth_router)
 app.include_router(account_router)
+app.include_router(contact_router)
 app.include_router(onboarding_router)
 app.include_router(dashboard_router)
 app.include_router(security_router)

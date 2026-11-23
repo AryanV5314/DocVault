@@ -666,6 +666,29 @@ class UserSecuritySettings(Base):
     updated_at = Column(DateTime)
 
 
+class ContactMessage(Base):
+    """A message sent through the public Contact Us form.
+
+    The user service writes these rows and emails the sender a confirmation;
+    the admin console reads and triages them. `user_id` stays NULL for a
+    visitor who was not signed in when they wrote in.
+    """
+
+    __tablename__ = "contact_messages"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger)
+    name = Column(String(150), nullable=False)
+    email = Column(String(190), nullable=False)
+    topic = Column(String(40), nullable=False, default="general")
+    message = Column(Text, nullable=False)
+    status = Column(String(20), nullable=False, default="new")
+    created_at = Column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
+    read_at = Column(DateTime)
+
+    __table_args__ = (Index("idx_contact_messages_created", "created_at"),)
+
+
 class UserVault(Base):
     __tablename__ = "user_vaults"
 

@@ -7,6 +7,7 @@ the SES SMTP credentials) — no code change.
 
 from __future__ import annotations
 
+import html
 import logging
 import smtplib
 import ssl
@@ -155,6 +156,43 @@ def reset_link_email(*, link: str, ttl_minutes: int, email: str) -> tuple[str, s
         'text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;">Choose a new password</a></p>'
         f"<p>The link works once and expires in {ttl_minutes} minutes.</p>",
         "If you did not request this, you can ignore this email — your password stays unchanged.",
+    )
+    return subject, text, html
+
+
+def contact_received_email(
+    *, name: str, topic: str, message: str
+) -> tuple[str, str, str]:
+    """Confirmation sent to someone who used the Contact Us form.
+
+    It acknowledges the message and promises a reply; the copy is kept generic
+    so the same template fits every topic.
+    """
+
+    display_name = (name or "there").strip().split(" ")[0] or "there"
+    safe_message = html.escape(message)
+    safe_topic = html.escape(topic)
+    subject = f"We received your message — {_BRAND} will contact you back"
+    text = (
+        f"Hi {display_name},\n\n"
+        "Thanks for contacting DocVault. This email confirms that your message "
+        "reached our team, and we will contact you back at this address, usually "
+        "within one business day.\n\n"
+        f"Topic: {topic}\n\n"
+        "Your message:\n"
+        f'{message}\n\n'
+        "If you need to add anything, reply to this email.\n\n"
+        f"— The {_BRAND} team\n"
+    )
+    html = _layout(
+        "We received your message",
+        f"<p>Hi {display_name},</p>"
+        "<p>Thanks for contacting DocVault. Your message reached our team and we "
+        "will contact you back at this address, usually within one business day.</p>"
+        f'<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a8378;margin-bottom:4px;">{safe_topic}</p>'
+        f'<p style="background:#f7f6f3;border:1px solid #eee8dd;border-radius:10px;padding:12px 14px;">{safe_message}</p>'
+        "<p>If you need to add anything, simply reply to this email.</p>",
+        f"You are receiving this because you contacted {_BRAND} support.",
     )
     return subject, text, html
 
