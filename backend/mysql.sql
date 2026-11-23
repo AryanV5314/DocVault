@@ -1,9 +1,11 @@
 -- DocVault schema.
 --
 -- One MySQL database shared by the user, document, admin and content services.
--- The tables below are the only ones the backend reads or writes: identity and
--- access, documents, billing, platform administration, CMS content and the
--- operational telemetry shown on the admin dashboard.
+-- It contains only the tables those services read or write: identity and access,
+-- documents and sharing, billing, platform administration, the Contact Us inbox
+-- and the CMS content behind the public site.
+--
+-- The MySQL image runs this file once, when the data volume is empty.
 
 SET NAMES utf8mb4;
 
@@ -13,88 +15,6 @@ CREATE DATABASE IF NOT EXISTS docvault
 
 USE docvault;
 
-SET FOREIGN_KEY_CHECKS = 0;
-
--- Removed tables from earlier drafts of this schema are dropped so an existing
--- database can be reset by re-running this file.
-DROP TABLE IF EXISTS
-  account_deletion_requests,
-  admin_activity_heatmap,
-  admin_metrics,
-  admin_role_assignments,
-  admin_role_permissions,
-  admin_roles,
-  admin_settings,
-  admin_storage_history,
-  api_keys,
-  app_settings,
-  audit_events,
-  auth_captchas,
-  auth_login_attempts,
-  auth_otps,
-  data_exports,
-  document_categories,
-  document_comments,
-  document_files,
-  document_folders,
-  document_reminders,
-  document_tag_links,
-  document_tags,
-  document_versions,
-  documents,
-  expiry_reminders,
-  folder_access_requests,
-  integration_import_jobs,
-  integration_sync_folders,
-  integrations,
-  invoices,
-  landing_faqs,
-  landing_features,
-  maintenance_windows,
-  notification_actions,
-  notification_preferences,
-  notifications,
-  offline_documents,
-  password_reset_tokens,
-  payment_methods,
-  plan_features,
-  plans,
-  plans_public,
-  recovery_codes,
-  renewal_checklists,
-  saved_searches,
-  service_health,
-  sessions,
-  shared_link_views,
-  shared_links,
-  site_content_blocks,
-  site_navigation,
-  site_pages,
-  storage_classes,
-  storage_health_checks,
-  subscriptions,
-  supported_file_types,
-  sync_queue_items,
-  system_background_queues,
-  system_incidents,
-  system_jobs,
-  team_approvals,
-  team_comments,
-  team_members,
-  team_role_permissions,
-  teams,
-  upload_review_fields,
-  uploads,
-  user_onboarding,
-  user_preferences,
-  user_security_settings,
-  user_storage,
-  user_vaults,
-  users,
-  verification_tokens,
-  webhooks;
-
-SET FOREIGN_KEY_CHECKS = 1;
 
 -- ---------------------------------------------------------------------------
 -- Identity and access
@@ -191,6 +111,21 @@ CREATE TABLE password_reset_tokens (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_password_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX idx_password_reset_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE contact_messages (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NULL,
+  name VARCHAR(150) NOT NULL,
+  email VARCHAR(190) NOT NULL,
+  topic VARCHAR(40) NOT NULL DEFAULT 'general',
+  message TEXT NOT NULL,
+  status ENUM('new','read') NOT NULL DEFAULT 'new',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at DATETIME NULL,
+  CONSTRAINT fk_contact_messages_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_contact_messages_created (created_at),
+  INDEX idx_contact_messages_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE user_security_settings (
@@ -731,6 +666,10 @@ WHERE name IN ('Super Admin', 'Operations');
 INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
 SELECT id, 'settings.manage', TRUE FROM admin_roles WHERE name = 'Super Admin';
 
+INSERT INTO admin_role_permissions (role_id, permission_key, is_allowed)
+SELECT id, 'contact.manage', TRUE FROM admin_roles
+WHERE name IN ('Super Admin', 'Support Admin');
+
 INSERT INTO admin_settings (setting_key, label, description, value, category) VALUES
   ('default_region', 'Default region', 'Primary storage region for new vaults', 'ap-south-1', 'policy'),
   ('timezone', 'Timezone', 'Timezone used across the admin console', 'IST (UTC +05:30)', 'policy'),
@@ -773,15 +712,15 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
       'topline', 'REPUBLIC OF INDIA · PASSPORT',
       'title', 'PASSPORT',
       'fields', JSON_ARRAY(
-        JSON_OBJECT('label', 'SURNAME', 'value', 'VAISHNANI'),
-        JSON_OBJECT('label', 'GIVEN NAME', 'value', 'ARYAN'),
-        JSON_OBJECT('label', 'PASSPORT NO.', 'value', 'Z 4829175'),
-        JSON_OBJECT('label', 'DATE OF EXPIRY', 'value', '14 DEC 2026')
+        JSON_OBJECT('label', 'SURNAME', 'value', 'MALHOTRA'),
+        JSON_OBJECT('label', 'GIVEN NAME', 'value', 'ANANYA'),
+        JSON_OBJECT('label', 'PASSPORT NO.', 'value', 'P 7392046'),
+        JSON_OBJECT('label', 'DATE OF EXPIRY', 'value', '02 AUG 2031')
       ),
       'highlights', JSON_ARRAY(
-        JSON_OBJECT('value', 'VAISHNANI'),
-        JSON_OBJECT('value', 'Z1234567'),
-        JSON_OBJECT('value', '14 DEC 2026')
+        JSON_OBJECT('value', 'MALHOTRA'),
+        JSON_OBJECT('value', 'P7392046'),
+        JSON_OBJECT('value', '02 AUG 2031')
       ),
       'stamp', 'VERIFIED'
     ),
@@ -789,10 +728,10 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
       'icon', 'Sparkles',
       'title', 'Extracted fields',
       'rows', JSON_ARRAY(
-        JSON_OBJECT('label', 'SURNAME', 'value', 'Vaishnani', 'confidence', '99%'),
-        JSON_OBJECT('label', 'PASSPORT NO.', 'value', 'Z1234567', 'confidence', '98%'),
-        JSON_OBJECT('label', 'DATE OF EXPIRY', 'value', '14 Dec 2026', 'confidence', '99%'),
-        JSON_OBJECT('label', 'PLACE OF ISSUE', 'value', 'Ahmedabad', 'confidence', '96%')
+        JSON_OBJECT('label', 'SURNAME', 'value', 'Malhotra', 'confidence', '99%'),
+        JSON_OBJECT('label', 'PASSPORT NO.', 'value', 'P7392046', 'confidence', '98%'),
+        JSON_OBJECT('label', 'DATE OF EXPIRY', 'value', '02 Aug 2031', 'confidence', '99%'),
+        JSON_OBJECT('label', 'PLACE OF ISSUE', 'value', 'New Delhi', 'confidence', '96%')
       ),
       'cta', 'Confirm and file'
     )
@@ -844,8 +783,8 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
   ), 12),
   ('home', 'security_access', 'en', JSON_OBJECT(
     'icon', 'Lock',
-    'document_title', 'Passport — Aryan Vaishnani',
-    'shared_with', 'Shared with Kavya Shah',
+    'document_title', 'Passport — Ananya Malhotra',
+    'shared_with', 'Shared with Rohan Malhotra',
     'badge', 'View only',
     'code', 'K7XQ92MD4P',
     'expires', 'Expires in 22 hours',
@@ -934,10 +873,12 @@ INSERT INTO site_navigation (location, label, url, sort_order, is_active) VALUES
   ('header', 'Security', '/#security', 2, TRUE),
   ('header', 'Pricing', '/#pricing', 3, TRUE),
   ('header', 'FAQ', '/#faq', 4, TRUE),
+  ('header', 'Contact', '/#contact', 5, TRUE),
   ('footer', 'Privacy', '/pages/privacy', 1, TRUE),
   ('footer', 'Terms', '/pages/terms', 2, TRUE),
   ('footer', 'Security', '/#security', 3, TRUE),
-  ('footer', 'System states', '/states', 4, TRUE);
+  ('footer', 'Contact', '/#contact', 4, TRUE),
+  ('footer', 'System states', '/states', 5, TRUE);
 
 INSERT INTO landing_features (icon, eyebrow, title, description, sort_order, is_active) VALUES
   ('UploadCloud', 'Capture', 'Upload once. Find it anywhere.', 'Add documents in seconds with secure cloud storage and OCR.', 1, TRUE),
@@ -952,19 +893,4 @@ INSERT INTO landing_faqs (question, answer, sort_order, is_active) VALUES
   ('Can I share documents securely?', 'Yes. Create password-protected links or access codes with expiry and view limits.', 3, TRUE),
   ('Does DocVault read documents?', 'OCR can extract supported text and metadata for review before saving.', 4, TRUE);
 
-INSERT INTO system_background_queues (queue_key, queue_name, queued_jobs, processing_jobs, failed_jobs, utilization_percent) VALUES
-  ('ocr-processing', 'OCR processing', 1248, 42, 0, 62),
-  ('document-previews', 'Document previews', 84, 8, 0, 9),
-  ('email-delivery', 'Email delivery', 12, 2, 0, 3),
-  ('retention-cleanup', 'Retention cleanup', 0, 0, 0, 1);
 
-INSERT INTO storage_classes (class_key, name, used_bytes, capacity_bytes) VALUES
-  ('documents', 'Standard documents', 34309494784000, 39582418534400),
-  ('ocr', 'OCR derivatives', 11452920627200, 15393162772480),
-  ('archives', 'Archive & backups', 6816972099584, 10995116277760);
-
-INSERT INTO storage_health_checks (check_key, label, status_value, status_type) VALUES
-  ('encryption-at-rest', 'Encryption at rest', 'Enabled', 'ok'),
-  ('lifecycle-policies', 'Lifecycle policies', 'Synced', 'ok'),
-  ('cross-region-backup', 'Cross-region backup', 'Complete', 'ok'),
-  ('multipart-uploads', 'Multipart uploads', '18 stale', 'warning');
