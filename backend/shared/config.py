@@ -99,5 +99,62 @@ class Settings:
     require_csrf_header: bool = _bool(os.getenv("REQUIRE_CSRF_HEADER"), True)
     hsts_enabled: bool = _bool(os.getenv("HSTS_ENABLED"), False)
 
+    @property
+    def admin_break_glass_enabled(self) -> bool:
+        """The X-Admin-Key header only works with a deliberately set key.
+
+        The development default is published in the repo, so accepting it
+        would hand full admin access to anyone who reads docker-compose.yml.
+        """
+
+        return (
+            bool(self.admin_api_key)
+            and self.admin_api_key not in _INSECURE_ADMIN_KEYS
+            and len(self.admin_api_key) >= 20
+        )
+
+    def runtime_security_problems(self) -> list[str]:
+        """Fatal misconfigurations that must stop a production deployment."""
+
+        if self.environment.strip().lower() != "production":
+            return []
+        # A localhost deployment is the development/demo stack: keep booting,
+        # but a real public base URL must not use the published defaults.
+        if "localhost" in self.frontend_base_url or "127.0.0.1" in self.frontend_base_url:
+            return []
+        problems: list[str] = []
+        if self.jwt_secret in _INSECURE_JWT_SECRETS or len(self.jwt_secret) < 32:
+            problems.append("JWT_SECRET is missing, short or still the development default")
+        if self.admin_api_key in _INSECURE_ADMIN_KEYS:
+            problems.append("ADMIN_API_KEY is still the public development default")
+        if self.admin_password in _INSECURE_ADMIN_PASSWORDS or len(self.admin_password) < 12:
+            problems.append("ADMIN_PASSWORD is weak or still the seeded default")
+        if not self.session_cookie_secure:
+            problems.append("SESSION_COOKIE_SECURE must be true in production")
+        if any(
+            "localhost" in origin or "127.0.0.1" in origin
+            for origin in self.cors_origins
+        ):
+            problems.append("CORS_ORIGINS still allows a local origin in production")
+        return problems
+
+
+_INSECURE_JWT_SECRETS = {"", "dev-insecure-jwt-secret-change-me"}
+_INSECURE_ADMIN_KEYS = {"", "docvault-admin-dev-key"}
+_INSECURE_ADMIN_PASSWORDS = {"", "ChangeMe123!"}
+
 
 settings = Settings()
+
+
+def assert_safe_configuration() -> None:
+    """Fail fast instead of booting production with the shipped defaults."""
+
+    problems = settings.runtime_security_problems()
+    if problems:
+        raise RuntimeError(
+            "Refusing to start with insecure production settings: " + "; ".join(problems)
+        )
+
+
+assert_safe_configuration()

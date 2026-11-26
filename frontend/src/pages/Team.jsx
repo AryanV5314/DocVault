@@ -555,11 +555,15 @@ export default function Team() {
           <h1 className="page-title">Team</h1>
           <p className="page-sub">
             {detail
-              ? `${detail.team.name} · ${detail.team.member_count} members · ${detail.team.document_count} documents shared`
+              ? `${detail.team.name} · ${detail.team.member_count} member${
+                  detail.team.member_count === 1 ? '' : 's'
+                } · ${detail.team.document_count} document${
+                  detail.team.document_count === 1 ? '' : 's'
+                } shared`
               : 'Members, roles and what each role is allowed to do.'}
           </p>
         </div>
-        <div className="page-actions">
+        <div className="page-actions team-actions">
           {teams.length > 0 && (
             <div className="team-picker" ref={pickerRef}>
               <button
@@ -1342,13 +1346,22 @@ export default function Team() {
                 <X size={16} />
               </button>
             </div>
-            <p className="muted">
-              This removes {detail.team.member_count} member
-              {detail.team.member_count === 1 ? '' : 's'} and access to{' '}
-              {detail.team.document_count} shared document
-              {detail.team.document_count === 1 ? '' : 's'}. The documents stay in their
-              owners’ vaults, but this cannot be undone.
-            </p>
+            <div className="delete-warning">
+              <AlertCircle size={16} />
+              <p>
+                This permanently deletes the team and removes{' '}
+                {detail.team.member_count} member
+                {detail.team.member_count === 1 ? '' : 's'}
+                {detail.team.document_count > 0
+                  ? ` and access to ${detail.team.document_count} shared document${
+                      detail.team.document_count === 1 ? '' : 's'
+                    }`
+                  : ' from this team'}.
+                {detail.team.document_count > 0
+                  ? ' Those documents stay in their owners’ vaults.'
+                  : ' No documents are deleted.'}
+              </p>
+            </div>
             {deleteError && <p className="form-error">{deleteError}</p>}
             <div className="invite-actions">
               <button className="btn btn-white" onClick={() => setDeleting(false)}>

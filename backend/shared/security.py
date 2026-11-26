@@ -46,8 +46,12 @@ def require_admin(
         if scheme.lower() == "bearer":
             supplied = value.strip()
 
-    if not supplied or not secrets.compare_digest(
-        supplied.encode("utf-8"), settings.admin_api_key.encode("utf-8")
+    if (
+        not settings.admin_break_glass_enabled
+        or not supplied
+        or not secrets.compare_digest(
+            supplied.encode("utf-8"), settings.admin_api_key.encode("utf-8")
+        )
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
