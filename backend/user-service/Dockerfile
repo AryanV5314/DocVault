@@ -51,9 +51,9 @@ WORKDIR /srv/service
 RUN groupadd --system app \
     && useradd --system --gid app --home-dir /srv/service --shell /usr/sbin/nologin app
 
-# Apply OS security patches so base-image CVEs (for example libzstd1) are remediated
-RUN apt-get update \
-    && apt-get upgrade -y \
+# Apply OS security patches so base-image CVEs (for example OpenSSL, libzstd1) are remediated
+RUN DEBIAN_FRONTEND=noninteractive apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder --chown=app:app /opt/venv /opt/venv
