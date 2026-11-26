@@ -40,4 +40,10 @@ export const notificationsApi = {
   list: () => request('/api/notifications'),
   markAllRead: () => request('/api/notifications/read-all', { method: 'POST' }),
   markRead: (id) => request(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+  preferences: () => request('/api/notifications/preferences'),
+  savePreferences: (channels) =>
+    request('/api/notifications/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ channels }),
+    }),
 }

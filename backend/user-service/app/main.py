@@ -24,6 +24,7 @@ from shared.models import (
     ContactMessage,
     LoginAttempt,
     Notification,
+    NotificationPreference,
     PasswordResetToken,
     Session as UserSession,
     UserOnboarding,
@@ -60,6 +61,7 @@ async def lifespan(_: FastAPI):
         UserVault.__table__,
         ContactMessage.__table__,
         Notification.__table__,
+        NotificationPreference.__table__,
     ]
     try:
         Base.metadata.create_all(bind=engine, tables=tables)

@@ -143,6 +143,13 @@ CREATE TABLE notifications (
   INDEX idx_notifications_unread (user_id, is_read, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE notification_preferences (
+  user_id BIGINT UNSIGNED PRIMARY KEY,
+  channels JSON NOT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_notification_preferences_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE user_security_settings (
   user_id BIGINT UNSIGNED PRIMARY KEY,
   require_2fa_for_shares BOOLEAN NOT NULL DEFAULT FALSE,
