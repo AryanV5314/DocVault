@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
+from datetime import timedelta
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from shared.config import settings
@@ -21,6 +23,7 @@ from shared.models import (
     AdminRoleAssignment,
     AdminRolePermission,
     AuditEvent,
+    LoginAttempt,
     Session as UserSession,
     User,
 )
@@ -61,6 +64,18 @@ def _client_ip(request: Request) -> str | None:
     if forwarded:
         return forwarded.split(",", 1)[0].strip()[:45]
     return request.client.host[:45] if request.client else None
+
+
+def _login_locked(db: Session, email: str) -> bool:
+    window_start = utcnow() - timedelta(minutes=settings.login_lockout_minutes)
+    failures = db.scalar(
+        select(func.count(LoginAttempt.id)).where(
+            LoginAttempt.email == email,
+            LoginAttempt.succeeded.is_(False),
+            LoginAttempt.attempted_at >= window_start,
+        )
+    )
+    return int(failures or 0) >= settings.max_login_attempts
 
 
 def _audit(db: Session, action: str, outcome: str, user_id: int | None) -> None:
@@ -131,6 +146,11 @@ def get_admin_context(
 
     # Break-glass access for internal scripts. Browser sessions never use this.
     if x_admin_key and not authorization:
+        if not settings.admin_break_glass_enabled:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="The admin API key is disabled until a strong ADMIN_API_KEY is configured.",
+            )
         if secrets.compare_digest(
             x_admin_key.encode("utf-8"), settings.admin_api_key.encode("utf-8")
         ):
@@ -226,6 +246,13 @@ def login(
     db: Session = Depends(get_db),
 ) -> AdminLoginOut:
     email = payload.email.strip().lower()
+    if _login_locked(db, email):
+        _audit(db, "admin.login", "locked", None)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed sign-in attempts. Try again later.",
+        )
     user = db.scalar(
         select(User).where(
             User.email == email,
@@ -235,6 +262,14 @@ def login(
     if user is None or user.status != "active" or not verify_password(
         payload.password, user.password_hash
     ):
+        db.add(
+            LoginAttempt(
+                email=email,
+                ip_address=_client_ip(request),
+                succeeded=False,
+                attempted_at=utcnow(),
+            )
+        )
         _audit(db, "admin.login", "failed", int(user.id) if user else None)
         db.commit()
         raise HTTPException(
@@ -280,6 +315,19 @@ def login(
     user.last_login_at = now
     user.last_login_ip = _client_ip(request)
     user.updated_at = now
+    db.execute(
+        delete(LoginAttempt).where(
+            LoginAttempt.email == email, LoginAttempt.succeeded.is_(False)
+        )
+    )
+    db.add(
+        LoginAttempt(
+            email=email,
+            ip_address=_client_ip(request),
+            succeeded=True,
+            attempted_at=now,
+        )
+    )
     _audit(db, "admin.login", "success", int(user.id))
     db.commit()
     db.refresh(session_row)
