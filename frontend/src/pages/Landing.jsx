@@ -1,15 +1,19 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
   Check,
+  CheckCircle2,
   ChevronDown,
+  Clock3,
   FolderOpen,
   LogOut,
+  Menu,
   ScanText,
   Share2,
   Sparkles,
   UploadCloud,
+  X,
 } from 'lucide-react'
 import Logo from '../components/Logo'
 import ContactSection from '../components/ContactSection'
@@ -64,7 +68,7 @@ function ActionLink({ to, className, children }) {
   )
 }
 
-function SmartLink({ item, className }) {
+function SmartLink({ item, className, onClick }) {
   const url = item.url || '/'
   const target = item.open_in_new_tab ? '_blank' : undefined
   const rel = item.open_in_new_tab ? 'noreferrer' : undefined
@@ -72,13 +76,13 @@ function SmartLink({ item, className }) {
 
   if (isInternal) {
     return (
-      <Link to={url} className={className} target={target} rel={rel}>
+      <Link to={url} className={className} target={target} rel={rel} onClick={onClick}>
         {item.label}
       </Link>
     )
   }
   return (
-    <a href={url} className={className} target={target} rel={rel}>
+    <a href={url} className={className} target={target} rel={rel} onClick={onClick}>
       {item.label}
     </a>
   )
@@ -123,6 +127,9 @@ function withContactLink(items) {
 export default function Landing() {
   const [content, setContent] = useState(null)
   const [openFaq, setOpenFaq] = useState(0)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [stuck, setStuck] = useState(false)
+  const progressRef = useRef(null)
   const { user, signOut } = useSession()
 
   useEffect(() => {
@@ -144,6 +151,45 @@ export default function Landing() {
     if (!content?.page) return
     document.title = content.page.meta_title || content.page.title || 'DocVault'
   }, [content])
+
+  useEffect(() => {
+    let frame = 0
+
+    function measure() {
+      frame = 0
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight
+      const progress = scrollable > 0 ? Math.min(1, window.scrollY / scrollable) : 0
+      if (progressRef.current) {
+        progressRef.current.style.setProperty(
+          '--scroll-progress',
+          `${(progress * 100).toFixed(2)}%`,
+        )
+      }
+      setStuck(window.scrollY > 8)
+    }
+
+    function onScroll() {
+      if (frame === 0) frame = window.requestAnimationFrame(measure)
+    }
+
+    measure()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll)
+    return () => {
+      window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
+      if (frame) window.cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!menuOpen) return undefined
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [menuOpen])
 
   useEffect(() => {
     const items = document.querySelectorAll('[data-reveal]')
@@ -185,6 +231,7 @@ export default function Landing() {
   const securityHeader = blocks.security_header || fallbackBlocks.security_header
   const access = blocks.security_access || fallbackBlocks.security_access
   const AccessIcon = getContentIcon(access.icon)
+  const roadmap = blocks.roadmap || fallbackBlocks.roadmap
   const trusted = blocks.trusted || fallbackBlocks.trusted
   const pricing = blocks.pricing || fallbackBlocks.pricing
   const faqHeader = blocks.faq_header || fallbackBlocks.faq_header
@@ -215,44 +262,90 @@ export default function Landing() {
 
   return (
     <div className="landing">
-      <header className="site-header">
-        <Link to="/" aria-label={`${brand.name || 'DocVault'} home`}>
-          <Logo name={brand.name} />
-        </Link>
-        <nav className="site-nav">
-          {headerNav.map((item) => (
-            <SmartLink key={item.id || item.label} item={item} />
-          ))}
-        </nav>
-        <div className="site-actions">
-          {user ? (
-            <>
-              <Link to="/app/dashboard" className="site-user">
-                <span className="site-avatar">{initials(user)}</span>
-                <span>{firstName(user)}</span>
-              </Link>
-              <button
-                type="button"
-                className="site-logout"
-                onClick={() => signOut()}
-              >
-                <LogOut size={13} /> Log out
-              </button>
-            </>
-          ) : (
-            <>
-              <Link to={header.signin_url || '/login'} className="signin">
-                {header.signin_label || 'Sign in'}
-              </Link>
-              <ActionLink
-                to={header.cta_url || '/signup'}
-                className="btn btn-primary header-cta"
-              >
-                {header.cta_label || 'Start your vault'}
-              </ActionLink>
-            </>
-          )}
+      <div className="scroll-progress" aria-hidden="true" ref={progressRef}>
+        <span />
+      </div>
+
+      <header className={`site-header ${stuck ? 'is-stuck' : ''}`}>
+        <div className="site-header-inner">
+          <Link to="/" aria-label={`${brand.name || 'DocVault'} home`}>
+            <Logo name={brand.name} />
+          </Link>
+          <nav className="site-nav" aria-label="Primary">
+            {headerNav.map((item) => (
+              <SmartLink key={item.id || item.label} item={item} />
+            ))}
+          </nav>
+          <div className="site-actions">
+            {user ? (
+              <>
+                <Link to="/app/dashboard" className="site-user">
+                  <span className="site-avatar">{initials(user)}</span>
+                  <span>{firstName(user)}</span>
+                </Link>
+                <button
+                  type="button"
+                  className="site-logout"
+                  onClick={() => signOut()}
+                >
+                  <LogOut size={13} /> Log out
+                </button>
+              </>
+            ) : (
+              <>
+                <Link to={header.signin_url || '/login'} className="signin">
+                  {header.signin_label || 'Sign in'}
+                </Link>
+                <ActionLink
+                  to={header.cta_url || '/signup'}
+                  className="btn btn-primary header-cta"
+                >
+                  {header.cta_label || 'Start your vault'}
+                </ActionLink>
+              </>
+            )}
+            <button
+              type="button"
+              className="menu-toggle"
+              aria-expanded={menuOpen}
+              aria-controls="site-mobile-nav"
+              aria-label={menuOpen ? 'Close menu' : 'Open menu'}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              {menuOpen ? <X size={18} /> : <Menu size={18} />}
+            </button>
+          </div>
         </div>
+
+        {menuOpen && (
+          <nav className="mobile-nav" id="site-mobile-nav" aria-label="Site">
+            {headerNav.map((item) => (
+              <SmartLink
+                key={item.id || item.label}
+                item={item}
+                className="mobile-nav-link"
+                onClick={() => setMenuOpen(false)}
+              />
+            ))}
+            {!user && (
+              <div className="mobile-nav-actions">
+                <Link
+                  to={header.signin_url || '/login'}
+                  className="btn btn-white"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  {header.signin_label || 'Sign in'}
+                </Link>
+                <ActionLink
+                  to={header.cta_url || '/signup'}
+                  className="btn btn-primary"
+                >
+                  {header.cta_label || 'Start your vault'}
+                </ActionLink>
+              </div>
+            )}
+          </nav>
+        )}
       </header>
 
       <section className="hero" id="product">
@@ -330,6 +423,9 @@ export default function Landing() {
             <button className="btn btn-primary extracted-cta" tabIndex={-1}>
               <Check size={13} /> {extracted.cta}
             </button>
+            <span className="extracted-note">
+              {extracted.note || 'Preview only — OCR is coming soon'}
+            </span>
           </div>
         </div>
       </section>
@@ -366,6 +462,11 @@ export default function Landing() {
                 <span className="step-icon">
                   <Icon size={15} strokeWidth={1.7} />
                 </span>
+                {step.badge && (
+                  <span className="step-badge">
+                    <Clock3 size={10} /> {step.badge}
+                  </span>
+                )}
                 <h3>{step.title}</h3>
                 <p>{step.description || step.copy}</p>
               </div>
@@ -443,6 +544,74 @@ export default function Landing() {
                 </article>
               )
             })}
+          </div>
+        </section>
+      )}
+
+      {roadmap && (
+        <section className="roadmap" id="roadmap">
+          <div className="roadmap-head" data-reveal>
+            <div>
+              <div className="eyebrow">{roadmap.eyebrow}</div>
+              <h2 className="serif section-heading">{renderLines(roadmap.title)}</h2>
+            </div>
+            <p className="roadmap-lede">{roadmap.description}</p>
+          </div>
+
+          <div className="roadmap-grid">
+            <div className="roadmap-panel live" data-reveal>
+              <div className="roadmap-panel-head">
+                <span className="roadmap-state live">
+                  <CheckCircle2 size={13} /> {roadmap.live_label}
+                </span>
+                <span className="roadmap-state-note">{roadmap.live_note}</span>
+              </div>
+              <ul className="roadmap-list">
+                {(roadmap.available || []).map((item) => (
+                  <li key={item.title}>
+                    <span className="roadmap-dot" aria-hidden="true">
+                      <Check size={11} />
+                    </span>
+                    <div>
+                      <strong>{item.title}</strong>
+                      <span className="roadmap-copy">{item.description}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <div
+              className="roadmap-panel soon"
+              data-reveal
+              style={{ '--reveal-delay': '90ms' }}
+            >
+              <div className="roadmap-panel-head">
+                <span className="roadmap-state soon">
+                  <Clock3 size={13} /> {roadmap.soon_label}
+                </span>
+                <span className="roadmap-state-note">{roadmap.soon_note}</span>
+              </div>
+              <ul className="roadmap-list">
+                {(roadmap.upcoming || []).map((item) => {
+                  const Icon = getContentIcon(item.icon, Sparkles)
+                  return (
+                    <li key={item.title}>
+                      <span className="roadmap-item-icon" aria-hidden="true">
+                        <Icon size={14} strokeWidth={1.6} />
+                      </span>
+                      <div>
+                        <strong>{item.title}</strong>
+                        <span className="roadmap-copy">{item.description}</span>
+                        {item.status && (
+                          <span className="pill amber roadmap-status">{item.status}</span>
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           </div>
         </section>
       )}

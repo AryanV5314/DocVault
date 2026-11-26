@@ -315,3 +315,24 @@ def get_auth_context(
 
 def get_current_user(context: AuthContext = Depends(get_auth_context)) -> User:
     return context.user
+
+
+def get_optional_user(
+    request: Request,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> User | None:
+    """Resolve the signed-in user without raising when the visitor has no session.
+
+    Used by read-only bootstrap endpoints (for example `GET /api/auth/me`) so a
+    signed-out visitor receives an empty answer instead of a 401 that every
+    browser logs as a console error.
+    """
+
+    token, _ = _extract_token(request, authorization)
+    if not token:
+        return None
+    try:
+        return get_auth_context(request=request, authorization=authorization, db=db).user
+    except HTTPException:
+        return None

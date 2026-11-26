@@ -57,6 +57,7 @@ from shared.security import (
     get_auth_context,
     generate_session_token,
     get_current_user,
+    get_optional_user,
     hash_otp,
     hash_password,
     hash_token,
@@ -597,9 +598,11 @@ def logout(
     return MessageOut(message="Signed out.")
 
 
-@router.get("/me", response_model=UserOut)
-def me(user: User = Depends(get_current_user)) -> UserOut:
-    return UserOut.from_user(user)
+@router.get("/me", response_model=UserOut | None)
+def me(user: User | None = Depends(get_optional_user)) -> UserOut | None:
+    """Return the signed-in account, or `null` for an anonymous visitor."""
+
+    return UserOut.from_user(user) if user is not None else None
 
 
 # ---------------------------------------------------------------------------

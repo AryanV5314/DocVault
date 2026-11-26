@@ -3,14 +3,21 @@
 Anyone can write in, signed in or not. The message is stored in MySQL so the
 admin console can triage it, and the sender immediately receives a confirmation
 email that promises a reply. Only the user service owns `contact_messages`.
+
+Each sender address may submit **3 messages per hour**. The counter is read
+from `contact_messages`, so the limit survives restarts and is shared by every
+worker instead of living in one process's memory.
 """
 
 from __future__ import annotations
 
+import math
 import re
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.database import get_db
@@ -21,6 +28,9 @@ from shared.security import utcnow
 from ..ratelimit import hit
 
 router = APIRouter(prefix="/api/contact", tags=["contact"])
+
+CONTACT_EMAIL_LIMIT = 3
+CONTACT_EMAIL_WINDOW = timedelta(hours=1)
 
 TOPIC_LABELS = {
     "general": "General question",
@@ -64,6 +74,35 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _retry_after(recent_created_at: list) -> int:
+    """Seconds until the oldest message drops out of the one-hour window."""
+
+    timestamps = [value for value in recent_created_at if value is not None]
+    if not timestamps:
+        return int(CONTACT_EMAIL_WINDOW.total_seconds())
+    release = min(timestamps) + CONTACT_EMAIL_WINDOW
+    return max(1, math.ceil((release - utcnow()).total_seconds()))
+
+
+def _email_limit_exceeded(retry_after: int) -> HTTPException:
+    minutes = max(1, math.ceil(retry_after / 60))
+    unit = "minute" if minutes == 1 else "minutes"
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail={
+            "code": "contact_rate_limited",
+            "message": (
+                f"This email has already sent {CONTACT_EMAIL_LIMIT} messages in the last hour. "
+                f"You can send another one in {minutes} {unit}."
+            ),
+            "retry_after_seconds": retry_after,
+            "limit": CONTACT_EMAIL_LIMIT,
+            "window_seconds": int(CONTACT_EMAIL_WINDOW.total_seconds()),
+        },
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def submit_contact_message(
     payload: ContactMessageIn,
@@ -72,10 +111,28 @@ def submit_contact_message(
 ) -> dict[str, object]:
     """Store one Contact Us message and email the sender a confirmation."""
 
-    if not hit(f"contact:{_client_ip(request)}", limit=5, window_seconds=600):
+    # Per-sender limit first: it is the one the visitor is told about, and a
+    # blocked address should not consume the shared per-IP budget.
+    now = utcnow()
+    recent = db.scalars(
+        select(ContactMessage.created_at)
+        .where(
+            ContactMessage.email == payload.email,
+            ContactMessage.created_at >= now - CONTACT_EMAIL_WINDOW,
+        )
+        .order_by(ContactMessage.created_at)
+    ).all()
+    if len(recent) >= CONTACT_EMAIL_LIMIT:
+        raise _email_limit_exceeded(_retry_after(list(recent)))
+
+    if not hit(f"contact:ip:{_client_ip(request)}", limit=10, window_seconds=3600):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many messages from this address. Please try again in a few minutes.",
+            detail=(
+                "Too many messages from this network in the last hour. "
+                "Please try again later."
+            ),
+            headers={"Retry-After": "600"},
         )
 
     row = ContactMessage(
@@ -84,7 +141,7 @@ def submit_contact_message(
         topic=payload.topic,
         message=payload.message,
         status="new",
-        created_at=utcnow(),
+        created_at=now,
     )
     db.add(row)
     db.commit()

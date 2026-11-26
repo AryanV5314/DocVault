@@ -35,7 +35,9 @@ async function errorFromResponse(response) {
       ? detail
       : Array.isArray(detail)
         ? detail.map((item) => item.msg || item.message).join(', ')
-        : `Request failed with status ${response.status}.`
+        : detail && typeof detail === 'object' && typeof detail.message === 'string'
+          ? detail.message
+          : `Request failed with status ${response.status}.`
   return new ApiError(message, response.status, payload)
 }
 

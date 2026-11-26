@@ -14,6 +14,15 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 
 const EMPTY_FORM = { name: '', email: '', topic: 'general', message: '' }
 
+const EMAIL_HOURLY_LIMIT = 3
+
+function formatWait(totalSeconds) {
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  if (minutes === 0) return `${seconds}s`
+  return `${minutes}m ${String(seconds).padStart(2, '0')}s`
+}
+
 function validate(form) {
   const problems = {}
   if (form.name.trim().length < 2) {
@@ -35,6 +44,7 @@ export default function ContactSection() {
   const [error, setError] = useState('')
   const [sending, setSending] = useState(false)
   const [sent, setSent] = useState(false)
+  const [waitSeconds, setWaitSeconds] = useState(0)
 
   useEffect(() => {
     if (!user) return
@@ -45,14 +55,26 @@ export default function ContactSection() {
     }))
   }, [user])
 
+  useEffect(() => {
+    if (waitSeconds <= 0) return undefined
+    const timer = window.setTimeout(() => {
+      setWaitSeconds(waitSeconds - 1)
+      if (waitSeconds <= 1) setError('')
+    }, 1000)
+    return () => window.clearTimeout(timer)
+  }, [waitSeconds])
+
   function update(field, value) {
     setForm((current) => ({ ...current, [field]: value }))
     setErrors((current) => (current[field] ? { ...current, [field]: '' } : current))
     if (error) setError('')
+    // The limit follows the address, so a different email can try again now.
+    if (field === 'email') setWaitSeconds(0)
   }
 
   async function submit(event) {
     event.preventDefault()
+    if (waitSeconds > 0) return
     const problems = validate(form)
     setErrors(problems)
     if (Object.keys(problems).length) return
@@ -68,6 +90,10 @@ export default function ContactSection() {
       })
       setSent(true)
     } catch (err) {
+      const detail = err?.payload?.detail
+      if (detail && typeof detail === 'object' && detail.code === 'contact_rate_limited') {
+        setWaitSeconds(Math.max(1, Number(detail.retry_after_seconds) || 3600))
+      }
       setError(err.message)
     } finally {
       setSending(false)
@@ -79,6 +105,7 @@ export default function ContactSection() {
     setForm(EMPTY_FORM)
     setErrors({})
     setError('')
+    setWaitSeconds(0)
   }
 
   return (
@@ -198,17 +225,42 @@ export default function ContactSection() {
                 </span>
               </label>
 
-              {error && (
-                <div className="content-alert" role="alert">
-                  {error}
+              {waitSeconds > 0 ? (
+                <div className="contact-limit" role="alert">
+                  <Clock3 size={14} />
+                  <div>
+                    <strong>Hourly limit reached for this email</strong>
+                    <span>
+                      {EMAIL_HOURLY_LIMIT} messages per address each hour. You can send
+                      another in {formatWait(waitSeconds)}, or use a different email.
+                    </span>
+                  </div>
                 </div>
+              ) : (
+                error && (
+                  <div className="content-alert" role="alert">
+                    {error}
+                  </div>
+                )
               )}
 
               <div className="contact-actions">
-                <button className="btn btn-primary" type="submit" disabled={sending}>
-                  <Send size={13} /> {sending ? 'Sending…' : 'Send message'}
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={sending || waitSeconds > 0}
+                >
+                  <Send size={13} />{' '}
+                  {sending
+                    ? 'Sending…'
+                    : waitSeconds > 0
+                      ? `Try again in ${formatWait(waitSeconds)}`
+                      : 'Send message'}
                 </button>
-                <span>We never share your email.</span>
+                <span>
+                  We never share your email · {EMAIL_HOURLY_LIMIT} messages per email each
+                  hour.
+                </span>
               </div>
             </form>
           )}

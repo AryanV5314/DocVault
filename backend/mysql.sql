@@ -125,6 +125,7 @@ CREATE TABLE contact_messages (
   read_at DATETIME NULL,
   CONSTRAINT fk_contact_messages_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_contact_messages_created (created_at),
+  INDEX idx_contact_messages_email_time (email, created_at),
   INDEX idx_contact_messages_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -612,11 +613,11 @@ INSERT INTO plans
 VALUES
   ('free', 'Free', 'Secure essentials for personal documents', 0, 0, 'INR',
    10737418240, 1, 'Your plan', '/signup', NULL,
-   JSON_ARRAY('10 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'),
+   JSON_ARRAY('10 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'),
    1, FALSE, TRUE),
   ('plus', 'Plus', 'More space and protection for power users', 199, 1990, 'INR',
    107374182400, 1, 'Upgrade to Plus', '/signup', NULL,
-   JSON_ARRAY('100 GB storage', 'Unlimited OCR', 'Password and view-limit links', 'Redaction and e-sign'),
+   JSON_ARRAY('100 GB storage', 'Password and view-limit links', 'In-browser document editing', 'OCR when it launches'),
    2, TRUE, TRUE),
   ('team', 'Team', 'Shared workflows and controls for teams', 799, 7990, 'INR',
    549755813888, 10, 'Upgrade to Team', '/signup', NULL,
@@ -727,6 +728,7 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
     'extracted', JSON_OBJECT(
       'icon', 'Sparkles',
       'title', 'Extracted fields',
+      'note', 'Preview only — OCR is coming soon',
       'rows', JSON_ARRAY(
         JSON_OBJECT('label', 'SURNAME', 'value', 'Malhotra', 'confidence', '99%'),
         JSON_OBJECT('label', 'PASSPORT NO.', 'value', 'P7392046', 'confidence', '98%'),
@@ -747,10 +749,10 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
     'title', 'From a phone photo to a filed record in\nfour steps.'
   ), 6),
   ('home', 'steps', 'en', JSON_ARRAY(
-    JSON_OBJECT('number', '01', 'icon', 'UploadCloud', 'title', 'Upload', 'description', 'Drag in PDFs or photos. Keep originals protected.'),
-    JSON_OBJECT('number', '02', 'icon', 'ScanText', 'title', 'Understand', 'description', 'OCR reads dates, names and document identifiers.'),
-    JSON_OBJECT('number', '03', 'icon', 'FolderOpen', 'title', 'Organize', 'description', 'Use categories, tags, folders and linked documents.'),
-    JSON_OBJECT('number', '04', 'icon', 'Share2', 'title', 'Remember and share', 'description', 'Get expiry reminders and send controlled links.')
+    JSON_OBJECT('number', '01', 'icon', 'UploadCloud', 'title', 'Upload', 'description', 'Drag in PDFs or photos. Files are encrypted before they are stored.'),
+    JSON_OBJECT('number', '02', 'icon', 'ScanText', 'title', 'Scan and extract', 'description', 'Automatic field extraction is on the way — files are already encrypted and filed today.', 'badge', 'Coming soon'),
+    JSON_OBJECT('number', '03', 'icon', 'FolderOpen', 'title', 'Organize', 'description', 'Use categories, search and versions to keep every copy in order.'),
+    JSON_OBJECT('number', '04', 'icon', 'Share2', 'title', 'Remember and share', 'description', 'Get expiry reminders and send controlled, revocable links.')
   ), 7),
   ('home', 'categories_header', 'en', JSON_OBJECT(
     'eyebrow', 'Made for real paperwork',
@@ -778,7 +780,7 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
   ), 11),
   ('home', 'security', 'en', JSON_ARRAY(
     JSON_OBJECT('title', 'Encryption at rest', 'description', 'Files are encrypted before being written to object storage.'),
-    JSON_OBJECT('title', 'Masked identifiers', 'description', 'Sensitive OCR fields remain masked in list views.'),
+    JSON_OBJECT('title', 'Encrypted downloads', 'description', 'Files are decrypted only for an owner or a valid share link.'),
     JSON_OBJECT('title', 'Controlled sharing', 'description', 'Links support passwords, access limits and expiry.')
   ), 12),
   ('home', 'security_access', 'en', JSON_OBJECT(
@@ -868,6 +870,30 @@ INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_o
     )
   ), 2);
 
+INSERT INTO site_content_blocks (page_slug, section_key, locale, content, sort_order) VALUES
+  ('home', 'roadmap', 'en', JSON_OBJECT(
+    'eyebrow', 'Product roadmap',
+    'title', 'What is live today,\nand what comes next.',
+    'description', 'We only list what actually runs in the product here. Anything still in development is labelled as coming soon so you always know what to expect.',
+    'live_label', 'Live today',
+    'live_note', 'Shipped and working in your vault',
+    'soon_label', 'Coming soon',
+    'soon_note', 'In development — not available yet',
+    'available', JSON_ARRAY(
+      JSON_OBJECT('title', 'Encrypted vault', 'description', 'AES-256 encryption before anything reaches storage, plus encrypted downloads.'),
+      JSON_OBJECT('title', 'Categories, search and trash', 'description', 'Folder-style categories, filters, soft delete and one-click restore.'),
+      JSON_OBJECT('title', 'Expiry reminders', 'description', 'Email reminders 14 days, 7 days and 1 day before a document expires.'),
+      JSON_OBJECT('title', 'Controlled share links', 'description', 'Password, expiry, view limit, download and print switches, revoke any time.'),
+      JSON_OBJECT('title', 'Version history', 'description', 'Every upload, edit and restore becomes a restorable version.'),
+      JSON_OBJECT('title', 'In-browser editing', 'description', 'Edit text, Markdown, Word and Excel files without leaving the vault.')
+    ),
+    'upcoming', JSON_ARRAY(
+      JSON_OBJECT('icon', 'ScanText', 'title', 'OCR and field extraction', 'description', 'Read scanned passports, marksheets and bills, then autofill dates and identifiers.', 'status', 'Next release'),
+      JSON_OBJECT('icon', 'FileSignature', 'title', 'E-signatures and redaction', 'description', 'Sign a document in the vault and black out fields before sharing.', 'status', 'Planned'),
+      JSON_OBJECT('icon', 'Smartphone', 'title', 'Mobile app with scan capture', 'description', 'Photograph a document on your phone and file it straight into the right category.', 'status', 'Planned')
+    )
+  ), 19);
+
 INSERT INTO site_navigation (location, label, url, sort_order, is_active) VALUES
   ('header', 'Features', '/#features', 1, TRUE),
   ('header', 'Security', '/#security', 2, TRUE),
@@ -881,8 +907,8 @@ INSERT INTO site_navigation (location, label, url, sort_order, is_active) VALUES
   ('footer', 'System states', '/states', 5, TRUE);
 
 INSERT INTO landing_features (icon, eyebrow, title, description, sort_order, is_active) VALUES
-  ('UploadCloud', 'Capture', 'Upload once. Find it anywhere.', 'Add documents in seconds with secure cloud storage and OCR.', 1, TRUE),
-  ('ScanText', 'Understand', 'OCR that reads the details.', 'Extract expiry dates and important metadata automatically.', 2, TRUE),
+  ('UploadCloud', 'Capture', 'Upload once. Find it anywhere.', 'Add documents in seconds with encrypted cloud storage.', 1, TRUE),
+  ('FileText', 'Versioned', 'Every edit is a draft you can undo.', 'Each change is saved as a new version, so earlier copies stay restorable.', 2, TRUE),
   ('FolderOpen', 'Organize', 'A place for every document.', 'Organize with categories, tags, search, and linked records.', 3, TRUE),
   ('Bell', 'Remember', 'Renewals without the scramble.', 'Receive reminders before passports, policies, and certificates expire.', 4, TRUE),
   ('ShieldCheck', 'Protect', 'Private by design.', 'Encrypted storage and fine-grained access keep files controlled.', 5, TRUE);
@@ -891,6 +917,6 @@ INSERT INTO landing_faqs (question, answer, sort_order, is_active) VALUES
   ('Is DocVault secure?', 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', 1, TRUE),
   ('How much storage is included?', 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', 2, TRUE),
   ('Can I share documents securely?', 'Yes. Create password-protected links or access codes with expiry and view limits.', 3, TRUE),
-  ('Does DocVault read documents?', 'OCR can extract supported text and metadata for review before saving.', 4, TRUE);
+  ('Does DocVault read documents?', 'Not yet. OCR and automatic field extraction are in development and labelled as coming soon; today DocVault previews text-based files and lets you edit supported documents.', 4, TRUE);
 
 
