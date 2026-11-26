@@ -351,6 +351,19 @@ class TeamDocumentUpdate(BaseModel):
     members: list[TeamDocumentMemberIn] | None = None
 
 
+class TeamDocumentBulkItem(BaseModel):
+    document_public_id: str = Field(min_length=4, max_length=40)
+    permission: TeamDocPermission = "view"
+
+
+class TeamDocumentsBulkIn(BaseModel):
+    """Share several documents with the team in one request."""
+
+    documents: list[TeamDocumentBulkItem] = Field(min_length=1, max_length=50)
+    # Omitted or empty = the whole team. Otherwise only these members see them.
+    members: list[TeamDocumentMemberIn] | None = None
+
+
 # ---------------------------------------------------------------------------
 # Comments
 # ---------------------------------------------------------------------------

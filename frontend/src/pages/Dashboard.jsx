@@ -16,11 +16,11 @@ import {
   Users,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
-import { members } from '../data'
 import { dashboardApi } from '../lib/authApi'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { teamsApi } from '../lib/teamsApi'
 import { firstName, useSession } from '../lib/session'
-import { formatBytes, formatDate, formatNumber, relativeTime } from '../lib/format'
+import { formatBytes, formatDate, formatNumber, initials, relativeTime } from '../lib/format'
 
 const categoryIcons = {
   identity: ImageIcon,
@@ -51,6 +51,8 @@ export default function Dashboard() {
   const [summary, setSummary] = useState(null)
   const [documents, setDocuments] = useState([])
   const [activity, setActivity] = useState(null)
+  const [team, setTeam] = useState(null)
+  const [teamReady, setTeamReady] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -73,6 +75,20 @@ export default function Dashboard() {
       })
       .catch(() => {
         if (active) setActivity([])
+      })
+    teamsApi
+      .list()
+      .then((rows) => {
+        const first = Array.isArray(rows) ? rows[0] : null
+        if (!first) return null
+        return teamsApi.get(first.public_id)
+      })
+      .then((detail) => {
+        if (active && detail) setTeam(detail)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setTeamReady(true)
       })
     return () => {
       active = false
@@ -258,26 +274,43 @@ export default function Dashboard() {
           <section className="panel dash-team-panel">
             <div className="panel-head">
               <span className="panel-title">
-                <Users size={14} /> Team
+                <Users size={14} /> {team ? team.team.name : 'Team'}
               </span>
               <Link to="/app/team" className="panel-link">
                 Manage <ArrowRight size={12} />
               </Link>
             </div>
-            <div className="dash-team-list">
-              {members.slice(0, 4).map((member) => (
-                <Link to="/app/team" className="dash-team-row" key={member.id}>
-                  <span className={`avatar small ${member.color}`}>{member.initials}</span>
-                  <span className="dash-team-copy">
-                    <strong>{member.name}</strong>
-                    <small>{member.email}</small>
-                  </span>
-                  <span className={`member-status ${member.status === 'Pending' ? 'pending' : ''}`}>
-                    {member.role}
-                  </span>
-                </Link>
-              ))}
-            </div>
+            {!teamReady ? (
+              <p className="empty-note">Loading your team…</p>
+            ) : !team ? (
+              <p className="empty-note">
+                No team yet. Create one to share documents with the people you work with.
+              </p>
+            ) : (
+              <div className="dash-team-list">
+                {team.members.slice(0, 4).map((member) => (
+                  <Link to="/app/team" className="dash-team-row" key={member.id}>
+                    <span className="avatar small">{initials(member.name)}</span>
+                    <span className="dash-team-copy">
+                      <strong>
+                        {member.name}
+                        {member.is_me ? ' (you)' : ''}
+                      </strong>
+                      <small>{member.email}</small>
+                    </span>
+                    <span
+                      className={`member-status ${member.status === 'pending' ? 'pending' : ''}`}
+                    >
+                      {member.status === 'pending'
+                        ? 'Pending'
+                        : member.role === 'owner'
+                          ? 'Owner'
+                          : member.role.charAt(0).toUpperCase() + member.role.slice(1)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
             <Link to="/app/team" className="btn btn-white btn-sm dash-team-cta">
               <Users size={13} /> Open team workspace
             </Link>

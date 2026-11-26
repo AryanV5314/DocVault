@@ -66,6 +66,11 @@ export const teamsApi = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  shareDocuments: (teamId, payload) =>
+    request(`${teamPath(teamId)}/documents/bulk`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   updateDocument: (teamId, documentPublicId, payload) =>
     request(`${teamPath(teamId)}/documents/${encodeURIComponent(documentPublicId)}`, {
       method: 'PATCH',

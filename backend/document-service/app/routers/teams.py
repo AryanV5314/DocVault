@@ -22,14 +22,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from shared import mailer
-from shared.config import settings
 from shared.database import get_db
 from shared.models import (
     Document,
     DocumentCategory,
     DocumentComment,
     DocumentFile,
+    Notification,
     Team,
     TeamDocument,
     TeamDocumentShare,
@@ -49,6 +48,7 @@ from ..schemas import (
     TeamDocumentMemberOut,
     TeamDocumentOut,
     TeamDocumentUpdate,
+    TeamDocumentsBulkIn,
     TeamMemberOut,
     TeamSummary,
     TeamUpdate,
@@ -108,6 +108,30 @@ def _matrix() -> list[PermissionRow]:
     ]
 
 
+def _notify(
+    db: Session,
+    user_id: int,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    link_url: str = "/app/team",
+) -> None:
+    """Queue one in-app notification; the caller commits."""
+
+    db.add(
+        Notification(
+            user_id=int(user_id),
+            kind=kind,
+            title=title,
+            body=body,
+            link_url=link_url,
+            is_read=False,
+            created_at=utcnow(),
+        )
+    )
+
+
 def _claim_invites(db: Session, user: User) -> None:
     """Turn pending invitations for this email into active memberships."""
 
@@ -123,11 +147,33 @@ def _claim_invites(db: Session, user: User) -> None:
     if not rows:
         return
     now = utcnow()
+    teams = {
+        int(team.id): team
+        for team in db.scalars(select(Team).where(Team.id.in_({int(row.team_id) for row in rows})))
+    }
+    inviter_ids = {int(row.invited_by) for row in rows if row.invited_by}
+    inviters = {
+        int(account.id): account
+        for account in db.scalars(select(User).where(User.id.in_(inviter_ids)))
+    } if inviter_ids else {}
     for row in rows:
         row.user_id = int(user.id)
         row.status = "active"
         row.name = user.display_name or user.name
         row.joined_at = now
+        team = teams.get(int(row.team_id))
+        inviter = inviters.get(int(row.invited_by)) if row.invited_by else None
+        _notify(
+            db,
+            int(user.id),
+            kind="team_invite",
+            title=f"You joined {team.name if team else 'a team'}",
+            body=(
+                f"{_display_name(inviter)} invited you as "
+                f"{_ROLE_LABEL.get(row.role, row.role)}. "
+                "Open Team to see the documents shared with you."
+            ),
+        )
     db.commit()
 
 
@@ -506,20 +552,20 @@ def invite_member(
         joined_at=now if account else None,
     )
     db.add(row)
+    if account is not None:
+        _notify(
+            db,
+            int(account.id),
+            kind="team_invite",
+            title=f"You were added to {team.name}",
+            body=(
+                f"{_display_name(user)} added you as "
+                f"{_ROLE_LABEL.get(payload.role, payload.role)}. "
+                "Open Team to see the documents shared with you."
+            ),
+        )
     db.commit()
     db.refresh(row)
-
-    subject = f"{_display_name(user)} invited you to {team.name} on DocVault"
-    text = (
-        f"{_display_name(user)} invited you to the {team.name} team as "
-        f"{_ROLE_LABEL.get(payload.role, payload.role)}.\n\n"
-        f"Open {settings.frontend_base_url.rstrip('/')}/app/team to see the team "
-        "and the documents shared with it.\n"
-    )
-    try:
-        mailer.send_email(to=payload.email, subject=subject, text=text)
-    except Exception:  # pragma: no cover - delivery is best effort
-        pass
 
     return TeamMemberOut(
         id=int(row.id),
@@ -720,6 +766,68 @@ def share_document(
         if row.document_public_id == doc.public_id:
             return row
     raise HTTPException(status_code=500, detail="Could not share that document.")
+
+
+@router.post(
+    "/{team_public_id}/documents/bulk",
+    response_model=list[TeamDocumentOut],
+    status_code=status.HTTP_201_CREATED,
+)
+def share_documents(
+    team_public_id: str,
+    payload: TeamDocumentsBulkIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[TeamDocumentOut]:
+    """Share several documents with the same people and permissions."""
+
+    team, member = _team_access(db, user, team_public_id, minimum=2)
+    level = _role_level(member.role)
+    if level < 3 and any(item.permission == "manage" for item in payload.documents):
+        raise HTTPException(
+            status_code=403,
+            detail="Only team admins can grant manage permission.",
+        )
+    grants = _grant_members(db, team, payload.members) if payload.members else []
+    now = utcnow()
+    public_ids: list[str] = []
+    seen: set[str] = set()
+    for item in payload.documents:
+        if item.document_public_id in seen:
+            continue
+        seen.add(item.document_public_id)
+        doc = _owned_document(db, user, item.document_public_id)
+        shared = db.scalar(
+            select(TeamDocument).where(
+                TeamDocument.team_id == int(team.id),
+                TeamDocument.document_id == int(doc.id),
+            )
+        )
+        if shared is None:
+            shared = TeamDocument(
+                team_id=int(team.id),
+                document_id=int(doc.id),
+                permission=item.permission,
+                added_by=int(user.id),
+                created_at=now,
+            )
+            db.add(shared)
+            db.flush()
+        else:
+            shared.permission = item.permission
+        _replace_grants(db, shared, grants, level)
+        public_ids.append(doc.public_id)
+    db.commit()
+    by_id = {
+        row.document_public_id: row
+        for row in _document_rows(db, int(team.id), member)
+    }
+    missing = [public_id for public_id in public_ids if public_id not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=500, detail="Some documents could not be shared."
+        )
+    return [by_id[public_id] for public_id in public_ids]
 
 
 def _team_document(
