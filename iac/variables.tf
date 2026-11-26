@@ -78,9 +78,9 @@ variable "force_delete_repositories" {
 }
 
 variable "create_ci_iam_user" {
-  description = "Create a least-privilege IAM user for GitHub Actions AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY."
+  description = "Create a least-privilege IAM user for GitHub Actions AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY. Set to false if the user already exists manually."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "ci_iam_user_name" {

@@ -10,7 +10,7 @@ untagged_expire_days      = 7
 force_delete_repositories = false
 
 # CI IAM user for GitHub Actions (AWS_ACCESS_KEY_ID & AWS_SECRET_ACCESS_KEY)
-create_ci_iam_user   = true
+create_ci_iam_user   = false
 ci_iam_user_name     = "docvault-github-ci"
 create_ci_access_key = false
 

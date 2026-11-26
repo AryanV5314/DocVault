@@ -26,17 +26,9 @@ In your repository: **Settings → Secrets and variables → Actions → Secrets
 | `AWS_ACCESS_KEY_ID` | Access key for IAM user `docvault-github-ci` |
 | `AWS_SECRET_ACCESS_KEY` | Secret key for the same IAM user |
 
-> **IAM user already exists?** If you created `docvault-github-ci` manually in AWS IAM (as shown above), Terraform will fail with `EntityAlreadyExists` when it tries to create the same user. Choose one of the following:
-> - **Option A (recommended):** Keep your manually created user and tell Terraform to skip user creation. Create `iac/terraform.tfvars` with:
->   ```hcl
->   create_ci_iam_user = false
->   ```
->   Then manually attach the least-privilege policy `docvault-ci-ecr-push` to your existing user in the AWS IAM Console (IAM → Users → `docvault-github-ci` → Add permissions → Attach policies → select `docvault-ci-ecr-push`).
-> - **Option B:** Change the Terraform-managed user name. In `iac/terraform.tfvars`:
->   ```hcl
->   ci_iam_user_name = "docvault-github-ci-tf"
->   ```
->   Then update your GitHub secret `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` to the new user's access key.
+> **IAM user already exists?** If you created `docvault-github-ci` manually in AWS IAM (as shown above), Terraform will fail with `EntityAlreadyExists` when it tries to create the same user. By default `create_ci_iam_user = false`, so Terraform skips user creation entirely. Choose one of the following:
+> - **Option A (current default):** Keep your manually created user. Terraform will skip user creation (`create_ci_iam_user = false`). Then manually attach the least-privilege policy `docvault-ci-ecr-push` to your existing user in the AWS IAM Console (IAM → Users → `docvault-github-ci` → Add permissions → Attach policies → select `docvault-ci-ecr-push`).
+> - **Option B:** If you want Terraform to create the IAM user, set `create_ci_iam_user = true` in `iac/terraform.tfvars` and use a different user name (or delete the manual user first). Then update your GitHub secret `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` to the new user's access key.
 
 ### Optional GitHub variables
 Only add if you change the defaults (**Settings → Secrets and variables → Actions → Variables**):

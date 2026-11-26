@@ -20,9 +20,9 @@ variable "allow_create_repository" {
 }
 
 variable "create_iam_user" {
-  description = "Create a dedicated IAM user for GitHub Actions static credentials."
+  description = "Create a dedicated IAM user for GitHub Actions static credentials. Set to false if the user already exists manually."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "iam_user_name" {
