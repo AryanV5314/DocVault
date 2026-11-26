@@ -55,9 +55,9 @@ RUN groupadd --system app \
     && mkdir -p /srv/storage \
     && chown app:app /srv/storage
 
-# Upgrade only OpenSSL, libssl3t64 and libzstd1 to remediate base-image CVEs
+# Apply OS security patches so base-image CVEs (OpenSSL, libzstd1, and all other OS packages) are remediated
 RUN DEBIAN_FRONTEND=noninteractive apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install --only-upgrade -y openssl libssl3t64 libzstd1 \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder --chown=app:app /opt/venv /opt/venv
