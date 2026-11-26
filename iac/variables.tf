@@ -72,9 +72,9 @@ variable "untagged_expire_days" {
 }
 
 variable "force_delete_repositories" {
-  description = "Allow Terraform destroy to remove non-empty ECR repositories."
+  description = "Allow Terraform destroy to remove non-empty ECR repositories. Destroy is manual-only, so default is true to delete images inside repos before destroying them."
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "create_ci_iam_user" {

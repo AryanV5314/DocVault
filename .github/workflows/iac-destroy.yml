@@ -5,9 +5,11 @@ name: IaC Destroy (Terraform Destroy)
 # accidentally by a branch push or pull request.
 #
 # Safety:
-#   - force_delete=false (default): destroy FAILS if any ECR repository still
-#     contains images, preventing accidental data loss.
-#   - force_delete=true: allows destroying non-empty repositories.
+#   - force_delete=true (default): destroy deletes all images inside ECR
+#     repositories before destroying them. Destroy is manual-only (workflow_dispatch),
+#     so this is safe — you must explicitly click "Run workflow" to trigger it.
+#   - force_delete=false: destroy FAILS if any ECR repository still contains
+#     images, preventing accidental data loss.
 
 on:
   workflow_dispatch:
@@ -15,7 +17,7 @@ on:
       force_delete:
         description: "Allow destroying non-empty ECR repositories (force_delete_repositories=true)"
         type: boolean
-        default: false
+        default: true
         required: false
 
 permissions:
