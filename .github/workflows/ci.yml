@@ -187,6 +187,14 @@ jobs:
         if: matrix.is_nginx
         run: docker run --rm docvault-${{ matrix.service }}:${{ github.sha }} nginx -t
 
+      - name: Cache Trivy vulnerability database
+        uses: actions/cache@v4
+        with:
+          path: /tmp/trivy-cache
+          key: trivy-db-${{ runner.os }}-${{ github.job }}-${{ github.sha }}
+          restore-keys: |
+            trivy-db-${{ runner.os }}-${{ github.job }}-
+
       - name: Scan Docker image for HIGH/CRITICAL CVEs (Trivy)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -195,6 +203,7 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
+          cache-dir: /tmp/trivy-cache
 
       - name: Configure AWS credentials
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -217,8 +226,6 @@ jobs:
           IMAGE_TAG: ${{ github.sha }}
         run: |
           set -euo pipefail
-          aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" >/dev/null 2>&1 || \
-            aws ecr create-repository --repository-name "$ECR_REPOSITORY" --image-scanning-configuration scanOnPush=true >/dev/null
           docker tag "docvault-${{ matrix.service }}:${IMAGE_TAG}" "${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
           docker tag "docvault-${{ matrix.service }}:${IMAGE_TAG}" "${ECR_REGISTRY}/${ECR_REPOSITORY}:latest"
           docker push "${ECR_REGISTRY}/${ECR_REPOSITORY}:${IMAGE_TAG}"
