@@ -689,6 +689,19 @@ class ContactMessage(Base):
     __table_args__ = (Index("idx_contact_messages_created", "created_at"),)
 
 
+class RateLimit(Base):
+    """Fixed-window counters shared by every service instance."""
+
+    __tablename__ = "rate_limits"
+
+    scope = Column(String(40), primary_key=True)
+    subject_hash = Column(String(64), primary_key=True)
+    window_start = Column(DateTime, primary_key=True)
+    hits = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (Index("idx_rate_limits_window", "window_start"),)
+
+
 class Notification(Base):
     """An in-app alert for one account.
 

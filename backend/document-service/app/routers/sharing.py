@@ -25,6 +25,8 @@ from sqlalchemy.orm import Session
 from shared.config import settings
 from shared.database import get_db
 from shared.models import AuditEvent, Document, DocumentCategory, DocumentFile, SharedLink, User
+from shared.ratelimit import clear as clear_rate_limit
+from shared.ratelimit import hit as rate_limit_hit
 from shared.security import get_current_user, hash_password, utcnow, verify_password
 
 from .. import extract, filetypes, storage
@@ -44,11 +46,9 @@ public_router = APIRouter(prefix="/api/public/shares", tags=["public-shares"])
 _ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _STATUSES = {"active", "inactive", "expired", "revoked", "exhausted"}
 
-# In-process throttle for share-password guesses. Multi-worker deployments get
-# a per-worker window, which is still enough to defeat scripted guessing.
+# Shared, database-backed throttle for share-password guesses.
 _UNLOCK_WINDOW_SECONDS = 300
 _UNLOCK_MAX_FAILURES = 10
-_unlock_failures: dict[str, list[float]] = {}
 
 
 def _audit(db: Session, user_id: int, action: str) -> None:
@@ -63,18 +63,15 @@ def _audit(db: Session, user_id: int, action: str) -> None:
 
 
 def _throttle_unlock(token: str) -> None:
-    now = time.time()
-    recent = [
-        stamp
-        for stamp in _unlock_failures.get(token, [])
-        if now - stamp < _UNLOCK_WINDOW_SECONDS
-    ]
-    if len(recent) >= _UNLOCK_MAX_FAILURES:
+    if not rate_limit_hit(
+        f"share-unlock:{token}",
+        limit=_UNLOCK_MAX_FAILURES,
+        window_seconds=_UNLOCK_WINDOW_SECONDS,
+    ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many password attempts. Try again in a few minutes.",
         )
-    _unlock_failures[token] = recent
 
 
 # ---------------------------------------------------------------------------
@@ -530,12 +527,11 @@ def unlock_share(
     if share.password_hash and not verify_password(
         payload.password, share.password_hash
     ):
-        _unlock_failures.setdefault(token, []).append(time.time())
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="That password is not correct.",
         )
-    _unlock_failures.pop(token, None)
+    clear_rate_limit(f"share-unlock:{token}")
     return UnlockOut(
         access_token=_issue_access_token(share),
         expires_in=settings.share_access_token_minutes * 60,

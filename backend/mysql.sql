@@ -129,6 +129,15 @@ CREATE TABLE contact_messages (
   INDEX idx_contact_messages_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE rate_limits (
+  scope VARCHAR(40) NOT NULL,
+  subject_hash CHAR(64) NOT NULL,
+  window_start DATETIME NOT NULL,
+  hits INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (scope, subject_hash, window_start),
+  INDEX idx_rate_limits_window (window_start)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE notifications (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,

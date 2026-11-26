@@ -8,6 +8,7 @@ automation, but the browser console always uses a real admin login.
 
 from __future__ import annotations
 
+import ipaddress
 import secrets
 from dataclasses import dataclass
 from datetime import timedelta
@@ -64,6 +65,18 @@ def _client_ip(request: Request) -> str | None:
     if forwarded:
         return forwarded.split(",", 1)[0].strip()[:45]
     return request.client.host[:45] if request.client else None
+
+
+def _is_internal_ip(value: str | None) -> bool:
+    """Break-glass keys are only accepted from the host or a private network."""
+
+    if not value:
+        return False
+    try:
+        address = ipaddress.ip_address(value)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_private
 
 
 def _login_locked(db: Session, email: str) -> bool:
@@ -146,6 +159,11 @@ def get_admin_context(
 
     # Break-glass access for internal scripts. Browser sessions never use this.
     if x_admin_key and not authorization:
+        if not _is_internal_ip(_client_ip(request)):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="The admin API key is only accepted from an internal address.",
+            )
         if not settings.admin_break_glass_enabled:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -247,7 +265,7 @@ def login(
 ) -> AdminLoginOut:
     email = payload.email.strip().lower()
     if _login_locked(db, email):
-        _audit(db, "admin.login", "locked", None)
+        _audit(db, "admin.login", "denied", None)
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,

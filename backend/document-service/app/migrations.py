@@ -18,6 +18,7 @@ from shared.models import (
     DocumentFile,
     DocumentReminder,
     DocumentVersion,
+    RateLimit,
     SharedLink,
     Team,
     TeamDocument,
@@ -52,6 +53,7 @@ def ensure_schema(engine: Engine) -> None:
             TeamDocument.__table__,
             TeamDocumentShare.__table__,
             DocumentComment.__table__,
+            RateLimit.__table__,
         ],
     )
 
