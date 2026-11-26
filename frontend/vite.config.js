@@ -14,6 +14,7 @@ export default defineConfig({
       '/api/onboarding': 'http://localhost:8003',
       '/api/dashboard': 'http://localhost:8003',
       '/api/security': 'http://localhost:8003',
+      '/api/notifications': 'http://localhost:8003',
       '/api/documents': 'http://localhost:8004',
       '/api/shares': 'http://localhost:8004',
       '/api/public': 'http://localhost:8004',

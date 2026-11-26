@@ -23,6 +23,7 @@ from shared.models import (
     Base,
     ContactMessage,
     LoginAttempt,
+    Notification,
     PasswordResetToken,
     Session as UserSession,
     UserOnboarding,
@@ -33,6 +34,7 @@ from .routers.account import router as account_router
 from .routers.auth import router as auth_router
 from .routers.contact import router as contact_router
 from .routers.dashboard import router as dashboard_router
+from .routers.notifications import router as notifications_router
 from .routers.onboarding import router as onboarding_router
 from .routers.security import router as security_router
 from .routers.vault import router as vault_router
@@ -57,6 +59,7 @@ async def lifespan(_: FastAPI):
         UserSecuritySettings.__table__,
         UserVault.__table__,
         ContactMessage.__table__,
+        Notification.__table__,
     ]
     try:
         Base.metadata.create_all(bind=engine, tables=tables)
@@ -112,6 +115,7 @@ app.include_router(onboarding_router)
 app.include_router(dashboard_router)
 app.include_router(security_router)
 app.include_router(vault_router)
+app.include_router(notifications_router)
 
 
 @app.get("/health", tags=["health"])

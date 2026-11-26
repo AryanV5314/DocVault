@@ -689,6 +689,27 @@ class ContactMessage(Base):
     __table_args__ = (Index("idx_contact_messages_created", "created_at"),)
 
 
+class Notification(Base):
+    """An in-app alert for one account.
+
+    Team invitations are delivered here instead of email, so the invited
+    person reads them at /app/notifications after signing in.
+    """
+
+    __tablename__ = "notifications"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    user_id = Column(BigInteger, nullable=False)
+    kind = Column(String(40), nullable=False, default="system")
+    title = Column(String(190), nullable=False)
+    body = Column(Text)
+    link_url = Column(String(500))
+    is_read = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
+
+    __table_args__ = (Index("idx_notifications_user", "user_id", "created_at"),)
+
+
 class UserVault(Base):
     __tablename__ = "user_vaults"
 

@@ -1,50 +1,133 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle,
+  Check,
   Clock,
   Eye,
-  Link2,
-  ScanText,
-  Shield,
-  Check,
-  SlidersHorizontal,
   Moon,
+  Shield,
+  SlidersHorizontal,
+  Users,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
-import { notifications as seed } from '../data'
+import { notificationsApi } from '../lib/notificationsApi'
+import { relativeTime } from '../lib/format'
 import { useUI } from '../ui'
 
-const iconMap = { alert: AlertTriangle, clock: Clock, eye: Eye, link: Link2, scan: ScanText, shield: Shield }
+const iconMap = {
+  team_invite: Users,
+  expiry: Clock,
+  share: Eye,
+  security: Shield,
+  system: SlidersHorizontal,
+}
 
-const categories = [
-  { label: 'All', count: '5 new', dot: null },
-  { label: 'Expiry', count: 2, dot: 'amber' },
-  { label: 'Share access', count: 2, dot: 'dark' },
-  { label: 'Security alerts', count: 1, dot: 'red' },
-  { label: 'System', count: 0, dot: 'green' },
-]
+const toneMap = {
+  team_invite: 'dark',
+  expiry: 'amber',
+  share: 'dark',
+  security: 'red',
+  system: '',
+}
 
 const prefRows = [
   { name: 'Expiry reminders', sub: '30, 15 and 7 days before', def: [true, true, true] },
+  { name: 'Team invitations', sub: 'Invites and new team members', def: [false, false, true] },
   { name: 'Share access', sub: 'When a link or code is used', def: [false, true, true] },
   { name: 'Security alerts', sub: 'New devices, failed logins', def: [false, false, false] },
-  { name: 'System', sub: 'OCR done, storage nearly full', def: [false, false, true] },
 ]
+
+function dayGroup(value) {
+  if (!value) return 'Earlier'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Earlier'
+  const now = new Date()
+  const start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const then = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  const days = Math.round((start - then) / 86400000)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return 'Earlier'
+}
 
 export default function Notifications() {
   const { notify } = useUI()
+  const navigate = useNavigate()
+  const [items, setItems] = useState([])
+  const [unread, setUnread] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
   const [filter, setFilter] = useState('All')
-  const [read, setRead] = useState(false)
-  const [prefs, setPrefs] = useState(prefRows.map((r) => r.def))
+  const [prefs, setPrefs] = useState(prefRows.map((row) => row.def))
 
-  const items = seed.filter((n) => {
-    if (filter === 'All' || filter === 'Unread') return true
-    if (filter === 'Expiry') return n.icon === 'clock'
-    if (filter === 'Share access') return n.icon === 'eye' || n.icon === 'link'
-    if (filter === 'Security alerts') return n.icon === 'alert'
-    if (filter === 'System') return n.icon === 'scan' || n.icon === 'shield'
-    return true
+  useEffect(() => {
+    let active = true
+    notificationsApi
+      .list()
+      .then((data) => {
+        if (!active) return
+        setItems(Array.isArray(data?.items) ? data.items : [])
+        setUnread(Number(data?.unread) || 0)
+      })
+      .catch((err) => {
+        if (active) setError(err.message || 'Could not load your notifications.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const counts = useMemo(() => {
+    const teamInvites = items.filter((item) => item.kind === 'team_invite').length
+    const security = items.filter((item) => item.kind === 'security').length
+    return {
+      All: items.length,
+      Unread: unread,
+      'Team invitations': teamInvites,
+      Security: security,
+      System: items.length - teamInvites - security,
+    }
+  }, [items, unread])
+
+  const categories = [
+    { label: 'All', dot: null },
+    { label: 'Team invitations', dot: 'dark' },
+    { label: 'Security', dot: 'red' },
+    { label: 'System', dot: 'green' },
+  ]
+
+  const visible = items.filter((item) => {
+    if (filter === 'All') return true
+    if (filter === 'Unread') return !item.is_read
+    if (filter === 'Team invitations') return item.kind === 'team_invite'
+    if (filter === 'Security') return item.kind === 'security'
+    return item.kind !== 'team_invite' && item.kind !== 'security'
   })
+
+  async function markAllRead() {
+    try {
+      await notificationsApi.markAllRead()
+      setItems((rows) => rows.map((row) => ({ ...row, is_read: true })))
+      setUnread(0)
+      notify('All notifications marked read')
+    } catch (err) {
+      notify(err.message || 'Could not mark notifications read.')
+    }
+  }
+
+  async function openItem(item) {
+    if (!item.is_read) {
+      setItems((rows) =>
+        rows.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)),
+      )
+      setUnread((value) => Math.max(0, value - 1))
+      notificationsApi.markRead(item.id).catch(() => {})
+    }
+    if (item.link_url) navigate(item.link_url)
+  }
 
   let lastGroup = ''
 
@@ -53,13 +136,24 @@ export default function Notifications() {
       <div className="page-head">
         <div>
           <h1 className="page-title">Notifications</h1>
-          <p className="page-sub">5 unread · alerts about expiries, shared links and your account.</p>
+          <p className="page-sub">
+            {loading
+              ? 'Loading your notifications…'
+              : `${unread} unread · team invitations and account alerts.`}
+          </p>
         </div>
         <div className="page-actions">
-          <button className="btn btn-white" onClick={() => { setRead(true); notify('All notifications marked read') }}>
+          <button
+            className="btn btn-white"
+            onClick={markAllRead}
+            disabled={unread === 0}
+          >
             <Check size={14} /> Mark all read
           </button>
-          <button className="btn btn-white" onClick={() => notify('Notification preferences saved')}>
+          <button
+            className="btn btn-white"
+            onClick={() => notify('Notification preferences saved')}
+          >
             <SlidersHorizontal size={14} /> Preferences
           </button>
         </div>
@@ -67,82 +161,77 @@ export default function Notifications() {
 
       <div className="notif-layout">
         <aside className="panel notif-filters">
-          <button
-            className={`notif-filter ${filter === 'All' ? 'active' : ''}`}
-            onClick={() => setFilter('All')}
-          >
-            <span>All</span>
-            <span className="filter-badge">5 new</span>
-          </button>
-          <button
-            className={`notif-filter ${filter === 'Unread' ? 'active' : ''}`}
-            onClick={() => setFilter('Unread')}
-          >
-            <span>Unread</span>
-            <span className="count">5</span>
-          </button>
-          <div className="divider" style={{ margin: '12px 0' }} />
-          {categories.slice(1).map((c) => (
-            <button
-              key={c.label}
-              className={`notif-filter ${filter === c.label ? 'active' : ''}`}
-              onClick={() => setFilter(c.label)}
-            >
-              <span className="notif-cat">
-                <span className="dot" style={{ background: c.dot === 'dark' ? 'var(--ink)' : `var(--${c.dot})` }} />
-                {c.label}
-              </span>
-              <span className="count">{c.count}</span>
-            </button>
+          {categories.map((category, index) => (
+            <div key={category.label}>
+              {index === 1 && <div className="divider" style={{ margin: '12px 0' }} />}
+              <button
+                className={`notif-filter ${filter === category.label ? 'active' : ''}`}
+                onClick={() => setFilter(category.label)}
+              >
+                <span className="notif-cat">
+                  {category.dot && (
+                    <span
+                      className="dot"
+                      style={{
+                        background: category.dot === 'dark' ? 'var(--ink)' : `var(--${category.dot})`,
+                      }}
+                    />
+                  )}
+                  {category.label}
+                </span>
+                <span className="count">{counts[category.label] || 0}</span>
+              </button>
+            </div>
           ))}
         </aside>
 
         <section className="panel notif-feed">
-          {items.map((n, i) => {
-            const Icon = iconMap[n.icon]
-            const showGroup = n.group !== lastGroup
-            lastGroup = n.group
-            return (
-              <div key={i}>
-                {showGroup && <div className="notif-group eyebrow">{n.group}</div>}
-                <article className="notif-item">
-                  {!read && n.urgent && <span className="unread-dot" />}
-                  <span className={`notif-icon ${n.tone}`}>
-                    <Icon size={16} strokeWidth={1.7} />
-                  </span>
-                  <div className="notif-copy">
-                    <div className="notif-title-row">
-                      <strong>{n.title}</strong>
-                      <span className="notif-time">{n.time}</span>
-                    </div>
-                    <p>{n.body}</p>
-                    {n.actions.length > 0 && (
-                      <div className="notif-actions">
-                        {n.actions.map((a, idx) => (
-                          <button
-                            key={a}
-                            className={idx === 0 ? 'accent' : ''}
-                            onClick={() => {
-                              if (a.startsWith('Manage link')) window.location.href = '/app/shared'
-                              else if (a.startsWith('Open')) window.location.href = '/app/expiry'
-                              else notify(`${a} — done`)
-                            }}
-                          >
-                            {a}
-                          </button>
-                        ))}
+          {loading && <p className="empty-note">Loading notifications…</p>}
+          {!loading && error && (
+            <div className="notif-empty">
+              <Shield size={20} />
+              <strong>{error}</strong>
+              <span>Refresh the page to try again.</span>
+            </div>
+          )}
+          {!loading &&
+            !error &&
+            visible.map((item) => {
+              const Icon = iconMap[item.kind] || SlidersHorizontal
+              const group = dayGroup(item.created_at)
+              const showGroup = group !== lastGroup
+              lastGroup = group
+              return (
+                <div key={item.id}>
+                  {showGroup && <div className="notif-group eyebrow">{group}</div>}
+                  <article className={`notif-item ${item.is_read ? '' : 'unread'}`}>
+                    {!item.is_read && <span className="unread-dot" />}
+                    <span className={`notif-icon ${toneMap[item.kind] || ''}`}>
+                      <Icon size={16} strokeWidth={1.7} />
+                    </span>
+                    <div className="notif-copy">
+                      <div className="notif-title-row">
+                        <strong>{item.title}</strong>
+                        <span className="notif-time">{relativeTime(item.created_at)}</span>
                       </div>
-                    )}
-                  </div>
-                </article>
-              </div>
-            )
-          })}
-          {items.length === 0 && (
+                      {item.body && <p>{item.body}</p>}
+                      {item.link_url && (
+                        <div className="notif-actions">
+                          <button className="accent" onClick={() => openItem(item)}>
+                            Open
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                </div>
+              )
+            })}
+          {!loading && !error && visible.length === 0 && (
             <div className="notif-empty">
               <Check size={20} />
               <strong>You’re all caught up.</strong>
-              <span>New alerts will appear here.</span>
+              <span>Team invitations and account alerts will appear here.</span>
             </div>
           )}
         </section>
@@ -169,7 +258,13 @@ export default function Notifications() {
                     key={ci}
                     className={`switch sm ${on ? 'on' : ''}`}
                     onClick={() =>
-                      setPrefs((p) => p.map((r, i) => (i === ri ? r.map((v, j) => (j === ci ? !v : v)) : r)))
+                      setPrefs((current) =>
+                        current.map((values, rowIndex) =>
+                          rowIndex === ri
+                            ? values.map((value, column) => (column === ci ? !value : value))
+                            : values,
+                        ),
+                      )
                     }
                     aria-label={`${row.name} channel ${ci + 1}`}
                   />

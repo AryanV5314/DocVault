@@ -129,6 +129,20 @@ CREATE TABLE contact_messages (
   INDEX idx_contact_messages_status (status, created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE notifications (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  kind VARCHAR(40) NOT NULL DEFAULT 'system',
+  title VARCHAR(190) NOT NULL,
+  body TEXT NULL,
+  link_url VARCHAR(500) NULL,
+  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX idx_notifications_user (user_id, created_at),
+  INDEX idx_notifications_unread (user_id, is_read, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE user_security_settings (
   user_id BIGINT UNSIGNED PRIMARY KEY,
   require_2fa_for_shares BOOLEAN NOT NULL DEFAULT FALSE,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   UserPlus,
   Plus,
@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Trash2,
   Users,
+  Search,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
 import { useUI } from '../ui'
@@ -34,6 +35,7 @@ function roleLabel(role) {
 
 const ROLE_CAP = { owner: 3, admin: 3, editor: 2, viewer: 1 }
 const PERMISSION_RANK = { view: 1, edit: 2, manage: 3 }
+const PERMISSION_SHORT = { view: 'View', edit: 'Edit', manage: 'Manage' }
 
 function cappedPermission(permission, role) {
   const value = Math.min(PERMISSION_RANK[permission] || 1, ROLE_CAP[role] || 1)
@@ -54,6 +56,8 @@ export default function Team() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [confirmingRemoval, setConfirmingRemoval] = useState('')
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
   const [invite, setInvite] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
@@ -64,12 +68,15 @@ export default function Team() {
   const [newTeamName, setNewTeamName] = useState('')
   const [createError, setCreateError] = useState('')
 
+  const [teamPickerOpen, setTeamPickerOpen] = useState(false)
+  const pickerRef = useRef(null)
+
   const [shareOpen, setShareOpen] = useState(false)
-  const [shareEditing, setShareEditing] = useState(null)
+  const [shareSeed, setShareSeed] = useState(null)
   const [ownedDocs, setOwnedDocs] = useState([])
   const [ownedLoading, setOwnedLoading] = useState(false)
-  const [shareDocId, setShareDocId] = useState('')
-  const [sharePermission, setSharePermission] = useState('view')
+  const [sharePicks, setSharePicks] = useState({})
+  const [shareQuery, setShareQuery] = useState('')
   const [shareScope, setShareScope] = useState('everyone')
   const [shareGrants, setShareGrants] = useState({})
   const [shareError, setShareError] = useState('')
@@ -140,6 +147,60 @@ export default function Team() {
     () => ownedDocs.filter((doc) => !sharedIds.has(doc.public_id)),
     [ownedDocs, sharedIds],
   )
+  const shareRows = useMemo(() => {
+    if (shareSeed) {
+      return shareSeed.map((row) => ({
+        public_id: row.document_public_id,
+        name: row.name,
+        file_type: row.file_type,
+        file_size_bytes: row.file_size_bytes,
+      }))
+    }
+    return shareable.map((doc) => ({
+      public_id: doc.public_id,
+      name: doc.name,
+      file_type: doc.file_type,
+      file_size_bytes: doc.file_size_bytes,
+    }))
+  }, [shareSeed, shareable])
+  const visibleShareRows = useMemo(() => {
+    const term = shareQuery.trim().toLowerCase()
+    if (!term) return shareRows
+    return shareRows.filter((row) => row.name.toLowerCase().includes(term))
+  }, [shareRows, shareQuery])
+  const allShareRowsPicked =
+    visibleShareRows.length > 0 &&
+    visibleShareRows.every((row) => Boolean(sharePicks[row.public_id]))
+
+  function toggleAllShareRows() {
+    setSharePicks((current) => {
+      if (visibleShareRows.every((row) => current[row.public_id])) return {}
+      return Object.fromEntries(
+        visibleShareRows.map((row) => [row.public_id, current[row.public_id] || 'view']),
+      )
+    })
+  }
+
+  useEffect(() => {
+    if (!teamPickerOpen) return undefined
+
+    function onPointerDown(event) {
+      if (pickerRef.current && !pickerRef.current.contains(event.target)) {
+        setTeamPickerOpen(false)
+      }
+    }
+
+    function onKeyDown(event) {
+      if (event.key === 'Escape') setTeamPickerOpen(false)
+    }
+
+    document.addEventListener('mousedown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [teamPickerOpen])
 
   async function switchTeam(teamId) {
     if (!teamId || teamId === activeId) return
@@ -219,8 +280,8 @@ export default function Team() {
       setInviteRole('editor')
       notify(
         member.status === 'active'
-          ? `${member.name} added to the team`
-          : `Invite sent to ${email}`,
+          ? `${member.name} added to the team and notified in DocVault`
+          : `Invite saved for ${email}. They can join once they have a DocVault account with that email.`,
       )
     } catch (err) {
       setInviteError(err.message || 'The invite could not be sent.')
@@ -250,15 +311,26 @@ export default function Team() {
     }
   }
 
-  async function openShare() {
-    setShareOpen(true)
-    setShareEditing(null)
-    setShareError('')
-    setShareDocId('')
-    setSharePermission('view')
-    setShareScope('everyone')
-    setShareGrants({})
-    if (ownedDocs.length) return
+  async function deleteTeam() {
+    if (!detail || busy === 'delete') return
+    const name = detail.team.name
+    setBusy('delete')
+    setDeleteError('')
+    try {
+      await teamsApi.remove(detail.team.public_id)
+      setDeleting(false)
+      setShareOpen(false)
+      setDetail(null)
+      notify(`${name} deleted. Shared documents stay in their owners’ vaults.`)
+      await loadTeams()
+    } catch (err) {
+      setDeleteError(err.message || 'The team could not be deleted.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  async function loadOwnedDocs() {
     setOwnedLoading(true)
     try {
       const data = await documentsApi.list({ limit: 100 })
@@ -270,21 +342,38 @@ export default function Team() {
     }
   }
 
-  function editShare(row) {
+  async function openShare() {
     setShareOpen(true)
-    setShareEditing(row)
-    setShareDocId(row.document_public_id)
-    setSharePermission(row.permission)
+    setShareSeed(null)
     setShareError('')
-    if (row.shared_with_everyone) {
-      setShareScope('everyone')
-      setShareGrants({})
-      return
-    }
-    setShareScope('members')
+    setSharePicks({})
+    setShareQuery('')
+    setShareScope('everyone')
+    setShareGrants({})
+    if (ownedDocs.length) return
+    await loadOwnedDocs()
+  }
+
+  async function editShare(row) {
+    setShareOpen(true)
+    setShareSeed([row])
+    setShareError('')
+    setShareQuery('')
+    setSharePicks({ [row.document_public_id]: row.permission })
+    setShareScope(row.shared_with_everyone ? 'everyone' : 'members')
     setShareGrants(
       Object.fromEntries(row.shared_with.map((grant) => [grant.member_id, grant.permission])),
     )
+    if (!ownedDocs.length) await loadOwnedDocs()
+  }
+
+  function toggleShareDoc(documentId) {
+    setSharePicks((current) => {
+      const next = { ...current }
+      if (next[documentId]) delete next[documentId]
+      else next[documentId] = 'view'
+      return next
+    })
   }
 
   function toggleShareMember(memberId) {
@@ -297,8 +386,9 @@ export default function Team() {
   }
 
   async function submitShare() {
-    if (!shareDocId) {
-      setShareError('Choose a document to share.')
+    const picks = Object.entries(sharePicks)
+    if (picks.length === 0) {
+      setShareError('Tick at least one document to share.')
       return
     }
     const members =
@@ -315,11 +405,15 @@ export default function Team() {
     setBusy('share')
     setShareError('')
     try {
-      if (shareEditing) {
+      // A document shared by another admin cannot go through the owner-only
+      // bulk endpoint; a single update keeps their access editable.
+      const foreign = shareSeed?.find((row) => !row.is_owner)
+      if (foreign) {
+        const [documentId, permission] = picks[0]
         const updated = await teamsApi.updateDocument(
           detail.team.public_id,
-          shareEditing.document_public_id,
-          { permission: sharePermission, members },
+          documentId,
+          { permission, members },
         )
         setDetail((current) => ({
           ...current,
@@ -329,25 +423,39 @@ export default function Team() {
         }))
         notify('Document access updated')
       } else {
-        const row = await teamsApi.shareDocument(detail.team.public_id, {
-          document_public_id: shareDocId,
-          permission: sharePermission,
+        const rows = await teamsApi.shareDocuments(detail.team.public_id, {
+          documents: picks.map(([document_public_id, permission]) => ({
+            document_public_id,
+            permission,
+          })),
           members,
         })
-        setDetail((current) => ({
-          ...current,
-          team: { ...current.team, document_count: current.team.document_count + 1 },
-          documents: [row, ...current.documents],
-        }))
+        setDetail((current) => {
+          const incoming = new Map(rows.map((row) => [row.document_public_id, row]))
+          const kept = current.documents.filter(
+            (row) => !incoming.has(row.document_public_id),
+          )
+          const added = [...incoming.keys()].filter(
+            (id) => !current.documents.some((row) => row.document_public_id === id),
+          ).length
+          return {
+            ...current,
+            team: {
+              ...current.team,
+              document_count: current.team.document_count + added,
+            },
+            documents: [...rows, ...kept],
+          }
+        })
         notify(
-          members.length
-            ? 'Document shared with the selected members'
-            : 'Document shared with the whole team',
+          `${rows.length} document${rows.length === 1 ? '' : 's'} ${
+            members.length ? 'shared with the selected members' : 'shared with the whole team'
+          }`,
         )
       }
       setShareOpen(false)
     } catch (err) {
-      setShareError(err.message || 'That document could not be shared.')
+      setShareError(err.message || 'Those documents could not be shared.')
     } finally {
       setBusy('')
     }
@@ -465,15 +573,66 @@ export default function Team() {
         </div>
         <div className="page-actions">
           {teams.length > 0 && (
-            <div className="team-switch">
-              <select value={activeId} onChange={(e) => switchTeam(e.target.value)}>
-                {teams.map((team) => (
-                  <option key={team.public_id} value={team.public_id}>
-                    {team.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={12} />
+            <div className="team-picker" ref={pickerRef}>
+              <button
+                type="button"
+                className="team-picker-btn"
+                aria-haspopup="listbox"
+                aria-expanded={teamPickerOpen}
+                onClick={() => setTeamPickerOpen((open) => !open)}
+              >
+                <span className="team-picker-avatar">
+                  {initials(detail?.team.name || teams[0]?.name || 'Team')}
+                </span>
+                <span className="team-picker-copy">
+                  <strong>{detail?.team.name || teams[0]?.name || 'Select a team'}</strong>
+                  <small>
+                    {teams.length} team{teams.length === 1 ? '' : 's'}
+                    {detail ? ` · ${roleLabel(myRole)}` : ''}
+                  </small>
+                </span>
+                <ChevronDown size={14} className={teamPickerOpen ? 'flip' : ''} />
+              </button>
+              {teamPickerOpen && (
+                <div className="team-picker-menu" role="listbox">
+                  <span className="team-picker-label">YOUR TEAMS</span>
+                  {teams.map((team) => (
+                    <button
+                      key={team.public_id}
+                      type="button"
+                      role="option"
+                      aria-selected={team.public_id === activeId}
+                      className={`team-picker-item ${
+                        team.public_id === activeId ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        setTeamPickerOpen(false)
+                        switchTeam(team.public_id)
+                      }}
+                    >
+                      <span className="team-picker-avatar small">{initials(team.name)}</span>
+                      <span className="team-picker-item-copy">
+                        <strong>{team.name}</strong>
+                        <small>
+                          {team.member_count} member{team.member_count === 1 ? '' : 's'} ·{' '}
+                          {roleLabel(team.my_role)}
+                        </small>
+                      </span>
+                      {team.public_id === activeId && <Check size={14} />}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="team-picker-new"
+                    onClick={() => {
+                      setTeamPickerOpen(false)
+                      setCreating(true)
+                    }}
+                  >
+                    <Plus size={14} /> New team
+                  </button>
+                </div>
+              )}
             </div>
           )}
           <button className="btn btn-white" onClick={() => setCreating(true)}>
@@ -623,7 +782,7 @@ export default function Team() {
                     <span className="panel-title">Shared documents · {detail.documents.length}</span>
                     {capabilities.share_documents && (
                       <button className="link-accent" onClick={openShare}>
-                        Share a document
+                        Share documents
                       </button>
                     )}
                   </div>
@@ -860,6 +1019,27 @@ export default function Team() {
                     </button>
                   </div>
                 </section>
+
+                {capabilities.manage_team && (
+                  <section className="panel danger-panel">
+                    <div className="panel-head">
+                      <span className="panel-title">Danger zone</span>
+                    </div>
+                    <p className="empty-note">
+                      Deleting this team removes every member and the document access it
+                      grants. The documents stay in their owners’ vaults.
+                    </p>
+                    <button
+                      className="btn btn-white danger-outline team-delete-btn"
+                      onClick={() => {
+                        setDeleteError('')
+                        setDeleting(true)
+                      }}
+                    >
+                      <Trash2 size={13} /> Delete team
+                    </button>
+                  </section>
+                )}
               </aside>
             </div>
           )}
@@ -875,7 +1055,11 @@ export default function Team() {
                 <X size={16} />
               </button>
             </div>
-            <p className="muted">They’ll get an email with a secure link to join the team.</p>
+            <p className="muted">
+              Invites appear in the person’s DocVault notifications. They need a DocVault
+              account with this email to join — otherwise the invite waits until they sign up
+              with it.
+            </p>
             <label className="select-field" style={{ marginTop: 18 }}>
               <span className="field-label">EMAIL ADDRESS</span>
               <input
@@ -951,51 +1135,104 @@ export default function Team() {
           <div className="invite-modal fade-up share-doc-modal" onMouseDown={(e) => e.stopPropagation()}>
             <div className="invite-head">
               <h2 className="serif">
-                {shareEditing ? 'Manage document access' : `Share with ${detail.team.name}`}
+                {shareSeed ? 'Manage document access' : `Share with ${detail.team.name}`}
               </h2>
               <button className="icon-btn bare" onClick={() => setShareOpen(false)}>
                 <X size={16} />
               </button>
             </div>
             <p className="muted">
-              Share a document with the whole team or only specific members, each with their
-              own view, edit or manage access.
+              Tick any number of documents and give each one its own access, then choose who
+              can open them.
             </p>
-            {shareEditing ? (
-              <div className="share-doc-fixed">
-                <FileText size={15} />
-                <span>
-                  <strong>{shareEditing.name}</strong>
-                  <small>
-                    Shared by {shareEditing.shared_by_name || shareEditing.owner_name}
-                  </small>
-                </span>
-              </div>
-            ) : ownedLoading ? (
+
+            {ownedLoading ? (
               <p className="empty-note">Loading your documents…</p>
-            ) : shareable.length === 0 ? (
+            ) : shareRows.length === 0 ? (
               <p className="empty-note">
-                Every document you can share is already in this team.
+                {shareSeed
+                  ? 'That document is no longer available to share.'
+                  : 'Every document you can share is already in this team.'}
               </p>
             ) : (
-              <label className="select-field" style={{ marginTop: 18 }}>
-                <span className="field-label">DOCUMENT</span>
-                <span className="select-wrap">
-                  <select value={shareDocId} onChange={(e) => setShareDocId(e.target.value)}>
-                    <option value="">Choose a document</option>
-                    {shareable.map((doc) => (
-                      <option key={doc.public_id} value={doc.public_id}>
-                        {doc.name}
-                      </option>
-                    ))}
-                  </select>
-                </span>
-              </label>
-            )}
-
-            {(shareEditing || (!ownedLoading && shareable.length > 0)) && (
               <>
-                <div className="share-scope" role="group" aria-label="Who can open this document">
+                <div className="share-doc-toolbar">
+                  <label className="share-doc-search">
+                    <Search size={14} />
+                    <input
+                      value={shareQuery}
+                      onChange={(e) => setShareQuery(e.target.value)}
+                      placeholder="Search your documents"
+                    />
+                  </label>
+                  <button type="button" className="link-accent" onClick={toggleAllShareRows}>
+                    {allShareRowsPicked ? 'Clear all' : 'Select all'}
+                  </button>
+                </div>
+                <div className="share-doc-list">
+                  {visibleShareRows.map((row) => {
+                    const picked = sharePicks[row.public_id]
+                    return (
+                      <div
+                        className={`share-doc-row ${picked ? 'picked' : ''}`}
+                        key={row.public_id}
+                      >
+                        <button
+                          type="button"
+                          className="share-doc-toggle"
+                          onClick={() => toggleShareDoc(row.public_id)}
+                        >
+                          <span className={`share-check ${picked ? 'on' : ''}`}>
+                            {picked && <Check size={11} />}
+                          </span>
+                          <span className="share-doc-name">
+                            <strong>{row.name}</strong>
+                            <small>
+                              {row.file_type ? `${row.file_type.toUpperCase()} · ` : ''}
+                              {formatFileSize(row.file_size_bytes)}
+                            </small>
+                          </span>
+                        </button>
+                        {picked && (
+                          <span
+                            className="share-perm-picks"
+                            role="group"
+                            aria-label={`Access for ${row.name}`}
+                          >
+                            {sharePermissionOptions.map((option) => (
+                              <button
+                                key={option.value}
+                                type="button"
+                                className={picked === option.value ? 'on' : ''}
+                                title={option.hint}
+                                onClick={() =>
+                                  setSharePicks((current) => ({
+                                    ...current,
+                                    [row.public_id]: option.value,
+                                  }))
+                                }
+                              >
+                                {PERMISSION_SHORT[option.value] || option.label}
+                              </button>
+                            ))}
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                  {visibleShareRows.length === 0 && (
+                    <p className="empty-note">No document matches “{shareQuery}”.</p>
+                  )}
+                </div>
+                <p className="share-doc-count">
+                  {Object.keys(sharePicks).length} of {shareRows.length} selected
+                </p>
+
+                <div
+                  className="share-scope"
+                  role="group"
+                  aria-label="Who can open these documents"
+                >
                   <button
                     type="button"
                     className={shareScope === 'everyone' ? 'active' : ''}
@@ -1013,21 +1250,9 @@ export default function Team() {
                 </div>
 
                 {shareScope === 'everyone' ? (
-                  <label className="select-field" style={{ marginTop: 14 }}>
-                    <span className="field-label">ACCESS FOR EVERY MEMBER</span>
-                    <span className="select-wrap">
-                      <select
-                        value={sharePermission}
-                        onChange={(e) => setSharePermission(e.target.value)}
-                      >
-                        {sharePermissionOptions.map((option) => (
-                          <option key={option.value} value={option.value}>
-                            {option.label} — {option.hint}
-                          </option>
-                        ))}
-                      </select>
-                    </span>
-                  </label>
+                  <p className="share-scope-note">
+                    Each document keeps the access you picked above for everyone in the team.
+                  </p>
                 ) : (
                   <div className="share-member-list">
                     {grantableMembers.length === 0 && (
@@ -1091,17 +1316,49 @@ export default function Team() {
               </button>
               <button
                 className="btn btn-primary"
-                disabled={
-                  busy === 'share' ||
-                  (!shareEditing && (ownedLoading || shareable.length === 0))
-                }
+                disabled={busy === 'share' || ownedLoading || Object.keys(sharePicks).length === 0}
                 onClick={submitShare}
               >
                 {busy === 'share'
                   ? 'Saving…'
-                  : shareEditing
+                  : shareSeed
                     ? 'Save access'
-                    : 'Share document'}
+                    : `Share ${Object.keys(sharePicks).length} document${
+                        Object.keys(sharePicks).length === 1 ? '' : 's'
+                      }`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleting && detail && (
+        <div className="modal-overlay" onMouseDown={() => setDeleting(false)}>
+          <div className="invite-modal fade-up" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="invite-head">
+              <h2 className="serif">Delete {detail.team.name}?</h2>
+              <button className="icon-btn bare" onClick={() => setDeleting(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <p className="muted">
+              This removes {detail.team.member_count} member
+              {detail.team.member_count === 1 ? '' : 's'} and access to{' '}
+              {detail.team.document_count} shared document
+              {detail.team.document_count === 1 ? '' : 's'}. The documents stay in their
+              owners’ vaults, but this cannot be undone.
+            </p>
+            {deleteError && <p className="form-error">{deleteError}</p>}
+            <div className="invite-actions">
+              <button className="btn btn-white" onClick={() => setDeleting(false)}>
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary btn-danger-fill"
+                disabled={busy === 'delete'}
+                onClick={deleteTeam}
+              >
+                {busy === 'delete' ? 'Deleting…' : 'Delete team'}
               </button>
             </div>
           </div>
