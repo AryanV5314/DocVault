@@ -170,6 +170,7 @@ def contact_received_email(
     """
 
     display_name = (name or "there").strip().split(" ")[0] or "there"
+    safe_name = html.escape(display_name)
     safe_message = html.escape(message)
     safe_topic = html.escape(topic)
     subject = f"We received your message — {_BRAND} will contact you back"
@@ -184,9 +185,9 @@ def contact_received_email(
         "If you need to add anything, reply to this email.\n\n"
         f"— The {_BRAND} team\n"
     )
-    html = _layout(
+    html_body = _layout(
         "We received your message",
-        f"<p>Hi {display_name},</p>"
+        f"<p>Hi {safe_name},</p>"
         "<p>Thanks for contacting DocVault. Your message reached our team and we "
         "will contact you back at this address, usually within one business day.</p>"
         f'<p style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#8a8378;margin-bottom:4px;">{safe_topic}</p>'
@@ -194,7 +195,7 @@ def contact_received_email(
         "<p>If you need to add anything, simply reply to this email.</p>",
         f"You are receiving this because you contacted {_BRAND} support.",
     )
-    return subject, text, html
+    return subject, text, html_body
 
 
 def expiry_reminder_email(

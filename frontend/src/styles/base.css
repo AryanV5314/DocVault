@@ -146,6 +146,12 @@ ul {
   transform: translateY(0.5px);
 }
 
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .btn-primary {
   background: var(--accent);
   color: #fff;

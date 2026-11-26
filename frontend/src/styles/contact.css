@@ -306,3 +306,32 @@
     text-align: center;
   }
 }
+
+.contact-limit {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 13px;
+  border-radius: 8px;
+  background: var(--amber-soft);
+  border: 1px solid #eeddb8;
+  color: #8a5a12;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.contact-limit svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.contact-limit strong {
+  display: block;
+  font-size: 11.5px;
+  margin-bottom: 2px;
+}
+
+.contact-limit span {
+  display: block;
+  color: #96661d;
+}

@@ -54,6 +54,7 @@ export const fallbackLanding = {
       extracted: {
         icon: 'Sparkles',
         title: 'Extracted fields',
+        note: 'Preview only — OCR is coming soon',
         rows: [
           { label: 'SURNAME', value: 'Malhotra', confidence: '99%' },
           { label: 'PASSPORT NO.', value: 'P7392046', confidence: '98%' },
@@ -74,10 +75,10 @@ export const fallbackLanding = {
       title: 'From a phone photo to a filed record in\nfour steps.',
     },
     steps: [
-      { number: '01', icon: 'UploadCloud', title: 'Upload', description: 'Drag in PDFs or photos. Keep originals protected.' },
-      { number: '02', icon: 'ScanText', title: 'Understand', description: 'OCR reads dates, names and document identifiers.' },
-      { number: '03', icon: 'FolderOpen', title: 'Organize', description: 'Use categories, tags, folders and linked documents.' },
-      { number: '04', icon: 'Share2', title: 'Remember and share', description: 'Get expiry reminders and send controlled links.' },
+      { number: '01', icon: 'UploadCloud', title: 'Upload', description: 'Drag in PDFs or photos. Files are encrypted before they are stored.' },
+      { number: '02', icon: 'ScanText', title: 'Scan and extract', description: 'Automatic field extraction is on the way — files are already encrypted and filed today.', badge: 'Coming soon' },
+      { number: '03', icon: 'FolderOpen', title: 'Organize', description: 'Use categories, search and versions to keep every copy in order.' },
+      { number: '04', icon: 'Share2', title: 'Remember and share', description: 'Get expiry reminders and send controlled, revocable links.' },
     ],
     categories_header: {
       eyebrow: 'Made for real paperwork',
@@ -107,7 +108,7 @@ export const fallbackLanding = {
     },
     security: [
       { title: 'Encryption at rest', description: 'Files are encrypted before being written to object storage.' },
-      { title: 'Masked identifiers', description: 'Sensitive OCR fields remain masked in list views.' },
+      { title: 'Encrypted downloads', description: 'Files are decrypted only for an owner or a valid share link.' },
       { title: 'Controlled sharing', description: 'Links support passwords, access limits and expiry.' },
     ],
     security_access: {
@@ -168,6 +169,29 @@ export const fallbackLanding = {
       custom_label: 'Custom',
       currency_symbol: '₹',
     },
+    roadmap: {
+      eyebrow: 'Product roadmap',
+      title: 'What is live today,\nand what comes next.',
+      description:
+        'We only list what actually runs in the product here. Anything still in development is labelled as coming soon so you always know what to expect.',
+      live_label: 'Live today',
+      live_note: 'Shipped and working in your vault',
+      soon_label: 'Coming soon',
+      soon_note: 'In development — not available yet',
+      available: [
+        { title: 'Encrypted vault', description: 'AES-256 encryption before anything reaches storage, plus encrypted downloads.' },
+        { title: 'Categories, search and trash', description: 'Folder-style categories, filters, soft delete and one-click restore.' },
+        { title: 'Expiry reminders', description: 'Email reminders 14 days, 7 days and 1 day before a document expires.' },
+        { title: 'Controlled share links', description: 'Password, expiry, view limit, download and print switches, revoke any time.' },
+        { title: 'Version history', description: 'Every upload, edit and restore becomes a restorable version.' },
+        { title: 'In-browser editing', description: 'Edit text, Markdown, Word and Excel files without leaving the vault.' },
+      ],
+      upcoming: [
+        { icon: 'ScanText', title: 'OCR and field extraction', description: 'Read scanned passports, marksheets and bills, then autofill dates and identifiers.', status: 'Next release' },
+        { icon: 'FileSignature', title: 'E-signatures and redaction', description: 'Sign a document in the vault and black out fields before sharing.', status: 'Planned' },
+        { icon: 'Smartphone', title: 'Mobile app with scan capture', description: 'Photograph a document on your phone and file it straight into the right category.', status: 'Planned' },
+      ],
+    },
     faq_header: {
       eyebrow: 'Questions, answered',
       title: 'Before you file your first document.',
@@ -200,8 +224,8 @@ export const fallbackLanding = {
     ],
   },
   features: [
-    { id: 1, icon: 'UploadCloud', eyebrow: 'Capture', title: 'Upload once. Find it anywhere.', description: 'Add documents in seconds with secure cloud storage and OCR.', sort_order: 1, is_active: true },
-    { id: 2, icon: 'ScanText', eyebrow: 'Understand', title: 'OCR that reads the details.', description: 'Extract expiry dates and important metadata automatically.', sort_order: 2, is_active: true },
+    { id: 1, icon: 'UploadCloud', eyebrow: 'Capture', title: 'Upload once. Find it anywhere.', description: 'Add documents in seconds with encrypted cloud storage.', sort_order: 1, is_active: true },
+    { id: 2, icon: 'FileText', eyebrow: 'Versioned', title: 'Every edit is a draft you can undo.', description: 'Each change is saved as a new version, so earlier copies stay restorable.', sort_order: 2, is_active: true },
     { id: 3, icon: 'FolderOpen', eyebrow: 'Organize', title: 'A place for every document.', description: 'Organize with categories, tags, search, and linked records.', sort_order: 3, is_active: true },
     { id: 4, icon: 'Bell', eyebrow: 'Remember', title: 'Renewals without the scramble.', description: 'Receive reminders before passports, policies, and certificates expire.', sort_order: 4, is_active: true },
     { id: 5, icon: 'ShieldCheck', eyebrow: 'Protect', title: 'Private by design.', description: 'Encrypted storage and fine-grained access keep files controlled.', sort_order: 5, is_active: true },
@@ -210,11 +234,11 @@ export const fallbackLanding = {
     { id: 1, question: 'Is DocVault secure?', answer: 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', sort_order: 1, is_active: true },
     { id: 2, question: 'How much storage is included?', answer: 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', sort_order: 2, is_active: true },
     { id: 3, question: 'Can I share documents securely?', answer: 'Yes. Create password-protected links or access codes with expiry and view limits.', sort_order: 3, is_active: true },
-    { id: 4, question: 'Does DocVault read documents?', answer: 'OCR can extract supported text and metadata for review before saving.', sort_order: 4, is_active: true },
+    { id: 4, question: 'Does DocVault read documents?', answer: 'Not yet. OCR and automatic field extraction are in development and labelled as coming soon; today DocVault previews text-based files and lets you edit supported documents.', sort_order: 4, is_active: true },
   ],
   plans: [
-    { id: 1, plan_key: 'free', name: 'Free', description: 'Secure essentials for personal documents', monthly_price: 0, yearly_price: 0, cta_label: 'Your plan', cta_url: '/signup', badge: null, features: ['10 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'], sort_order: 1, is_featured: false, is_active: true },
-    { id: 2, plan_key: 'plus', name: 'Plus', description: 'More space and protection for power users', monthly_price: 199, yearly_price: 1990, cta_label: 'Upgrade to Plus', cta_url: '/signup', badge: null, features: ['100 GB storage', 'Unlimited OCR', 'Password and view-limit links', 'Redaction and e-sign'], sort_order: 2, is_featured: true, is_active: true },
+    { id: 1, plan_key: 'free', name: 'Free', description: 'Secure essentials for personal documents', monthly_price: 0, yearly_price: 0, cta_label: 'Your plan', cta_url: '/signup', badge: null, features: ['10 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'], sort_order: 1, is_featured: false, is_active: true },
+    { id: 2, plan_key: 'plus', name: 'Plus', description: 'More space and protection for power users', monthly_price: 199, yearly_price: 1990, cta_label: 'Upgrade to Plus', cta_url: '/signup', badge: null, features: ['100 GB storage', 'Password and view-limit links', 'In-browser document editing', 'OCR when it launches'], sort_order: 2, is_featured: true, is_active: true },
     { id: 3, plan_key: 'team', name: 'Team', description: 'Shared workflows and controls for teams', monthly_price: 799, yearly_price: 7990, cta_label: 'Upgrade to Team', cta_url: '/signup', badge: null, features: ['500 GB shared storage', 'Roles and approvals', 'Audit log export', 'API keys and webhooks'], sort_order: 3, is_featured: false, is_active: true },
     { id: 4, plan_key: 'enterprise', name: 'Enterprise', description: 'Custom storage, security, and support', monthly_price: 0, yearly_price: null, cta_label: 'Contact sales', cta_url: '/signup', badge: 'CUSTOM', features: ['Custom storage', 'Unlimited members', 'Dedicated support', 'Enterprise controls'], sort_order: 4, is_featured: false, is_active: true },
   ],

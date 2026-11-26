@@ -251,3 +251,78 @@
 .content-public-error .btn {
   margin-top: 4px;
 }
+
+/* Responsive layout for the content-managed sections */
+@media (max-width: 1080px) {
+  .bento {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .content-feature-wide {
+    grid-column: span 2;
+  }
+
+  .pricing-band {
+    padding-left: 40px;
+    padding-right: 40px;
+  }
+
+  .pricing-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pricing-head {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+
+  .pricing-head p {
+    justify-self: start;
+  }
+}
+
+@media (max-width: 760px) {
+  .bento {
+    grid-template-columns: 1fr;
+  }
+
+  .content-feature-wide {
+    grid-column: auto;
+  }
+
+  .feature-card {
+    min-height: 0;
+  }
+
+  .pricing-band {
+    padding: 64px 22px 72px;
+  }
+
+  .pricing-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .pricing-card {
+    min-height: 0;
+  }
+
+  .pricing-head {
+    margin-bottom: 26px;
+  }
+}
+
+@media (max-width: 520px) {
+  .categories-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 10px;
+  }
+
+  .category-card {
+    min-height: 168px;
+    padding: 15px;
+  }
+
+  .category-card strong {
+    font-size: 22px;
+  }
+}
