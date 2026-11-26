@@ -801,7 +801,7 @@ html {
   border-color: #cfd4d1;
 }
 
-.mobile-nav {
+.site-mobile-nav {
   position: absolute;
   top: 100%;
   left: 0;
@@ -818,25 +818,25 @@ html {
   animation: landing-rise 0.22s ease both;
 }
 
-.mobile-nav-link {
+.site-mobile-nav-link {
   padding: 14px 2px;
   font-size: 14px;
   color: var(--ink-soft);
   border-bottom: 1px solid var(--line-soft);
 }
 
-.mobile-nav-link:hover {
+.site-mobile-nav-link:hover {
   color: var(--accent);
 }
 
-.mobile-nav-actions {
+.site-mobile-nav-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
   padding-top: 16px;
 }
 
-.mobile-nav-actions .btn {
+.site-mobile-nav-actions .btn {
   height: 42px;
   font-size: 12px;
 }
@@ -1068,7 +1068,7 @@ html {
     gap: 16px;
   }
 
-  .mobile-nav {
+  .site-mobile-nav {
     padding-left: 22px;
     padding-right: 22px;
   }
