@@ -549,19 +549,7 @@ export default function Team() {
   const grantableMembers = detail?.members?.filter((member) => !member.is_me) || []
 
   return (
-    <AppShell
-      vault="team"
-      teamName={detail?.team.name}
-      teamMeta={detail ? `Team · ${detail.team.member_count} members` : 'Team workspace'}
-      teamStats={
-        detail
-          ? {
-              documents_total: detail.team.document_count,
-              storage_used_bytes: detail.team.storage_used_bytes,
-            }
-          : null
-      }
-    >
+    <AppShell>
       <div className="page-head">
         <div>
           <h1 className="page-title">Team</h1>
@@ -631,6 +619,19 @@ export default function Team() {
                   >
                     <Plus size={14} /> New team
                   </button>
+                  {detail && myRole === 'owner' && (
+                    <button
+                      type="button"
+                      className="team-picker-new danger"
+                      onClick={() => {
+                        setTeamPickerOpen(false)
+                        setDeleteError('')
+                        setDeleting(true)
+                      }}
+                    >
+                      <Trash2 size={13} /> Delete this team
+                    </button>
+                  )}
                 </div>
               )}
             </div>

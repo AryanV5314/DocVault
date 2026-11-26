@@ -31,11 +31,14 @@ const toneMap = {
 }
 
 const prefRows = [
-  { name: 'Expiry reminders', sub: '30, 15 and 7 days before', def: [true, true, true] },
-  { name: 'Team invitations', sub: 'Invites and new team members', def: [false, false, true] },
-  { name: 'Share access', sub: 'When a link or code is used', def: [false, true, true] },
-  { name: 'Security alerts', sub: 'New devices, failed logins', def: [false, false, false] },
+  { key: 'expiry', name: 'Expiry reminders', sub: '30, 15 and 7 days before', def: [true, true, true] },
+  { key: 'team_invite', name: 'Team invitations', sub: 'Invites and new team members', def: [false, false, true] },
+  { key: 'share', name: 'Share access', sub: 'When a link or code is used', def: [false, true, true] },
+  { key: 'security', name: 'Security alerts', sub: 'New devices, failed logins', def: [false, false, false] },
 ]
+
+const defaultPrefs = () =>
+  Object.fromEntries(prefRows.map((row) => [row.key, [...row.def]]))
 
 function dayGroup(value) {
   if (!value) return 'Earlier'
@@ -58,16 +61,25 @@ export default function Notifications() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState('All')
-  const [prefs, setPrefs] = useState(prefRows.map((row) => row.def))
+  const [prefs, setPrefs] = useState(defaultPrefs)
+  const [savedPrefs, setSavedPrefs] = useState(defaultPrefs)
+  const [savingPrefs, setSavingPrefs] = useState(false)
+  const [prefsError, setPrefsError] = useState('')
 
   useEffect(() => {
     let active = true
-    notificationsApi
-      .list()
-      .then((data) => {
+    Promise.all([
+      notificationsApi.list(),
+      notificationsApi.preferences().catch(() => ({ channels: defaultPrefs() })),
+    ])
+      .then(([data, preferenceData]) => {
         if (!active) return
         setItems(Array.isArray(data?.items) ? data.items : [])
         setUnread(Number(data?.unread) || 0)
+        if (preferenceData?.channels) {
+          setPrefs(preferenceData.channels)
+          setSavedPrefs(preferenceData.channels)
+        }
       })
       .catch((err) => {
         if (active) setError(err.message || 'Could not load your notifications.')
@@ -79,6 +91,31 @@ export default function Notifications() {
       active = false
     }
   }, [])
+
+  const prefsDirty = JSON.stringify(prefs) !== JSON.stringify(savedPrefs)
+
+  function togglePref(key, column) {
+    setPrefs((current) => ({
+      ...current,
+      [key]: current[key].map((value, index) => (index === column ? !value : value)),
+    }))
+  }
+
+  async function savePreferences() {
+    setSavingPrefs(true)
+    setPrefsError('')
+    try {
+      const data = await notificationsApi.savePreferences(prefs)
+      const channels = data?.channels || prefs
+      setPrefs(channels)
+      setSavedPrefs(channels)
+      notify('Notification preferences saved')
+    } catch (err) {
+      setPrefsError(err.message || 'Could not save your preferences.')
+    } finally {
+      setSavingPrefs(false)
+    }
+  }
 
   const counts = useMemo(() => {
     const teamInvites = items.filter((item) => item.kind === 'team_invite').length
@@ -152,9 +189,11 @@ export default function Notifications() {
           </button>
           <button
             className="btn btn-white"
-            onClick={() => notify('Notification preferences saved')}
+            onClick={savePreferences}
+            disabled={!prefsDirty || savingPrefs}
           >
-            <SlidersHorizontal size={14} /> Preferences
+            <SlidersHorizontal size={14} />
+            {savingPrefs ? 'Saving…' : 'Save preferences'}
           </button>
         </div>
       </div>
@@ -239,6 +278,9 @@ export default function Notifications() {
         <aside className="panel notif-prefs">
           <div className="panel-head">
             <span className="panel-title">Notification preferences</span>
+            <span className={`pref-state ${prefsDirty ? 'dirty' : ''}`}>
+              {prefsDirty ? 'Unsaved changes' : 'Saved'}
+            </span>
           </div>
           <div className="prefs-table">
             <div className="prefs-head">
@@ -247,31 +289,27 @@ export default function Notifications() {
               <span>PUSH</span>
               <span>IN-APP</span>
             </div>
-            {prefRows.map((row, ri) => (
-              <div className="prefs-row" key={row.name}>
+            {prefRows.map((row) => (
+              <div className="prefs-row" key={row.key}>
                 <div className="prefs-name">
                   <strong>{row.name}</strong>
                   <small>{row.sub}</small>
                 </div>
-                {prefs[ri].map((on, ci) => (
+                {prefs[row.key].map((on, ci) => (
                   <button
                     key={ci}
                     className={`switch sm ${on ? 'on' : ''}`}
-                    onClick={() =>
-                      setPrefs((current) =>
-                        current.map((values, rowIndex) =>
-                          rowIndex === ri
-                            ? values.map((value, column) => (column === ci ? !value : value))
-                            : values,
-                        ),
-                      )
-                    }
+                    onClick={() => togglePref(row.key, ci)}
                     aria-label={`${row.name} channel ${ci + 1}`}
                   />
                 ))}
               </div>
             ))}
           </div>
+          {prefsError && <p className="form-error">{prefsError}</p>}
+          {prefsDirty && !prefsError && (
+            <p className="pref-hint">Save your changes to apply them.</p>
+          )}
 
           <div className="quiet-box">
             <div>

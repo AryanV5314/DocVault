@@ -710,6 +710,16 @@ class Notification(Base):
     __table_args__ = (Index("idx_notifications_user", "user_id", "created_at"),)
 
 
+class NotificationPreference(Base):
+    """Per-account notification channels, stored as one JSON document."""
+
+    __tablename__ = "notification_preferences"
+
+    user_id = Column(BigInteger, primary_key=True)
+    channels = Column(JSON, nullable=False)
+    updated_at = Column(DateTime)
+
+
 class UserVault(Base):
     __tablename__ = "user_vaults"
 

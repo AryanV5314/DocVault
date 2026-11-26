@@ -1194,3 +1194,12 @@
 .btn-primary.btn-danger-fill:disabled {
   opacity: 0.65;
 }
+
+.team-picker-new.danger {
+  color: var(--red);
+  border-top: 0;
+}
+
+.team-picker-new.danger:hover {
+  background: #fdf2f0;
+}

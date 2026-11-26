@@ -25,6 +25,7 @@ import {
 import Logo from './Logo'
 import { useUI } from '../ui'
 import { dashboardApi } from '../lib/authApi'
+import { notificationsApi } from '../lib/notificationsApi'
 import { initials, useSession } from '../lib/session'
 import { formatCount } from '../lib/format'
 
@@ -53,20 +54,15 @@ const appNav = [
   { label: 'Trash', to: '/app/trash', icon: Trash2 },
 ]
 
-export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
+export function Sidebar() {
   const location = useLocation()
   const navigate = useNavigate()
-  const team = vault === 'team'
   const { user } = useSession()
   const [counts, setCounts] = useState(null)
   const [countsLoading, setCountsLoading] = useState(true)
   const [countsFailed, setCountsFailed] = useState(false)
 
   useEffect(() => {
-    if (team) {
-      setCountsLoading(false)
-      return undefined
-    }
     let active = true
     setCountsLoading(true)
     setCountsFailed(false)
@@ -84,21 +80,19 @@ export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
     return () => {
       active = false
     }
-  }, [team])
+  }, [])
 
-  const storageUsed = team
-    ? teamStats?.storage_used_bytes ?? 0
-    : counts?.storage_used_bytes ?? 0
-  const storageLimit = team ? 0 : counts?.storage_limit_bytes ?? 0
-  const storageReady = team ? Boolean(teamStats) : Boolean(counts)
-  const storagePending = team ? !teamStats : countsLoading
+  const storageUsed = counts?.storage_used_bytes ?? 0
+  const storageLimit = counts?.storage_limit_bytes ?? 0
+  const storageReady = Boolean(counts)
+  const storagePending = countsLoading
 
   const nav = appNav.map((item) => {
     if (item.label === 'Documents') {
-      const total = team ? teamStats?.documents_total : counts?.documents_total
+      const total = counts?.documents_total
       return { ...item, count: total ? formatCount(total) : undefined }
     }
-    if (team || !counts) return item
+    if (!counts) return item
     if (item.label === 'Expiry tracker') {
       return { ...item, count: counts.expiring_in_30_days ? formatCount(counts.expiring_in_30_days) : undefined }
     }
@@ -118,28 +112,22 @@ export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
 
         <button
           className="vault-switcher"
-          onClick={() => navigate(team ? '/app/team' : '/app/settings/account')}
-          aria-label={team ? 'Open team workspace' : 'Open account settings'}
+          onClick={() => navigate('/app/settings/account')}
+          aria-label="Open account settings"
         >
-          <span className={`avatar ${team ? 'accent' : ''}`}>
-            {team ? initials({ name: teamName || 'Team' }) : initials(user)}
-          </span>
+          <span className="avatar">{initials(user)}</span>
           <span className="vault-name">
             <strong>
-              {team
-                ? teamName || 'Team workspace'
-                : countsLoading
-                  ? 'Loading vault…'
-                  : counts?.vault_name || 'Your vault'}
+              {countsLoading
+                ? 'Loading vault…'
+                : counts?.vault_name || 'Your vault'}
             </strong>
             <span>
-              {team
-                ? teamMeta || 'Team workspace'
-                : countsLoading
-                  ? 'Personal account'
-                  : countsFailed
-                    ? 'Account details unavailable'
-                    : `Personal · ${counts?.plan_name || 'Free'} plan`}
+              {countsLoading
+                ? 'Personal account'
+                : countsFailed
+                  ? 'Account details unavailable'
+                  : `Personal · ${counts?.plan_name || 'Free'} plan`}
             </span>
           </span>
           <ChevronsUpDown size={13} className="vault-caret" />
@@ -189,9 +177,7 @@ export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
               ? storagePending
                 ? 'Loading storage…'
                 : 'Storage unavailable'
-              : team
-                ? `${storageLabel(storageUsed)} used · ${formatCount(teamStats?.documents_total || 0)} document${teamStats?.documents_total === 1 ? '' : 's'}`
-                : `${storageLabel(storageUsed)} of ${storageLabel(storageLimit)} used`}
+              : `${storageLabel(storageUsed)} of ${storageLabel(storageLimit)} used`}
           </div>
         </div>
         <NavLink to="/app/security" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>
@@ -213,9 +199,24 @@ export function Sidebar({ vault = 'personal', teamName, teamMeta, teamStats }) {
 export function Topbar() {
   const { openSearch } = useUI()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { user, signOut } = useSession()
   const [menu, setMenu] = useState(false)
+  const [unread, setUnread] = useState(0)
   const wrap = useRef(null)
+
+  useEffect(() => {
+    let active = true
+    notificationsApi
+      .list()
+      .then((data) => {
+        if (active) setUnread(Number(data?.unread) || 0)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [pathname])
 
   useEffect(() => {
     function onDoc(e) {
@@ -249,7 +250,7 @@ export function Topbar() {
       <div className="topbar-actions">
         <button className="icon-btn bell" onClick={() => navigate('/app/notifications')} aria-label="Notifications">
           <Bell size={15} strokeWidth={1.7} />
-          <span className="bell-dot" />
+          {unread > 0 && <span className="bell-dot" />}
         </button>
         <button className="btn btn-primary upload-btn" onClick={() => navigate('/app/upload')}>
           <Plus size={14} /> <span>Upload document</span>

@@ -329,3 +329,22 @@
     display: none;
   }
 }
+
+/* Saved / unsaved state for notification preferences */
+.pref-state {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+
+.pref-state.dirty {
+  color: var(--amber);
+}
+
+.pref-hint {
+  margin-top: 8px;
+  font-size: 9px;
+  color: var(--amber);
+}
