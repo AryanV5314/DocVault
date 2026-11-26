@@ -1,0 +1,80 @@
+name: IaC Destroy (Terraform Destroy)
+
+# DESTROY DocVault infrastructure (ECR repos + IAM policy/user).
+# Runs ONLY on manual workflow_dispatch so infrastructure is never destroyed
+# accidentally by a branch push or pull request.
+#
+# Safety:
+#   - force_delete=false (default): destroy FAILS if any ECR repository still
+#     contains images, preventing accidental data loss.
+#   - force_delete=true: allows destroying non-empty repositories.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force_delete:
+        description: "Allow destroying non-empty ECR repositories (force_delete_repositories=true)"
+        type: boolean
+        default: false
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  BACKEND_DIR: iac/backend
+  IAC_DIR: iac
+
+jobs:
+  destroy:
+    name: Destroy Infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # -----------------------------------------------------------------------
+      # Resolve the same remote-state bucket / lock table names used at create
+      # time (derived from the AWS account ID so both pipelines agree).
+      # -----------------------------------------------------------------------
+      - name: Resolve remote state bucket & lock table
+        id: state
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          echo "bucket=docvault-terraform-state-${ACCOUNT_ID}" >> $GITHUB_OUTPUT
+          echo "table=docvault-terraform-locks" >> $GITHUB_OUTPUT
+
+      # -----------------------------------------------------------------------
+      # Reconfigure the main iac/ module to read state from S3.
+      # -----------------------------------------------------------------------
+      - name: Terraform Init (remote state)
+        working-directory: ${{ env.IAC_DIR }}
+        run: |
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.state.outputs.bucket }}" \
+            -backend-config="key=docvault/iac/terraform.tfstate" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="dynamodb_table=${{ steps.state.outputs.table }}" \
+            -backend-config="encrypt=true"
+
+      # -----------------------------------------------------------------------
+      # Destroy everything managed by the iac/ module.
+      # -----------------------------------------------------------------------
+      - name: Terraform Destroy
+        working-directory: ${{ env.IAC_DIR }}
+        run: |
+          terraform destroy -auto-approve \
+            -var force_delete_repositories=${{ inputs.force_delete }}

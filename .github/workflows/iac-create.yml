@@ -1,0 +1,90 @@
+name: IaC Create (Terraform Apply)
+
+# Provision / update DocVault infrastructure (ECR repos + least-privilege IAM)
+# using remote state stored in S3 with DynamoDB locking.
+#
+# Triggers:
+#   - push to main        : plan + apply (auto-approved)
+#   - workflow_dispatch   : manual on-demand apply
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  # Terraform working directories
+  BACKEND_DIR: iac/backend
+  IAC_DIR: iac
+
+jobs:
+  create:
+    name: Create / Update Infrastructure
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # -----------------------------------------------------------------------
+      # Step 1: Bootstrap the remote state store (runs with LOCAL state).
+      # Creates the versioned, encrypted S3 bucket + DynamoDB lock table once.
+      # Idempotent on subsequent runs.
+      # -----------------------------------------------------------------------
+      - name: Bootstrap remote state (S3 + DynamoDB)
+        id: bootstrap
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: |
+          terraform init
+          terraform apply -auto-approve -var-file=terraform.tfvars.example
+          echo "state_bucket=$(terraform output -raw state_bucket_name)" >> $GITHUB_OUTPUT
+          echo "lock_table=$(terraform output -raw lock_table_name)" >> $GITHUB_OUTPUT
+          echo "region=$(terraform output -raw aws_region)" >> $GITHUB_OUTPUT
+
+      # -----------------------------------------------------------------------
+      # Step 2: Reconfigure the main iac/ module to use the S3 remote backend.
+      # -----------------------------------------------------------------------
+      - name: Terraform Init (remote state)
+        working-directory: ${{ env.IAC_DIR }}
+        run: |
+          terraform init -reconfigure \
+            -backend-config="bucket=${{ steps.bootstrap.outputs.state_bucket }}" \
+            -backend-config="key=docvault/iac/terraform.tfstate" \
+            -backend-config="region=${{ steps.bootstrap.outputs.region }}" \
+            -backend-config="dynamodb_table=${{ steps.bootstrap.outputs.lock_table }}" \
+            -backend-config="encrypt=true"
+
+      # -----------------------------------------------------------------------
+      # Step 3: Plan (saved to tfplan). The plan output is shown in the logs so
+      # reviewers can see exactly what will change before it is applied.
+      # -----------------------------------------------------------------------
+      - name: Terraform Plan
+        working-directory: ${{ env.IAC_DIR }}
+        run: terraform plan -out=tfplan -var-file=terraform.tfvars.example
+
+      # -----------------------------------------------------------------------
+      # Step 4: Apply the saved plan (auto-approved because this runs on main
+      # or a manual dispatch). Applying an unchanged plan is a safe no-op.
+      # -----------------------------------------------------------------------
+      - name: Terraform Apply
+        working-directory: ${{ env.IAC_DIR }}
+        run: terraform apply -auto-approve tfplan
+
+      - name: Terraform Outputs
+        working-directory: ${{ env.IAC_DIR }}
+        run: terraform output

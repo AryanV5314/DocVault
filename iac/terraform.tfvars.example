@@ -1,0 +1,21 @@
+project_name              = "docvault"
+environment               = "prod"
+aws_region                = "ap-south-1"
+ecr_repo_prefix           = "docvault"
+image_tag_mutability      = "MUTABLE"
+scan_on_push              = true
+encryption_type           = "AES256"
+keep_tagged_count         = 20
+untagged_expire_days      = 7
+force_delete_repositories = false
+
+# CI IAM user for GitHub Actions (AWS_ACCESS_KEY_ID & AWS_SECRET_ACCESS_KEY)
+create_ci_iam_user   = true
+ci_iam_user_name     = "docvault-github-ci"
+create_ci_access_key = false
+
+# Optional GitHub OIDC role (set true if migrating off static IAM keys)
+enable_github_oidc = false
+github_org         = "AryanV5314"
+github_repo        = "DocVault"
+github_branches    = ["main"]

@@ -1,0 +1,132 @@
+variable "project_name" {
+  description = "Project name used for resource naming and tags."
+  type        = string
+  default     = "docvault"
+}
+
+variable "environment" {
+  description = "Deployment environment label (for example: prod, staging, shared)."
+  type        = string
+  default     = "prod"
+}
+
+variable "aws_region" {
+  description = "AWS region where Amazon ECR repositories are provisioned."
+  type        = string
+  default     = "ap-south-1"
+}
+
+variable "ecr_repo_prefix" {
+  description = "Prefix for ECR repository names; must match ECR_REPO_PREFIX in GitHub Actions (default: docvault)."
+  type        = string
+  default     = "docvault"
+}
+
+variable "services" {
+  description = "Application services whose Docker images are built and pushed by CI."
+  type        = list(string)
+  default = [
+    "content-api",
+    "admin-api",
+    "user-api",
+    "document-api",
+    "frontend",
+    "admin-frontend",
+  ]
+}
+
+variable "image_tag_mutability" {
+  description = "Tag mutability for ECR repositories (MUTABLE allows :latest updates alongside commit SHA tags)."
+  type        = string
+  default     = "MUTABLE"
+}
+
+variable "scan_on_push" {
+  description = "Enable Amazon ECR automatic image scanning on push."
+  type        = bool
+  default     = true
+}
+
+variable "encryption_type" {
+  description = "ECR image encryption type (AES256 or KMS)."
+  type        = string
+  default     = "AES256"
+}
+
+variable "kms_key_arn" {
+  description = "Optional KMS key ARN if encryption_type is KMS."
+  type        = string
+  default     = null
+}
+
+variable "keep_tagged_count" {
+  description = "Number of most recent images to retain per ECR repository."
+  type        = number
+  default     = 20
+}
+
+variable "untagged_expire_days" {
+  description = "Days before untagged image layers are expired by the ECR lifecycle policy."
+  type        = number
+  default     = 7
+}
+
+variable "force_delete_repositories" {
+  description = "Allow Terraform destroy to remove non-empty ECR repositories."
+  type        = bool
+  default     = false
+}
+
+variable "create_ci_iam_user" {
+  description = "Create a least-privilege IAM user for GitHub Actions AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY."
+  type        = bool
+  default     = true
+}
+
+variable "ci_iam_user_name" {
+  description = "IAM user name for GitHub Actions CI."
+  type        = string
+  default     = "docvault-github-ci"
+}
+
+variable "create_ci_access_key" {
+  description = "Have Terraform generate an IAM access key (false is safer; create the key in IAM Console instead)."
+  type        = bool
+  default     = false
+}
+
+variable "enable_github_oidc" {
+  description = "Optionally create an IAM role for passwordless GitHub OIDC authentication."
+  type        = bool
+  default     = false
+}
+
+variable "create_oidc_provider" {
+  description = "Create the GitHub OIDC identity provider in AWS IAM when enable_github_oidc is true."
+  type        = bool
+  default     = true
+}
+
+variable "github_org" {
+  description = "GitHub repository owner or organization."
+  type        = string
+  default     = "AryanV5314"
+}
+
+variable "github_repo" {
+  description = "GitHub repository name."
+  type        = string
+  default     = "DocVault"
+}
+
+variable "github_branches" {
+  description = "Branches allowed to assume the OIDC role (when enable_github_oidc is true)."
+  type        = list(string)
+  default     = ["main"]
+}
+
+variable "extra_tags" {
+  description = "Additional tags to apply to all resources."
+  type        = map(string)
+  default     = {}
+}
