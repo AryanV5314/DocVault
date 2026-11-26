@@ -226,7 +226,6 @@ def list_shares(
         .where(*conditions)
         .order_by(SharedLink.created_at.desc(), SharedLink.id.desc())
     ).all()
-    now = utcnow()
     out = [_out(share, doc) for share, doc in rows]
     if share_status in _STATUSES:
         out = [item for item in out if item.status == share_status]

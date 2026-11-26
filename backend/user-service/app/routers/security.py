@@ -31,7 +31,6 @@ from shared.models import (
     AuditEvent,
     AuthOtp,
     Session as UserSession,
-    User,
     UserSecuritySettings,
 )
 from shared.security import AuthContext, get_auth_context, utcnow

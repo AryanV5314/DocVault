@@ -134,9 +134,12 @@ def _pct_delta(current: float, previous: float) -> float | None:
 
 
 def _probe_container(label: str, url: str) -> HealthRow:
+    if not url.startswith(("http://", "https://")):
+        return HealthRow(label=label, value="Invalid probe URL", tone="red")
     started = clock.perf_counter()
     try:
-        with urlopen(url, timeout=1.5) as response:
+        # Internal HTTP(S) health probes only; scheme validated above.
+        with urlopen(url, timeout=1.5) as response:  # nosec B310  # noqa: S310
             healthy = 200 <= int(response.status) < 400
     except Exception:
         return HealthRow(label=label, value="Unreachable", tone="red")

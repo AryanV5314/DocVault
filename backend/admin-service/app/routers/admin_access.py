@@ -32,6 +32,7 @@ from shared.schemas import (
     AdminRoleUpdateIn,
 )
 from ..auth import AdminContext, get_admin_context, require_permission
+from ..permissions import PERMISSION_CATALOG, PERMISSION_KEYS
 
 router = APIRouter(
     prefix="/api/admin/access",
@@ -51,8 +52,6 @@ def _audit(db: Session, action: str, context: AdminContext) -> None:
             occurred_at=datetime.utcnow(),
         )
     )
-
-from ..permissions import PERMISSION_CATALOG, PERMISSION_KEYS
 
 
 def _active_user(db: Session, user_id: int) -> User:

@@ -41,7 +41,8 @@ def _xml(data: bytes | None) -> ElementTree.Element | None:
     if not data:
         return None
     try:
-        return ElementTree.fromstring(data)
+        # Python 3 stdlib Expat disables external DTD/entity resolution by default.
+        return ElementTree.fromstring(data)  # nosec B314  # noqa: S314
     except ElementTree.ParseError:
         return None
 
