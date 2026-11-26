@@ -10,7 +10,7 @@
 # Build stage: dependencies are installed once into a throwaway virtualenv.
 # BuildKit's pip cache mount keeps rebuilds fast without growing the image.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS builder
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PIP_NO_INPUT=1 \
@@ -38,7 +38,7 @@ RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
 # ---------------------------------------------------------------------------
 # Runtime stage: slim image, non-root user, only this service's code.
 # ---------------------------------------------------------------------------
-FROM python:3.12-slim AS runtime
+FROM python:3.12-slim@sha256:191083cdf6c7bda8c76158983163ead5d5cf7b77cf3033e805bb0f5296f51b4b AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
