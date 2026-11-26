@@ -184,11 +184,22 @@ export default function Landing() {
 
   useEffect(() => {
     if (!menuOpen) return undefined
+
     function onKeyDown(event) {
       if (event.key === 'Escape') setMenuOpen(false)
     }
+
+    const wide = window.matchMedia('(min-width: 1081px)')
+    function onWidthChange(event) {
+      if (event.matches) setMenuOpen(false)
+    }
+
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    wide.addEventListener('change', onWidthChange)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      wide.removeEventListener('change', onWidthChange)
+    }
   }, [menuOpen])
 
   useEffect(() => {
@@ -318,17 +329,17 @@ export default function Landing() {
         </div>
 
         {menuOpen && (
-          <nav className="mobile-nav" id="site-mobile-nav" aria-label="Site">
+          <nav className="site-mobile-nav" id="site-mobile-nav" aria-label="Site">
             {headerNav.map((item) => (
               <SmartLink
                 key={item.id || item.label}
                 item={item}
-                className="mobile-nav-link"
+                className="site-mobile-nav-link"
                 onClick={() => setMenuOpen(false)}
               />
             ))}
             {!user && (
-              <div className="mobile-nav-actions">
+              <div className="site-mobile-nav-actions">
                 <Link
                   to={header.signin_url || '/login'}
                   className="btn btn-white"
