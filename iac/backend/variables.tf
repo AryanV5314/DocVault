@@ -1,3 +1,9 @@
+variable "create_backend_resources" {
+  description = "Create the S3 state bucket and DynamoDB lock table. Set to false if they already exist (idempotent re-runs)."
+  type        = bool
+  default     = true
+}
+
 variable "project_name" {
   description = "Project name used for resource naming and tags."
   type        = string

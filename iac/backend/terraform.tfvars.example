@@ -2,6 +2,10 @@ project_name   = "docvault"
 environment    = "prod"
 aws_region     = "ap-south-1"
 
+# Set to false if the S3 state bucket and DynamoDB lock table already exist
+# (idempotent re-runs of the create pipeline). Default is true.
+# create_backend_resources = true
+
 # Optional overrides. When omitted, names are derived from the AWS account ID:
 #   state_bucket_name = "docvault-terraform-state-<12-digit-account-id>"
 #   lock_table_name   = "docvault-terraform-locks"

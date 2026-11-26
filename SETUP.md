@@ -86,6 +86,8 @@ All infrastructure is version-controlled in `iac/` and applied via pull requests
 ### Create pipeline — `.github/workflows/iac-create.yml`
 Runs on push to `main` or manual `workflow_dispatch`. Bootstraps the remote state store, then `terraform plan` + `terraform apply`.
 
+> The backend bootstrap is **idempotent**: before creating the S3 state bucket and DynamoDB lock table, the pipeline checks whether the bucket already exists. If it does, bootstrap is skipped (`create_backend_resources = false`) and the existing resources are reused. Set `create_backend_resources = false` in `iac/terraform.tfvars` when running locally after the bucket already exists.
+
 ### Destroy pipeline — `.github/workflows/iac-destroy.yml`
 Runs **only** on manual `workflow_dispatch` (never on push/PR). Default `force_delete=false` blocks destroy if any ECR repo still has images.
 

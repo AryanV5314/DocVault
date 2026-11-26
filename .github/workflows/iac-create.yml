@@ -42,16 +42,33 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       # -----------------------------------------------------------------------
-      # Step 1: Bootstrap the remote state store (runs with LOCAL state).
+      # Step 1: Check if remote state resources already exist.
+      # If the S3 bucket exists, skip bootstrap (idempotent re-run).
+      # -----------------------------------------------------------------------
+      - name: Check if remote state resources exist
+        id: state_check
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          BUCKET="docvault-terraform-state-${ACCOUNT_ID}"
+          if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            echo "create_backend=false" >> $GITHUB_OUTPUT
+            echo "bucket=$BUCKET" >> $GITHUB_OUTPUT
+          else
+            echo "create_backend=true" >> $GITHUB_OUTPUT
+            echo "bucket=$BUCKET" >> $GITHUB_OUTPUT
+          fi
+
+      # -----------------------------------------------------------------------
+      # Step 2: Bootstrap the remote state store (runs with LOCAL state).
       # Creates the versioned, encrypted S3 bucket + DynamoDB lock table once.
-      # Idempotent on subsequent runs.
+      # Idempotent on subsequent runs — skipped if resources already exist.
       # -----------------------------------------------------------------------
       - name: Bootstrap remote state (S3 + DynamoDB)
         id: bootstrap
         working-directory: ${{ env.BACKEND_DIR }}
         run: |
           terraform init
-          terraform apply -auto-approve -var-file=terraform.tfvars.example
+          terraform apply -auto-approve -var-file=terraform.tfvars.example -var create_backend_resources=${{ steps.state_check.outputs.create_backend }}
           echo "state_bucket=$(terraform output -raw state_bucket_name)" >> $GITHUB_OUTPUT
           echo "lock_table=$(terraform output -raw lock_table_name)" >> $GITHUB_OUTPUT
           echo "region=$(terraform output -raw aws_region)" >> $GITHUB_OUTPUT
