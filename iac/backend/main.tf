@@ -28,7 +28,6 @@ data "aws_caller_identity" "current" {}
 
 locals {
   state_bucket_name = var.state_bucket_name != null ? var.state_bucket_name : "docvault-terraform-state-${data.aws_caller_identity.current.account_id}"
-  lock_table_name   = var.lock_table_name != null ? var.lock_table_name : "${var.project_name}-terraform-locks"
 }
 
 # ---------------------------------------------------------------------------
@@ -70,20 +69,9 @@ resource "aws_s3_bucket_public_access_block" "terraform_state" {
 }
 
 # ---------------------------------------------------------------------------
-# State locking: DynamoDB table (single LockID hash key)
+# State locking
 # ---------------------------------------------------------------------------
-resource "aws_dynamodb_table" "terraform_locks" {
-  count          = var.create_backend_resources ? 1 : 0
-  name           = local.lock_table_name
-  billing_mode   = "PROVISIONED"
-  read_capacity  = 5
-  write_capacity = 5
-  hash_key       = "LockID"
-
-  attribute {
-    name = "LockID"
-    type = "S"
-  }
-
-  tags = var.extra_tags
-}
+# No DynamoDB table is needed: the S3 backend uses native locking
+# (`use_lockfile = true`), which stores a `<key>.tflock` object next to the
+# state file. It requires Terraform >= 1.10 (CI pins 1.17.2). A leftover
+# `docvault-terraform-locks` table from earlier runs is safe to delete.

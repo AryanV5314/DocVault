@@ -1,5 +1,5 @@
 variable "create_backend_resources" {
-  description = "Create the S3 state bucket and DynamoDB lock table. Set to false if they already exist (idempotent re-runs)."
+  description = "Create the S3 state bucket. Set to false if it already exists (idempotent re-runs)."
   type        = bool
   default     = true
 }
@@ -17,19 +17,13 @@ variable "environment" {
 }
 
 variable "aws_region" {
-  description = "AWS region where the Terraform state bucket and lock table are created."
+  description = "AWS region where the Terraform state bucket is created."
   type        = string
   default     = "ap-south-1"
 }
 
 variable "state_bucket_name" {
   description = "S3 bucket name for remote Terraform state. If omitted, defaults to docvault-terraform-state-<aws-account-id>."
-  type        = string
-  default     = null
-}
-
-variable "lock_table_name" {
-  description = "DynamoDB table name used for Terraform state locking. If omitted, defaults to docvault-terraform-locks."
   type        = string
   default     = null
 }

@@ -13,10 +13,10 @@ variable "repository_arns" {
   }
 }
 
-variable "amplify_app_arns" {
-  description = "Amplify app ARNs CI/CD may deploy to (manual frontend CD). Empty disables the Amplify statements."
-  type        = list(string)
-  default     = []
+variable "enable_amplify_permissions" {
+  description = "Grant the CI identity Amplify Hosting app/branch/deployment/tagging permissions, scoped to apps in this account + region."
+  type        = bool
+  default     = false
 }
 
 variable "allow_create_repository" {

@@ -53,15 +53,14 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       # -----------------------------------------------------------------------
-      # Resolve the same remote-state bucket / lock table names used at create
-      # time (derived from the AWS account ID so both pipelines agree).
+      # Resolve the same remote-state bucket used at create time (derived from
+      # the AWS account ID so both pipelines agree).
       # -----------------------------------------------------------------------
-      - name: Resolve remote state bucket & lock table
+      - name: Resolve remote state bucket
         id: state
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           echo "bucket=docvault-terraform-state-${ACCOUNT_ID}" >> $GITHUB_OUTPUT
-          echo "table=docvault-terraform-locks" >> $GITHUB_OUTPUT
 
       # -----------------------------------------------------------------------
       # Reconfigure the main iac/ module to read state from S3.
@@ -73,7 +72,7 @@ jobs:
             -backend-config="bucket=${{ steps.state.outputs.bucket }}" \
             -backend-config="key=docvault/iac/terraform.tfstate" \
             -backend-config="region=${{ env.AWS_REGION }}" \
-            -backend-config="dynamodb_table=${{ steps.state.outputs.table }}" \
+            -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true"
 
       # -----------------------------------------------------------------------

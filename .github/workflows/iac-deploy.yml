@@ -9,7 +9,8 @@ name: IaC Deploy (Terraform Apply)
 #   - least-privilege IAM policy (+ optional CI user / OIDC role)
 #   - AWS Amplify app + main branch for the public frontend
 #
-# State lives in S3 with DynamoDB locking (bootstrapped idempotently below).
+# State lives in S3 with native S3 locking (use_lockfile); the bucket is
+# bootstrapped idempotently below. No DynamoDB lock table is required.
 #
 # Run it from main after iac-validate.yml is green.
 
@@ -79,7 +80,7 @@ jobs:
           fi
           echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
 
-      - name: Bootstrap remote state (S3 + DynamoDB)
+      - name: Bootstrap remote state (S3 bucket)
         id: bootstrap
         working-directory: ${{ env.BACKEND_DIR }}
         run: |
@@ -87,7 +88,6 @@ jobs:
           terraform apply -auto-approve -var-file=terraform.tfvars.example \
             -var create_backend_resources=${{ steps.state_check.outputs.create_backend }}
           echo "state_bucket=$(terraform output -raw state_bucket_name)" >> "$GITHUB_OUTPUT"
-          echo "lock_table=$(terraform output -raw lock_table_name)" >> "$GITHUB_OUTPUT"
           echo "region=$(terraform output -raw aws_region)" >> "$GITHUB_OUTPUT"
 
       - name: Terraform Init (remote state)
@@ -97,7 +97,7 @@ jobs:
             -backend-config="bucket=${{ steps.bootstrap.outputs.state_bucket }}" \
             -backend-config="key=docvault/iac/terraform.tfstate" \
             -backend-config="region=${{ steps.bootstrap.outputs.region }}" \
-            -backend-config="dynamodb_table=${{ steps.bootstrap.outputs.lock_table }}" \
+            -backend-config="use_lockfile=true" \
             -backend-config="encrypt=true"
 
       - name: Terraform Plan

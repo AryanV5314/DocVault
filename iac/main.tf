@@ -33,6 +33,11 @@ module "amplify_frontend" {
   tags = {
     Service = "frontend"
   }
+
+  # The CI policy grants Amplify permissions scoped to apps/* in this account,
+  # so it must exist before the app is created (the app is created with tags,
+  # which requires amplify:TagResource).
+  depends_on = [module.ci_ecr_iam]
 }
 
 module "ci_ecr_iam" {
@@ -42,7 +47,7 @@ module "ci_ecr_iam" {
   repository_arns         = [for repo in module.ecr_repositories : repo.repository_arn]
   allow_create_repository = false
 
-  amplify_app_arns = var.enable_amplify_frontend ? [module.amplify_frontend[0].app_arn] : []
+  enable_amplify_permissions = var.enable_amplify_frontend
 
   create_iam_user   = var.create_ci_iam_user
   iam_user_name     = var.ci_iam_user_name

@@ -10,7 +10,7 @@ handled **automatically** by Terraform and GitHub Actions.
 | Create GitHub secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | **Manual** — one-time, in GitHub repo settings |
 | Create IAM user & least-privilege policy (ECR push + Amplify deploy) | **Automatic** — Terraform (`iac/modules/ci_ecr_iam/`) |
 | Create 6 ECR repositories + lifecycle policies | **Automatic** — Terraform (`iac/modules/ecr_repository/`) |
-| Create S3 state bucket + DynamoDB lock table | **Automatic** — inside the manual IaC Deploy pipeline (`iac/backend/`) |
+| Create S3 state bucket | **Automatic** — inside the manual IaC Deploy pipeline (`iac/backend/`) |
 | Validate Terraform on every `iac/` change | **Automatic** — `iac-validate.yml` (fmt + validate, never applies) |
 | Apply infrastructure changes | **Manual only** — `iac-deploy.yml` (`workflow_dispatch`, confirm = `apply`) |
 | Destroy infrastructure | **Manual only** — `iac-destroy.yml` (`workflow_dispatch`, safety-guarded) |
@@ -44,7 +44,7 @@ handled **automatically** by Terraform and GitHub Actions.
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `AWS_REGION` | `ap-south-1` | AWS region for ECR, S3 state, DynamoDB, Amplify |
+| `AWS_REGION` | `ap-south-1` | AWS region for ECR, S3 state, Amplify |
 | `ECR_REPO_PREFIX` | `docvault` | Prefix for ECR repositories |
 | `AMPLIFY_APP_ID` | *(looked up by name)* | Amplify app ID for `cd-frontend-amplify.yml` — copy from `terraform output amplify_app_id` |
 | `AMPLIFY_APP_NAME` | `docvault-frontend` | Fallback lookup name if `AMPLIFY_APP_ID` is not set |
@@ -65,26 +65,27 @@ The IAM user `docvault-github-ci` needs permissions across **3 AWS services**:
   `InitiateLayerUpload`, `ListImages`, `PutImage`, `UploadLayerPart`
 
 ### AWS Amplify
-CD runtime (deploying a build): app/branch/job scoped on the Amplify app ARN —
-`amplify:CreateDeployment`, `amplify:StartDeployment`, `amplify:GetApp`,
-`amplify:GetBranch`, `amplify:GetJob`, `amplify:ListJobs`, plus
-`amplify:ListApps` / `amplify:ListBranches` on `*` only when the app ID is
-resolved by name (set `AMPLIFY_APP_ID` to avoid this).
+CD runtime (deploying a build): app/branch/job scoped on Amplify `apps/*` in
+this account + region — `amplify:CreateDeployment`, `amplify:StartDeployment`,
+`amplify:GetApp`, `amplify:GetBranch`, `amplify:GetJob`, `amplify:ListJobs`,
+`amplify:ListTagsForResource`, plus `amplify:ListApps` on `*` only when the app
+ID is resolved by name (set `AMPLIFY_APP_ID` to avoid this).
 
 Provisioning via Terraform additionally needs `amplify:CreateApp`,
 `amplify:UpdateApp`, `amplify:DeleteApp`, `amplify:CreateBranch`,
-`amplify:UpdateBranch`, `amplify:DeleteBranch`, `amplify:TagResource`.
+`amplify:UpdateBranch`, `amplify:DeleteBranch`, `amplify:TagResource`,
+`amplify:UntagResource` — all granted by `iac/modules/ci_ecr_iam/`.
 
 ### AWS IAM (only when provisioning via Terraform)
 `iam:CreatePolicy`, `iam:GetPolicy`, `iam:CreateUser`, `iam:AttachUserPolicy`,
 and optionally `iam:CreateAccessKey`.
 
 ### Terraform state (IaC Deploy / Destroy only)
-- Amazon S3 — read/write the versioned state bucket
-- Amazon DynamoDB — read/write the lock table
+- Amazon S3 — read/write the versioned state bucket (also holds the
+  `terraform.tfstate.tflock` object used for native locking)
 
 **Summary:** CI runtime needs ECR + Amplify. Applying Terraform additionally
-needs IAM + S3 + DynamoDB. No `AdministratorAccess` required.
+needs IAM + S3. No `AdministratorAccess` required.
 
 ---
 
@@ -94,12 +95,13 @@ All infrastructure is version-controlled:
 
 | Path | Contents |
 |------|----------|
-| `iac/backend/` | One-time bootstrap: versioned, encrypted S3 state bucket + DynamoDB lock table |
+| `iac/backend/` | One-time bootstrap: versioned, encrypted S3 state bucket |
 | `iac/modules/ecr_repository/` | 6 ECR repositories with scanning, encryption, lifecycle cleanup |
 | `iac/modules/ci_ecr_iam/` | Least-privilege CI policy `docvault-ci-ecr-push` (+ optional IAM user / OIDC role) |
 | `iac/modules/amplify_app/` | AWS Amplify app + production branch for the public frontend |
 
-Remote state lives in S3 with DynamoDB locking and is never stored locally.
+Remote state lives in S3 with native S3 locking (`use_lockfile`, Terraform
+>= 1.10) and is never stored locally.
 
 ### Validate — `.github/workflows/iac-validate.yml`
 Runs on **pull requests and pushes that touch `iac/**`**. It runs
@@ -161,7 +163,8 @@ the relevant service gate.
 
 - Infrastructure definition: `iac/` (PRs)
 - Infrastructure state: remote, versioned, AES-256-encrypted S3 bucket
-- Locking: DynamoDB (no concurrent-apply corruption)
+- Locking: S3 native locking (`use_lockfile`) — no DynamoDB table, no
+  concurrent-apply corruption
 - Secrets: only in GitHub Secrets — never in git or `terraform.tfstate`
 
 ---

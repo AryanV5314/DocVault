@@ -1,3 +1,14 @@
+data "aws_caller_identity" "current" {}
+
+data "aws_region" "current" {}
+
+locals {
+  # Amplify app ARNs cannot be referenced directly: the app is created in the
+  # same apply, and TagResource is evaluated against `apps/*` before the app ID
+  # exists. Scoping to this account + region keeps the grant tight.
+  amplify_apps_arn = "arn:aws:amplify:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:apps/*"
+}
+
 data "aws_iam_policy_document" "ecr_push" {
   statement {
     sid       = "AllowECRAuthorizationToken"
@@ -34,33 +45,45 @@ data "aws_iam_policy_document" "ecr_push" {
     }
   }
 
-  # Manual frontend CD uploads a prebuilt zip and starts the deployment.
+  # AWS Amplify Hosting: Terraform creates the app + branch, and the manual
+  # frontend CD uploads a prebuilt zip and starts the deployment. TagResource
+  # is required because both resources are created with tags.
   dynamic "statement" {
-    for_each = length(var.amplify_app_arns) > 0 ? [1] : []
+    for_each = var.enable_amplify_permissions ? [1] : []
     content {
-      sid    = "AllowAmplifyManualDeploy"
+      sid    = "AllowAmplifyHostingManage"
       effect = "Allow"
       actions = [
+        "amplify:CreateApp",
+        "amplify:UpdateApp",
+        "amplify:DeleteApp",
+        "amplify:GetApp",
+        "amplify:CreateBranch",
+        "amplify:UpdateBranch",
+        "amplify:DeleteBranch",
+        "amplify:GetBranch",
+        "amplify:ListBranches",
         "amplify:CreateDeployment",
         "amplify:StartDeployment",
-        "amplify:GetApp",
-        "amplify:GetBranch",
         "amplify:GetJob",
         "amplify:ListJobs",
+        "amplify:StopJob",
+        "amplify:DeleteJob",
+        "amplify:ListTagsForResource",
+        "amplify:TagResource",
+        "amplify:UntagResource",
       ]
-      resources = concat(
-        var.amplify_app_arns,
-        [for arn in var.amplify_app_arns : "${arn}/*"],
-      )
+      resources = [local.amplify_apps_arn]
     }
   }
 
+  # ListApps is account-wide only (no resource-level scoping in Amplify).
   dynamic "statement" {
-    for_each = length(var.amplify_app_arns) > 0 ? [1] : []
+    for_each = var.enable_amplify_permissions ? [1] : []
     content {
-      sid       = "AllowAmplifyDiscoverApp"
+      sid       = "AllowAmplifyListApps"
       effect    = "Allow"
-      actions   = ["amplify:ListApps", "amplify:ListBranches"]
+      actions   = ["amplify:ListApps"]
       resources = ["*"]
     }
   }
@@ -68,7 +91,7 @@ data "aws_iam_policy_document" "ecr_push" {
 
 resource "aws_iam_policy" "ecr_push" {
   name        = "${var.name_prefix}-ci-ecr-push"
-  description = "Least-privilege CI policy for DocVault GitHub Actions (ECR push + Amplify deploy)."
+  description = "Least-privilege CI policy for DocVault GitHub Actions (ECR push + Amplify hosting)."
   policy      = data.aws_iam_policy_document.ecr_push.json
   tags        = var.tags
 }
