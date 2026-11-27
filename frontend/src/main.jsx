@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
+import { ThemeProvider } from './lib/theme'
 import './styles/base.css'
 import './styles/landing.css'
 import './styles/landing-sections.css'
@@ -29,11 +30,14 @@ import './styles/onboarding.css'
 import './styles/states.css'
 import './styles/motion.css'
 import './styles/misc.css'
+import './styles/theme.css'
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <BrowserRouter>
-      <App />
-    </BrowserRouter>
+    <ThemeProvider>
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ThemeProvider>
   </React.StrictMode>,
 )

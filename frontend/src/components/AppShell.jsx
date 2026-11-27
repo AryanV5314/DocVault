@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-react'
 import Logo from './Logo'
+import ThemeToggle from './ThemeToggle'
 import { useUI } from '../ui'
 import { dashboardApi } from '../lib/authApi'
 import { notificationsApi } from '../lib/notificationsApi'
@@ -248,6 +249,7 @@ export function Topbar() {
       </button>
 
       <div className="topbar-actions">
+        <ThemeToggle />
         <button className="icon-btn bell" onClick={() => navigate('/app/notifications')} aria-label="Notifications">
           <Bell size={15} strokeWidth={1.7} />
           {unread > 0 && <span className="bell-dot" />}
