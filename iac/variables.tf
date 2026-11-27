@@ -125,6 +125,37 @@ variable "github_branches" {
   default     = ["main"]
 }
 
+variable "enable_amplify_frontend" {
+  description = "Create the AWS Amplify app + production branch used for manual frontend CD deployments."
+  type        = bool
+  default     = true
+}
+
+variable "amplify_branch_name" {
+  description = "Amplify branch that receives CD deployments (the CD workflow deploys the built site here)."
+  type        = string
+  default     = "main"
+}
+
+variable "amplify_repository" {
+  description = "Optional Git repository for Amplify to build from. Leave null to deploy only via manual CD uploads."
+  type        = string
+  default     = null
+}
+
+variable "amplify_access_token" {
+  description = "GitHub token Amplify needs only when amplify_repository is set. Store in terraform.tfvars (never commit it)."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "amplify_environment_variables" {
+  description = "Environment variables for the Amplify app builds (for example VITE_API_BASE_URL)."
+  type        = map(string)
+  default     = {}
+}
+
 variable "extra_tags" {
   description = "Additional tags to apply to all resources."
   type        = map(string)

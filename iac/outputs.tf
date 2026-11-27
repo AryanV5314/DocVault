@@ -18,6 +18,31 @@ output "ecr_repository_arns" {
   value       = { for service, repo in module.ecr_repositories : service => repo.repository_arn }
 }
 
+output "amplify_app_id" {
+  description = "AWS Amplify app ID for the frontend CD workflow (null if enable_amplify_frontend = false)."
+  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].app_id : null
+}
+
+output "amplify_app_arn" {
+  description = "ARN of the frontend Amplify app."
+  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].app_arn : null
+}
+
+output "amplify_branch_name" {
+  description = "Amplify branch that receives CD deployments."
+  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].branch_name : null
+}
+
+output "amplify_default_domain" {
+  description = "Default Amplify domain for the frontend."
+  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].default_domain : null
+}
+
+output "amplify_branch_url" {
+  description = "HTTPS URL of the deployed frontend branch."
+  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].branch_url : null
+}
+
 output "ci_iam_policy_arn" {
   description = "ARN of the least-privilege IAM policy scoped to DocVault ECR repositories."
   value       = module.ci_ecr_iam.policy_arn

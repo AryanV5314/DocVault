@@ -9,6 +9,16 @@ keep_tagged_count         = 20
 untagged_expire_days      = 7
 force_delete_repositories = false
 
+# AWS Amplify hosting for the public frontend (manual CD deployments)
+enable_amplify_frontend = true
+amplify_branch_name     = "main"
+# Leave amplify_repository = null to deploy only through the CD workflow.
+# amplify_repository   = "https://github.com/AryanV5314/DocVault"
+# amplify_access_token = "ghp_..."   # required only with amplify_repository
+amplify_environment_variables = {
+  VITE_API_BASE_URL = ""
+}
+
 # CI IAM user for GitHub Actions (AWS_ACCESS_KEY_ID & AWS_SECRET_ACCESS_KEY)
 create_ci_iam_user   = false
 ci_iam_user_name     = "docvault-github-ci"

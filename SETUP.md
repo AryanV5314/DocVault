@@ -1,87 +1,134 @@
-# DocVault CI/CD & Amazon ECR Setup Guide
+# DocVault CI/CD, Infrastructure & Deployment Guide
 
-This guide shows what you must set up **manually** (one-time) and what is handled **automatically** by Infrastructure as Code (Terraform) and GitHub Actions pipelines.
+This guide separates what you set up **manually** (one-time) from what is
+handled **automatically** by Terraform and GitHub Actions.
 
 ## Quick split: Manual vs Automatic
 
 | Task | How it's done |
 |------|---------------|
 | Create GitHub secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | **Manual** — one-time, in GitHub repo settings |
-| Create IAM user & least-privilege policy | **Automatic** — Terraform (`iac/modules/ci_ecr_iam/`) |
+| Create IAM user & least-privilege policy (ECR push + Amplify deploy) | **Automatic** — Terraform (`iac/modules/ci_ecr_iam/`) |
 | Create 6 ECR repositories + lifecycle policies | **Automatic** — Terraform (`iac/modules/ecr_repository/`) |
-| Create S3 state bucket + DynamoDB lock table | **Automatic** — IaC Create pipeline (`iac/backend/`) |
-| Plan & apply infrastructure changes | **Automatic** — `iac-create.yml` on push to `main` or manual dispatch |
-| Destroy infrastructure | **Automatic** — `iac-destroy.yml` (manual dispatch only, safety-guarded) |
-| CI build, scan, push images to ECR | **Automatic** — `.github/workflows/ci.yml` |
+| Create S3 state bucket + DynamoDB lock table | **Automatic** — inside the manual IaC Deploy pipeline (`iac/backend/`) |
+| Validate Terraform on every `iac/` change | **Automatic** — `iac-validate.yml` (fmt + validate, never applies) |
+| Apply infrastructure changes | **Manual only** — `iac-deploy.yml` (`workflow_dispatch`, confirm = `apply`) |
+| Destroy infrastructure | **Manual only** — `iac-destroy.yml` (`workflow_dispatch`, safety-guarded) |
+| Create the Amplify app + `main` branch | **Automatic** — Terraform (`iac/modules/amplify_app/`), applied by `iac-deploy.yml` |
+| Deploy the frontend to Amplify | **Manual only** — `cd-frontend-amplify.yml` |
+| CI build, scan, semver-tag and push images to ECR | **Automatic** — per-service pipelines in `.github/workflows/ci-*.yml` |
+| Create a semantic release tag (`vX.Y.Z`) and versioned images | **Manual only** — `release.yml` |
 
 ---
 
 ## 1. Manual setup (do once)
 
 ### GitHub secrets
-In your repository: **Settings → Secrets and variables → Actions → Secrets → New repository secret**:
+**Settings → Secrets and variables → Actions → Secrets → New repository secret**:
 
 | Secret | Value |
 |--------|-------|
 | `AWS_ACCESS_KEY_ID` | Access key for IAM user `docvault-github-ci` |
 | `AWS_SECRET_ACCESS_KEY` | Secret key for the same IAM user |
 
-> **IAM user already exists?** If you created `docvault-github-ci` manually in AWS IAM (as shown above), Terraform will fail with `EntityAlreadyExists` when it tries to create the same user. By default `create_ci_iam_user = false`, so Terraform skips user creation entirely. Choose one of the following:
-> - **Option A (current default):** Keep your manually created user. Terraform will skip user creation (`create_ci_iam_user = false`). Then manually attach the least-privilege policy `docvault-ci-ecr-push` to your existing user in the AWS IAM Console (IAM → Users → `docvault-github-ci` → Add permissions → Attach policies → select `docvault-ci-ecr-push`).
-> - **Option B:** If you want Terraform to create the IAM user, set `create_ci_iam_user = true` in `iac/terraform.tfvars` and use a different user name (or delete the manual user first). Then update your GitHub secret `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` to the new user's access key.
+> **IAM user already exists?** By default `create_ci_iam_user = false`, so
+> Terraform skips user creation. Attach the least-privilege policy
+> `docvault-ci-ecr-push` to your existing user manually (IAM → Users →
+> `docvault-github-ci` → Add permissions → Attach policies). The policy now
+> includes the Amplify actions needed by the frontend CD workflow.
+> To let Terraform create the user, set `create_ci_iam_user = true` and update
+> the secrets with its access key.
 
 ### Optional GitHub variables
-Only add if you change the defaults (**Settings → Secrets and variables → Actions → Variables**):
+**Settings → Secrets and variables → Actions → Variables**:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `AWS_REGION` | `ap-south-1` | AWS region for ECR, state bucket, lock table |
+| `AWS_REGION` | `ap-south-1` | AWS region for ECR, S3 state, DynamoDB, Amplify |
 | `ECR_REPO_PREFIX` | `docvault` | Prefix for ECR repositories |
-
+| `AMPLIFY_APP_ID` | *(looked up by name)* | Amplify app ID for `cd-frontend-amplify.yml` — copy from `terraform output amplify_app_id` |
+| `AMPLIFY_APP_NAME` | `docvault-frontend` | Fallback lookup name if `AMPLIFY_APP_ID` is not set |
+| `AMPLIFY_BRANCH` | `main` | Amplify branch that receives deployments |
+| `VITE_API_BASE_URL` | *(empty)* | Public API URL baked into the Amplify build (Amplify cannot proxy `/api` like nginx) |
 
 ---
 
 ## 2. Least-privilege IAM permissions required
 
-The IAM user `docvault-github-ci` (whose keys go into `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`) needs permissions across **2 AWS services** to work properly:
+The IAM user `docvault-github-ci` needs permissions across **3 AWS services**:
 
-### Service 1 — Amazon ECR (12 actions)
-- `ecr:GetAuthorizationToken` on `*` — required for `docker login` to Amazon ECR
-- 11 repository-scoped actions on `arn:aws:ecr:<region>:<account-id>:repository/docvault-*`:
-  `ecr:BatchCheckLayerAvailability`, `ecr:BatchGetImage`, `ecr:CompleteLayerUpload`,
-  `ecr:DescribeImages`, `ecr:DescribeRepositories`, `ecr:GetDownloadUrlForLayer`,
-  `ecr:InitiateLayerUpload`, `ecr:ListImages`, `ecr:PutImage`, `ecr:UploadLayerPart`
-  (`ecr:CreateRepository` is only needed if the 6 repos were not pre-created by Terraform.)
+### Amazon ECR
+- `ecr:GetAuthorizationToken` on `*`
+- Repository-scoped on `arn:aws:ecr:<region>:<account-id>:repository/docvault-*`:
+  `BatchCheckLayerAvailability`, `BatchGetImage`, `CompleteLayerUpload`,
+  `DescribeImages`, `DescribeRepositories`, `GetDownloadUrlForLayer`,
+  `InitiateLayerUpload`, `ListImages`, `PutImage`, `UploadLayerPart`
 
-### Service 2 — AWS IAM (only when provisioning via Terraform)
-When you or the IaC Create pipeline runs Terraform to create the IAM user and policy, the credentials additionally need:
-- `iam:CreatePolicy`, `iam:GetPolicy`, `iam:CreateUser`, `iam:AttachUserPolicy`
-- `iam:CreateAccessKey` (optional; only if `create_ci_access_key = true`)
+### AWS Amplify
+CD runtime (deploying a build): app/branch/job scoped on the Amplify app ARN —
+`amplify:CreateDeployment`, `amplify:StartDeployment`, `amplify:GetApp`,
+`amplify:GetBranch`, `amplify:GetJob`, `amplify:ListJobs`, plus
+`amplify:ListApps` / `amplify:ListBranches` on `*` only when the app ID is
+resolved by name (set `AMPLIFY_APP_ID` to avoid this).
 
-### Additional services for Terraform state (IaC Create / Destroy pipelines only)
-- Amazon S3 — read/write the remote state bucket
-- Amazon DynamoDB — read/write the state lock table
+Provisioning via Terraform additionally needs `amplify:CreateApp`,
+`amplify:UpdateApp`, `amplify:DeleteApp`, `amplify:CreateBranch`,
+`amplify:UpdateBranch`, `amplify:DeleteBranch`, `amplify:TagResource`.
 
-**Summary:** CI runtime needs **2 services** (ECR + IAM). Running Terraform for state management additionally needs **S3 + DynamoDB**. No `AdministratorAccess` or broad `AmazonEC2ContainerRegistryFullAccess` is required.
+### AWS IAM (only when provisioning via Terraform)
+`iam:CreatePolicy`, `iam:GetPolicy`, `iam:CreateUser`, `iam:AttachUserPolicy`,
+and optionally `iam:CreateAccessKey`.
+
+### Terraform state (IaC Deploy / Destroy only)
+- Amazon S3 — read/write the versioned state bucket
+- Amazon DynamoDB — read/write the lock table
+
+**Summary:** CI runtime needs ECR + Amplify. Applying Terraform additionally
+needs IAM + S3 + DynamoDB. No `AdministratorAccess` required.
 
 ---
 
-## 3. What runs automatically (IaC + pipelines)
+## 3. Infrastructure as Code (`iac/`)
 
-### Infrastructure as Code (`iac/`)
-All infrastructure is version-controlled in `iac/` and applied via pull requests:
-- `iac/backend/` — one-time bootstrap: versioned, encrypted S3 state bucket + DynamoDB lock table
-- `iac/modules/ecr_repository/` — 6 ECR repositories with scanning, encryption, lifecycle cleanup
-- `iac/modules/ci_ecr_iam/` — least-privilege IAM policy `docvault-ci-ecr-push` + IAM user `docvault-github-ci` (+ optional OIDC role)
-- Remote state lives in S3 with DynamoDB locking — never stored locally or managed by an individual
+All infrastructure is version-controlled:
 
-### Create pipeline — `.github/workflows/iac-create.yml`
-Runs on push to `main` or manual `workflow_dispatch`. Bootstraps the remote state store, then `terraform plan` + `terraform apply`.
+| Path | Contents |
+|------|----------|
+| `iac/backend/` | One-time bootstrap: versioned, encrypted S3 state bucket + DynamoDB lock table |
+| `iac/modules/ecr_repository/` | 6 ECR repositories with scanning, encryption, lifecycle cleanup |
+| `iac/modules/ci_ecr_iam/` | Least-privilege CI policy `docvault-ci-ecr-push` (+ optional IAM user / OIDC role) |
+| `iac/modules/amplify_app/` | AWS Amplify app + production branch for the public frontend |
 
-> The backend bootstrap is **idempotent**: before creating the S3 state bucket and DynamoDB lock table, the pipeline checks whether the bucket already exists. If it does, bootstrap is skipped (`create_backend_resources = false`) and the existing resources are reused. Set `create_backend_resources = false` in `iac/terraform.tfvars` when running locally after the bucket already exists.
+Remote state lives in S3 with DynamoDB locking and is never stored locally.
 
-### Destroy pipeline — `.github/workflows/iac-destroy.yml`
-Runs **only** on manual `workflow_dispatch` (never on push/PR). Default `force_delete=true` deletes all images inside ECR repositories before destroying them — since destroy is manual-only, this is safe.
+### Validate — `.github/workflows/iac-validate.yml`
+Runs on **pull requests and pushes that touch `iac/**`**. It runs
+`terraform fmt -check -recursive`, then `terraform init -backend=false` and
+`terraform validate` for the root module and the state bootstrap module.
+It uses no AWS credentials and **never creates or changes infrastructure** —
+infrastructure PRs get fast, safe feedback.
+
+### Deploy — `.github/workflows/iac-deploy.yml` (manual)
+The **only** workflow that applies Terraform. Run it from `main` via
+**Actions → IaC Deploy (Terraform Apply) → Run workflow** and type `apply` in
+the confirmation input. It bootstraps the remote state idempotently, plans,
+applies, and publishes the outputs (ECR URLs, Amplify app ID/URL) to the job
+summary. Nothing applies automatically on merge.
+
+### Destroy — `.github/workflows/iac-destroy.yml` (manual)
+`workflow_dispatch` only. Default `force_delete=true` deletes images inside ECR
+repositories before removing them; set it to `false` to make destroy fail when
+a repository is not empty.
+
+### Amplify (frontend hosting)
+Terraform creates an Amplify app and a branch (default `main`) in
+**manual-deploy mode** (`enable_auto_build = false`, no Git repository
+connection). That is deliberate: deployments happen only from the CD workflow,
+so a deploy is always an explicit action and any previous tag can be redeployed.
+
+To let Amplify build from Git instead, set `amplify_repository` and
+`amplify_access_token` in `iac/terraform.tfvars` and flip
+`enable_auto_build = true` in the module call.
 
 ---
 
@@ -89,15 +136,172 @@ Runs **only** on manual `workflow_dispatch` (never on push/PR). Default `force_d
 
 Branch protection rule on `main`:
 - Require a pull request before merging
-- Require status checks: `CI Gate (Required for Merge)`
+- Require status checks — one gate per service, so a frontend PR does not wait
+  for backend checks and vice versa (names follow GitHub's
+  `<caller job> / <called job>` form):
+  - `user-service / CI Gate`
+  - `content-service / CI Gate`
+  - `document-service / CI Gate`
+  - `admin-service / CI Gate`
+  - `frontend / CI Gate`
+  - `admin-frontend / CI Gate`
+  - `Terraform fmt & validate`
 - Require branches to be up to date
 - Do not allow bypassing
+
+Path-filtered workflows do not report a check when their paths are untouched,
+so GitHub can keep those required checks pending on unrelated PRs. Keep the
+service gates required only if your team always touches every service, or treat
+the per-service gates as advisory and require `Terraform fmt & validate` plus
+the relevant service gate.
 
 ---
 
 ## 5. Remote state & version control
 
-- Infrastructure definition: version-controlled in `iac/` (`.tf` files via PR)
-- Infrastructure state: remote in versioned, AES-256-encrypted S3 bucket
-- State locking: DynamoDB table (no concurrent-run corruption)
+- Infrastructure definition: `iac/` (PRs)
+- Infrastructure state: remote, versioned, AES-256-encrypted S3 bucket
+- Locking: DynamoDB (no concurrent-apply corruption)
 - Secrets: only in GitHub Secrets — never in git or `terraform.tfstate`
+
+---
+
+## 6. Six Independent Service CI Pipelines
+
+Two **reusable** workflows hold the shared logic; six thin callers decide what
+runs:
+
+| Reusable workflow | Used by |
+|-------------------|---------|
+| `.github/workflows/reusable-python-service-ci.yml` | all four FastAPI services |
+| `.github/workflows/reusable-node-ci.yml` | `frontend` and `admin` Vite apps |
+
+| Pipeline | Trigger paths | Image / ECR repository |
+|----------|---------------|------------------------|
+| `ci-user-service.yml` | `backend/user-service/**`, `backend/shared/**`, `backend/requirements*.txt`, `pyproject.toml` | `docvault-user-api` |
+| `ci-content-service.yml` | `backend/content-service/**`, `backend/shared/**`, `backend/requirements*.txt`, `pyproject.toml` | `docvault-content-api` |
+| `ci-document-service.yml` | `backend/document-service/**`, `backend/shared/**`, `backend/requirements*.txt`, `pyproject.toml` | `docvault-document-api` |
+| `ci-admin-service.yml` | `backend/admin-service/**`, `backend/shared/**`, `backend/requirements*.txt`, `pyproject.toml` | `docvault-admin-api` |
+| `ci-frontend.yml` | `frontend/**` | `docvault-frontend` |
+| `ci-admin-frontend.yml` | `admin/**` | `docvault-admin-frontend` |
+
+Every pipeline also runs on `push` of a `v*` tag (path filters are ignored for
+tags), which is how release builds produce exact-version images.
+
+Each backend pipeline runs four stages:
+
+1. **Code quality** — `compileall`, Ruff (lint + bandit rules), Bandit SAST,
+   `pip-audit`. Runs in parallel with tests.
+2. **Tests** — pytest for that service plus `backend/tests/shared`; JUnit
+   artifact uploaded.
+3. **Docker** — build, smoke-test the real container (non-root,
+   `import app.main`, `/openapi.json`, `/health`), then a Trivy scan of all
+   severities summarised in the job page.
+4. **Gate** — `<service> / CI Gate`, fails if any stage failed.
+
+Frontend pipelines run `npm ci`, the unsafe-DOM/XSS grep, `npm run build`,
+`npm audit`, then build the nginx image, check `nginx -t`, verify `/healthz`
+and `/` return 200, scan it, and push.
+
+### Caching and concurrency
+
+- `setup-python` / `setup-node` cache pip and npm downloads per lockfile.
+- Docker layers cached with `type=gha` per image plus a local BuildKit cache.
+- Trivy DB cached per image with a shared fallback key.
+- `concurrency: ci-<service>-<ref>` cancels superseded PR runs; `main` runs are
+  never cancelled.
+
+### Image vulnerability policy (`.github/scripts/trivy_gate.py`)
+
+Trivy scans `UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL` including findings with no
+published fix, so ECR and CI show the same numbers. The gate posts a
+total/fixable/unfixed table plus the finding list to the job summary, and fails
+the build on **fixable CRITICAL/HIGH**. Unfixed findings are reported but do
+not block. Tune per service in its caller:
+
+```yaml
+with:
+  trivy_fail_severity: "CRITICAL,HIGH"
+  trivy_fail_on_medium: true     # also block fixable MEDIUM
+  trivy_ignore_unfixed: true     # hide unfixed findings
+```
+
+Reports are uploaded as the `trivy-<image>` artifact for 14 days. The backend
+Dockerfiles delete the base image's bundled `pip`/`setuptools`/`wheel` (the
+runtime uses the prebuilt virtualenv), which removed the only fixable findings.
+
+---
+
+## 7. Semantic versioning & rollback
+
+Versions come from git tags `vMAJOR.MINOR.PATCH` (`.github/scripts/semver.py`):
+
+- `HEAD` exactly tagged `v1.4.0` → images are tagged `v1.4.0` (a release).
+- Otherwise the next version is derived from conventional commits since the
+  highest reachable tag — `type!:` / `BREAKING CHANGE` → major, `feat:` →
+  minor, everything else → patch — and images are tagged
+  `v1.4.1-<shortsha>` (a pre-release build).
+- Every build also gets `sha-<shortsha>`; `latest` moves only on `main`.
+
+### Releases — `.github/workflows/release.yml` (manual)
+
+**Actions → Release (semantic version) → Run workflow**, choose `auto` or force
+`major`/`minor`/`patch`, optionally `dry_run`. It computes the next version,
+creates and pushes the `vX.Y.Z` tag, and builds/tests/scans/pushes **all six
+images** at exactly that version. The `Release Gate` job fails if any image
+fails.
+
+### Rollback
+
+Images are never overwritten with a version tag, so rollback is picking an
+older tag:
+
+```bash
+# list available versions for an image
+aws ecr describe-images --repository-name docvault-user-api \
+  --query 'sort_by(imageDetails,&imagePushedAt)[].imageTags' --output text
+
+# deploy a previous version (example: ECS/Kubernetes manifest update)
+docvault-user-api:v1.3.0
+```
+
+The same tags exist for every service, so a release `v1.4.0` is a consistent
+six-image set. To rebuild an old release from source, run the release workflow
+with `dry_run` to inspect the version, then redeploy the existing tag.
+
+Retention: the ECR lifecycle policy keeps the most recent
+`keep_tagged_count` images per repository (default 20). Raise it in
+`terraform.tfvars` if you need to roll back further than that.
+
+---
+
+## 8. Frontend CD — AWS Amplify (manual)
+
+**Actions → CD — Frontend (AWS Amplify) → Run workflow**
+
+| Input | Meaning |
+|-------|---------|
+| `ref` | Branch or tag to deploy. `main` = latest code; an older `vX.Y.Z` tag = rollback |
+| `api_base_url` | `VITE_API_BASE_URL` for the build (falls back to the repo variable) |
+
+What it does: checks out the chosen ref, `npm ci`, builds the Vite bundle, zips
+`dist/`, resolves the Amplify app (`AMPLIFY_APP_ID` variable or by name), calls
+`amplify create-deployment`, uploads the zip, starts the deployment, and polls
+the job until it succeeds or fails. It never runs automatically.
+
+**Important:** Amplify hosts static files only. The nginx container proxies
+`/api/*` to the backend services, but Amplify cannot. Set `VITE_API_BASE_URL`
+(repo variable or workflow input) to the public backend URL and ensure that
+gateway allows the Amplify domain in CORS.
+
+Rollback = run the workflow again with the `vX.Y.Z` tag you want to restore.
+
+---
+
+## 9. Infrastructure deploy workflow (summary)
+
+| Workflow | Trigger | Effect |
+|----------|---------|--------|
+| `iac-validate.yml` | PR / push touching `iac/**`, manual | `fmt -check` + `validate` only, no AWS calls |
+| `iac-deploy.yml` | Manual (`confirm = apply`) | Bootstrap state + `terraform plan` + `apply` (ECR, IAM, Amplify) |
+| `iac-destroy.yml` | Manual | `terraform destroy` with optional force-delete of ECR images |

@@ -1,8 +1,8 @@
 name: IaC Destroy (Terraform Destroy)
 
-# DESTROY DocVault infrastructure (ECR repos + IAM policy/user).
+# DESTROY DocVault infrastructure (ECR repos, IAM policy/user, Amplify app).
 # Runs ONLY on manual workflow_dispatch so infrastructure is never destroyed
-# accidentally by a branch push or pull request.
+# accidentally by a branch push, pull request or infrastructure merge.
 #
 # Safety:
 #   - force_delete=true (default): destroy deletes all images inside ECR
@@ -22,6 +22,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: iac-destroy
+  cancel-in-progress: false
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}

@@ -1,0 +1,51 @@
+name: DocVault CI — user-service
+
+# Independent pipeline: only backend/user-service (and shared code it imports)
+# triggers it. Other services are never rebuilt or tested from this workflow.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'backend/user-service/**'
+      - 'backend/shared/**'
+      - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/ci-user-service.yml'
+      - '.github/workflows/reusable-python-service-ci.yml'
+      - '.github/scripts/trivy_gate.py'
+      - '.github/scripts/semver.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/user-service/**'
+      - 'backend/shared/**'
+      - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/ci-user-service.yml'
+      - '.github/workflows/reusable-python-service-ci.yml'
+      - '.github/scripts/trivy_gate.py'
+      - '.github/scripts/semver.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-user-service-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: user-service
+    uses: ./.github/workflows/reusable-python-service-ci.yml
+    secrets: inherit
+    with:
+      service: user-service
+      image_name: user-api
+      test_paths: backend/tests/shared,backend/tests/user_service
+      lint_paths: backend/user-service,backend/shared
+      pythonpath: backend/user-service:backend

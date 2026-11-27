@@ -1,0 +1,66 @@
+name: IaC Validate (Terraform)
+
+# Runs whenever Terraform code changes. It NEVER talks to AWS and never
+# applies: it only formats-checks and validates the configuration, so an
+# infrastructure PR gets fast feedback without touching real infrastructure.
+#
+# Applying infrastructure is a separate, manual workflow: iac-deploy.yml.
+
+on:
+  pull_request:
+    paths:
+      - 'iac/**'
+      - '.github/workflows/iac-validate.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'iac/**'
+      - '.github/workflows/iac-validate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iac-validate-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  validate:
+    name: "Terraform fmt & validate"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+          terraform_wrapper: false
+
+      - name: Terraform format check
+        run: terraform fmt -check -diff -recursive iac
+
+      - name: Validate root module (init without backend, no AWS calls)
+        working-directory: iac
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Validate state bootstrap module
+        working-directory: iac/backend
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+      - name: Summary
+        run: |
+          echo "### Terraform validation passed" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "No infrastructure was created or changed. To apply, run the **IaC Deploy (Terraform Apply)** workflow manually." >> "$GITHUB_STEP_SUMMARY"

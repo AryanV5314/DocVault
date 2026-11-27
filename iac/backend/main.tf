@@ -35,13 +35,13 @@ locals {
 # Remote state backend: versioned, encrypted S3 bucket
 # ---------------------------------------------------------------------------
 resource "aws_s3_bucket" "terraform_state" {
-  count = var.create_backend_resources ? 1 : 0
+  count  = var.create_backend_resources ? 1 : 0
   bucket = local.state_bucket_name
   tags   = var.extra_tags
 }
 
 resource "aws_s3_bucket_versioning" "terraform_state" {
-  count = var.create_backend_resources ? 1 : 0
+  count  = var.create_backend_resources ? 1 : 0
   bucket = aws_s3_bucket.terraform_state[0].id
   versioning_configuration {
     status = "Enabled"
@@ -49,7 +49,7 @@ resource "aws_s3_bucket_versioning" "terraform_state" {
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state" {
-  count = var.create_backend_resources ? 1 : 0
+  count  = var.create_backend_resources ? 1 : 0
   bucket = aws_s3_bucket.terraform_state[0].id
 
   rule {
@@ -60,7 +60,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "terraform_state" 
 }
 
 resource "aws_s3_bucket_public_access_block" "terraform_state" {
-  count = var.create_backend_resources ? 1 : 0
+  count  = var.create_backend_resources ? 1 : 0
   bucket = aws_s3_bucket.terraform_state[0].id
 
   block_public_acls       = true
@@ -73,12 +73,12 @@ resource "aws_s3_bucket_public_access_block" "terraform_state" {
 # State locking: DynamoDB table (single LockID hash key)
 # ---------------------------------------------------------------------------
 resource "aws_dynamodb_table" "terraform_locks" {
-  count = var.create_backend_resources ? 1 : 0
-  name         = local.lock_table_name
-  billing_mode = "PROVISIONED"
+  count          = var.create_backend_resources ? 1 : 0
+  name           = local.lock_table_name
+  billing_mode   = "PROVISIONED"
   read_capacity  = 5
   write_capacity = 5
-  hash_key     = "LockID"
+  hash_key       = "LockID"
 
   attribute {
     name = "LockID"

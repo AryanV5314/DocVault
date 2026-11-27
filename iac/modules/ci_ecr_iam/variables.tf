@@ -13,6 +13,12 @@ variable "repository_arns" {
   }
 }
 
+variable "amplify_app_arns" {
+  description = "Amplify app ARNs CI/CD may deploy to (manual frontend CD). Empty disables the Amplify statements."
+  type        = list(string)
+  default     = []
+}
+
 variable "allow_create_repository" {
   description = "Grant ecr:CreateRepository on the managed repository ARNs (normally false when Terraform manages repos)."
   type        = bool

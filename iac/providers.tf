@@ -14,7 +14,8 @@ terraform {
   # This is a PARTIAL backend configuration. bucket / key / region /
   # dynamodb_table are supplied at runtime via
   #   terraform init -reconfigure -backend-config="bucket=..." ...
-  # (see .github/workflows/iac-create.yml and .github/workflows/iac-destroy.yml).
+  # (see .github/workflows/iac-deploy.yml and .github/workflows/iac-destroy.yml;
+  # iac-validate.yml only runs fmt/validate, never against the real backend).
   # State is never stored locally or managed by an individual; it lives in the
   # versioned, encrypted S3 bucket provisioned by iac/backend/ and is locked
   # via DynamoDB so concurrent runs cannot corrupt it.

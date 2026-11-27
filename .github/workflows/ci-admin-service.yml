@@ -1,0 +1,51 @@
+name: DocVault CI — admin-service
+
+# Independent pipeline for the admin backend only. Admin console (admin/) has
+# its own pipeline in ci-admin-frontend.yml.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'backend/admin-service/**'
+      - 'backend/shared/**'
+      - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/ci-admin-service.yml'
+      - '.github/workflows/reusable-python-service-ci.yml'
+      - '.github/scripts/trivy_gate.py'
+      - '.github/scripts/semver.py'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/admin-service/**'
+      - 'backend/shared/**'
+      - 'backend/requirements.txt'
+      - 'backend/requirements-dev.txt'
+      - 'pyproject.toml'
+      - '.github/workflows/ci-admin-service.yml'
+      - '.github/workflows/reusable-python-service-ci.yml'
+      - '.github/scripts/trivy_gate.py'
+      - '.github/scripts/semver.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-admin-service-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: admin-service
+    uses: ./.github/workflows/reusable-python-service-ci.yml
+    secrets: inherit
+    with:
+      service: admin-service
+      image_name: admin-api
+      test_paths: backend/tests/shared,backend/tests/admin_service
+      lint_paths: backend/admin-service,backend/shared
+      pythonpath: backend/admin-service:backend

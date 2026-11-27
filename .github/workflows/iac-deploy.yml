@@ -1,0 +1,121 @@
+name: IaC Deploy (Terraform Apply)
+
+# MANUAL infrastructure deployment. This is the only workflow that applies
+# Terraform — merges to main and infrastructure PRs never create or change
+# real AWS resources (they only run iac-validate.yml).
+#
+# It provisions / updates:
+#   - 6 Amazon ECR repositories
+#   - least-privilege IAM policy (+ optional CI user / OIDC role)
+#   - AWS Amplify app + main branch for the public frontend
+#
+# State lives in S3 with DynamoDB locking (bootstrapped idempotently below).
+#
+# Run it from main after iac-validate.yml is green.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type "apply" to confirm the infrastructure change
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iac-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  BACKEND_DIR: iac/backend
+  IAC_DIR: iac
+  TF_IN_AUTOMATION: "1"
+  TF_INPUT: "0"
+
+jobs:
+  deploy:
+    name: Terraform Plan & Apply
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Confirm manual apply
+        run: |
+          if [ "${{ inputs.confirm }}" != "apply" ]; then
+            echo "::error::Type 'apply' in the confirm input to run the infrastructure deployment."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.6.0
+          terraform_wrapper: false
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # -----------------------------------------------------------------------
+      # Reuse the existing state bucket when present; bootstrap it only once.
+      # -----------------------------------------------------------------------
+      - name: Check if remote state resources exist
+        id: state_check
+        run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          BUCKET="docvault-terraform-state-${ACCOUNT_ID}"
+          if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+            echo "create_backend=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "create_backend=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "bucket=$BUCKET" >> "$GITHUB_OUTPUT"
+
+      - name: Bootstrap remote state (S3 + DynamoDB)
+        id: bootstrap
+        working-directory: ${{ env.BACKEND_DIR }}
+        run: |
+          terraform init -input=false
+          terraform apply -auto-approve -var-file=terraform.tfvars.example \
+            -var create_backend_resources=${{ steps.state_check.outputs.create_backend }}
+          echo "state_bucket=$(terraform output -raw state_bucket_name)" >> "$GITHUB_OUTPUT"
+          echo "lock_table=$(terraform output -raw lock_table_name)" >> "$GITHUB_OUTPUT"
+          echo "region=$(terraform output -raw aws_region)" >> "$GITHUB_OUTPUT"
+
+      - name: Terraform Init (remote state)
+        working-directory: ${{ env.IAC_DIR }}
+        run: |
+          terraform init -reconfigure -input=false \
+            -backend-config="bucket=${{ steps.bootstrap.outputs.state_bucket }}" \
+            -backend-config="key=docvault/iac/terraform.tfstate" \
+            -backend-config="region=${{ steps.bootstrap.outputs.region }}" \
+            -backend-config="dynamodb_table=${{ steps.bootstrap.outputs.lock_table }}" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Plan
+        working-directory: ${{ env.IAC_DIR }}
+        run: terraform plan -out=tfplan -var-file=terraform.tfvars.example
+
+      - name: Terraform Apply
+        working-directory: ${{ env.IAC_DIR }}
+        run: terraform apply -auto-approve tfplan
+
+      - name: Terraform Outputs
+        working-directory: ${{ env.IAC_DIR }}
+        run: |
+          terraform output
+          {
+            echo "### Infrastructure applied"
+            echo ""
+            echo "| Output | Value |"
+            echo "| --- | --- |"
+            terraform output -json | python3 -c "import json,sys; [print(f'| \`{k}\` | \`{json.dumps(v)}\` |') for k,v in json.load(sys.stdin).items() if v is not None]"
+          } >> "$GITHUB_STEP_SUMMARY"

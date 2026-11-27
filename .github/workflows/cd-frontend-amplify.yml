@@ -1,0 +1,183 @@
+name: CD — Frontend (AWS Amplify)
+
+# MANUAL frontend deployment. Nothing deploys to Amplify automatically.
+#
+# It builds the Vite app from the selected git ref and uploads the bundle to
+# the Amplify branch created by Terraform (manual-deploy mode, no Git auto
+# build). Deploy `main` for the latest code, or an older `vX.Y.Z` tag to roll
+# back.
+#
+# Requires:
+#   - repo variable AMPLIFY_APP_ID (from `terraform output amplify_app_id`),
+#     or an Amplify app named `docvault-frontend` / AMPLIFY_APP_NAME
+#   - repo variable VITE_API_BASE_URL (or the api_base_url input), because
+#     Amplify cannot proxy /api to the ECS/EKS services like nginx does
+#   - AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY with amplify:CreateDeployment,
+#     amplify:StartDeployment, amplify:GetJob (created by Terraform)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git branch or tag to deploy (use an older vX.Y.Z tag to roll back)
+        required: true
+        default: main
+        type: string
+      api_base_url:
+        description: Backend API base URL for the build (defaults to the VITE_API_BASE_URL repo variable)
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cd-frontend-amplify
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  AMPLIFY_APP_NAME: ${{ vars.AMPLIFY_APP_NAME || 'docvault-frontend' }}
+  AMPLIFY_BRANCH: ${{ vars.AMPLIFY_BRANCH || 'main' }}
+
+jobs:
+  deploy:
+    name: Deploy ${{ inputs.ref }} to Amplify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout selected ref
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Record version
+        id: meta
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse --short=12 HEAD)
+          version=$(git describe --tags --always)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Deploying ref '${{ inputs.ref }}' ($sha, $version)"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build production bundle
+        env:
+          VITE_API_BASE_URL: ${{ inputs.api_base_url || vars.VITE_API_BASE_URL || '' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VITE_API_BASE_URL" ]; then
+            echo "::warning::VITE_API_BASE_URL is empty — the Amplify site will call the API on its own origin."
+          fi
+          npm --prefix frontend run build
+          test -f frontend/dist/index.html
+
+      - name: Package build for Amplify
+        run: |
+          set -euo pipefail
+          cd frontend/dist
+          zip -qr "$GITHUB_WORKSPACE/frontend-build.zip" .
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Resolve Amplify app ID
+        id: app
+        env:
+          CONFIGURED_APP_ID: ${{ vars.AMPLIFY_APP_ID }}
+        run: |
+          set -euo pipefail
+          app_id=${CONFIGURED_APP_ID:-}
+          if [ -z "$app_id" ]; then
+            app_id=$(aws amplify list-apps \
+              --query "apps[?name=='${AMPLIFY_APP_NAME}'].appId | [0]" \
+              --output text)
+          fi
+          if [ -z "$app_id" ] || [ "$app_id" = "None" ]; then
+            echo "::error::No Amplify app found. Apply the Terraform infrastructure (iac-deploy.yml) or set AMPLIFY_APP_ID."
+            exit 1
+          fi
+          aws amplify get-branch --app-id "$app_id" --branch-name "$AMPLIFY_BRANCH" > /dev/null
+          echo "app_id=$app_id" >> "$GITHUB_OUTPUT"
+          echo "Amplify app: $app_id (branch $AMPLIFY_BRANCH)"
+
+      - name: Create Amplify deployment
+        id: deployment
+        run: |
+          set -euo pipefail
+          read -r job_id zip_url < <(aws amplify create-deployment \
+            --app-id "${{ steps.app.outputs.app_id }}" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --query '[jobId,zipUploadUrl]' --output text)
+          echo "job_id=$job_id" >> "$GITHUB_OUTPUT"
+          echo "zip_url=$zip_url" >> "$GITHUB_OUTPUT"
+          echo "Created deployment job $job_id"
+
+      - name: Upload build to Amplify
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --request PUT \
+            --upload-file frontend-build.zip \
+            "${{ steps.deployment.outputs.zip_url }}"
+
+      - name: Start Amplify deployment
+        run: |
+          set -euo pipefail
+          aws amplify start-deployment \
+            --app-id "${{ steps.app.outputs.app_id }}" \
+            --branch-name "$AMPLIFY_BRANCH" \
+            --job-id "${{ steps.deployment.outputs.job_id }}"
+
+      - name: Wait for Amplify deployment
+        id: wait
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            status=$(aws amplify get-job \
+              --app-id "${{ steps.app.outputs.app_id }}" \
+              --branch-name "$AMPLIFY_BRANCH" \
+              --job-id "${{ steps.deployment.outputs.job_id }}" \
+              --query 'job.summary.status' --output text)
+            echo "Attempt $attempt: $status"
+            case "$status" in
+              SUCCEED) echo "result=SUCCEED" >> "$GITHUB_OUTPUT"; exit 0 ;;
+              FAILED|CANCELLED) echo "result=$status" >> "$GITHUB_OUTPUT"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "::error::Amplify deployment did not finish within 10 minutes."
+          echo "result=TIMEOUT" >> "$GITHUB_OUTPUT"
+          exit 1
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          {
+            echo "### Frontend deployment"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Ref | \`${{ inputs.ref }}\` |"
+            echo "| Version | \`${{ steps.meta.outputs.version }}\` |"
+            echo "| Commit | \`${{ steps.meta.outputs.sha }}\` |"
+            echo "| Amplify app | \`${{ steps.app.outputs.app_id }}\` |"
+            echo "| Branch | \`${{ env.AMPLIFY_BRANCH }}\` |"
+            echo "| Job | \`${{ steps.deployment.outputs.job_id }}\` |"
+            echo "| Result | \`${{ steps.wait.outputs.result || 'FAILED' }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

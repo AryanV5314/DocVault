@@ -55,6 +55,15 @@ RUN DEBIAN_FRONTEND=noninteractive apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/*
 
+# The runtime never installs packages (the venv is prebuilt), so drop the base
+# image's bundled pip/setuptools/wheel to remove their CVEs from the image.
+RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* \
+              /usr/local/lib/python3.12/site-packages/setuptools* \
+              /usr/local/lib/python3.12/site-packages/wheel* \
+              /usr/local/lib/python3.12/site-packages/_distutils_hack \
+              /usr/local/bin/pip* /usr/local/bin/easy_install* \
+    && find /usr/local/lib/python3.12 -type d -name '__pycache__' -prune -exec rm -rf {} +
+
 COPY --from=builder --chown=app:app /opt/venv /opt/venv
 COPY --chown=app:app shared /srv/shared
 COPY --chown=app:app admin-service/app ./app

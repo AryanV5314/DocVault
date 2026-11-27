@@ -33,11 +33,42 @@ data "aws_iam_policy_document" "ecr_push" {
       resources = var.repository_arns
     }
   }
+
+  # Manual frontend CD uploads a prebuilt zip and starts the deployment.
+  dynamic "statement" {
+    for_each = length(var.amplify_app_arns) > 0 ? [1] : []
+    content {
+      sid    = "AllowAmplifyManualDeploy"
+      effect = "Allow"
+      actions = [
+        "amplify:CreateDeployment",
+        "amplify:StartDeployment",
+        "amplify:GetApp",
+        "amplify:GetBranch",
+        "amplify:GetJob",
+        "amplify:ListJobs",
+      ]
+      resources = concat(
+        var.amplify_app_arns,
+        [for arn in var.amplify_app_arns : "${arn}/*"],
+      )
+    }
+  }
+
+  dynamic "statement" {
+    for_each = length(var.amplify_app_arns) > 0 ? [1] : []
+    content {
+      sid       = "AllowAmplifyDiscoverApp"
+      effect    = "Allow"
+      actions   = ["amplify:ListApps", "amplify:ListBranches"]
+      resources = ["*"]
+    }
+  }
 }
 
 resource "aws_iam_policy" "ecr_push" {
   name        = "${var.name_prefix}-ci-ecr-push"
-  description = "Least-privilege Amazon ECR push policy for DocVault GitHub Actions CI."
+  description = "Least-privilege CI policy for DocVault GitHub Actions (ECR push + Amplify deploy)."
   policy      = data.aws_iam_policy_document.ecr_push.json
   tags        = var.tags
 }

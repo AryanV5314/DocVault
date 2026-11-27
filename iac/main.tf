@@ -16,12 +16,33 @@ module "ecr_repositories" {
   }
 }
 
+module "amplify_frontend" {
+  count  = var.enable_amplify_frontend ? 1 : 0
+  source = "./modules/amplify_app"
+
+  name        = "${var.project_name}-frontend"
+  description = "DocVault public frontend (Vite/React)"
+  branch_name = var.amplify_branch_name
+  platform    = "WEB"
+
+  repository            = var.amplify_repository
+  access_token          = var.amplify_access_token
+  enable_auto_build     = false
+  environment_variables = var.amplify_environment_variables
+
+  tags = {
+    Service = "frontend"
+  }
+}
+
 module "ci_ecr_iam" {
   source = "./modules/ci_ecr_iam"
 
   name_prefix             = var.project_name
   repository_arns         = [for repo in module.ecr_repositories : repo.repository_arn]
   allow_create_repository = false
+
+  amplify_app_arns = var.enable_amplify_frontend ? [module.amplify_frontend[0].app_arn] : []
 
   create_iam_user   = var.create_ci_iam_user
   iam_user_name     = var.ci_iam_user_name
