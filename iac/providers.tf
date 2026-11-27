@@ -1,5 +1,7 @@
 terraform {
-  required_version = ">= 1.6.0"
+  # 1.6.0 crashes with "value is marked, so must be unmarked first" during
+  # validate (fixed in 1.6.1); CI pins 1.17.2.
+  required_version = ">= 1.6.1"
 
   required_providers {
     aws = {

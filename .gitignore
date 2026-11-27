@@ -18,20 +18,34 @@ _shots/
 *.log
 .DS_Store
 .env
-.env.local
+.env.*
+!.env.example
+
+# Secrets and credentials (never commit)
+*.pem
+*.key
+*.p12
+*.pfx
+.aws/
+.npmrc
 
 # Terraform
 .terraform/
+.terraform.lock.hcl
+.terraform.tfstate.lock.info
 *.tfstate
 *.tfstate.*
 *.tfvars
+*.tfvars.json
+*.auto.tfvars
+*.auto.tfvars.json
 !terraform.tfvars.example
+*.tfplan
+*.tfplan.json
+*.tfbackend
 crash.log
 crash.*.log
 override.tf
 override.tf.json
 *_override.tf
 *_override.tf.json
-
-
-

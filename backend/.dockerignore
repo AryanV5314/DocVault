@@ -10,3 +10,12 @@ venv/
 .env.*
 mysql.sql
 *.log
+
+# Never bake local secrets into the image
+*.pem
+*.key
+*.p12
+
+# VCS / CI metadata
+.git/
+.github/
