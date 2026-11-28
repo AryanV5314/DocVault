@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
 import { useTheme } from '../lib/theme'
+import { usePreferences } from '../lib/preferences'
 
 const themes = [
   { id: 'light', name: 'Light', copy: 'Clean and bright' },
@@ -18,7 +18,7 @@ const prefs = [
 export default function SettingsAppearance() {
   const { notify } = useUI()
   const { choice: theme, setChoice: setTheme } = useTheme()
-  const [options, setOptions] = useState({ compact: false, thumbs: true, motion: false })
+  const { options, toggle } = usePreferences()
 
   return (
     <SettingsLayout
@@ -57,11 +57,19 @@ export default function SettingsAppearance() {
               <strong>{p.title}</strong>
               <p>{p.body}</p>
             </div>
-            <button
-              className={`switch ${options[p.id] ? 'on' : ''}`}
-              aria-label={`Toggle ${p.title}`}
-              onClick={() => setOptions((o) => ({ ...o, [p.id]: !o[p.id] }))}
-            />
+            <div className="settings-row-actions">
+              <span className={`switch-state ${options[p.id] ? 'on' : ''}`}>
+                {options[p.id] ? 'On' : 'Off'}
+              </span>
+              <button
+                type="button"
+                className={`switch ${options[p.id] ? 'on' : ''}`}
+                aria-label={`Toggle ${p.title}`}
+                aria-pressed={Boolean(options[p.id])}
+                title={options[p.id] ? 'On' : 'Off'}
+                onClick={() => toggle(p.id)}
+              />
+            </div>
           </div>
         ))}
       </section>

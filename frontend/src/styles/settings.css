@@ -209,6 +209,19 @@
   flex: none;
 }
 
+.switch-state {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  transition: color 0.18s ease;
+}
+
+.switch-state.on {
+  color: var(--accent);
+}
+
 .danger-outline {
   color: var(--red);
   border-color: #eccfcb;

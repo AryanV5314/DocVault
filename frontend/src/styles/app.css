@@ -1421,6 +1421,31 @@
   border-bottom-right-radius: 9px;
 }
 
+/* Display preferences set on <html> by the Appearance settings page. */
+html[data-compact='true'] .docs-tr {
+  min-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+html[data-compact='true'] .doc-card {
+  padding: 8px 12px;
+}
+
+html[data-thumbs='false'] .doc-thumb,
+html[data-thumbs='false'] .doc-thumb.large {
+  display: none;
+}
+
+html[data-reduced-motion='true'] *,
+html[data-reduced-motion='true'] *::before,
+html[data-reduced-motion='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
 .toast {
   position: fixed;
   left: 50%;

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { ThemeProvider } from './lib/theme'
+import { PreferencesProvider } from './lib/preferences'
 import './styles/base.css'
 import './styles/landing.css'
 import './styles/landing-sections.css'
@@ -35,9 +36,11 @@ import './styles/theme.css'
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ThemeProvider>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <PreferencesProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </PreferencesProvider>
     </ThemeProvider>
   </React.StrictMode>,
 )
