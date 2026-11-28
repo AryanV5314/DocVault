@@ -18,6 +18,46 @@ output "ecr_repository_arns" {
   value       = { for service, repo in module.ecr_repositories : service => repo.repository_arn }
 }
 
+output "api_base_url" {
+  description = "Public API Gateway URL used by the frontend build."
+  value       = module.api_gateway.api_base_url
+}
+
+output "document_bucket_name" {
+  description = "Private S3 bucket storing encrypted document objects."
+  value       = module.s3.document_bucket
+}
+
+output "database_endpoint" {
+  description = "Private RDS MySQL endpoint."
+  value       = module.database.endpoint
+}
+
+output "redis_primary_endpoint" {
+  description = "Private ElastiCache Redis primary endpoint used as the application cache."
+  value       = module.redis.primary_endpoint
+}
+
+output "maintenance_instance_id" {
+  description = "Private SSM instance used for database maintenance and seed import."
+  value       = module.network.maintenance_instance_id
+}
+
+output "cloudwatch_dashboard_name" {
+  description = "CloudWatch dashboard with ECS, API, MySQL and Redis metrics."
+  value       = module.application.dashboard_name
+}
+
+output "alb_dns_name" {
+  description = "Internal application load balancer DNS name."
+  value       = module.application.alb_dns_name
+}
+
+output "admin_console_url" {
+  description = "Private admin console URL. It only resolves inside the VPC; open it through an SSM port-forwarding session."
+  value       = "http://${module.application.alb_dns_name}:8080"
+}
+
 output "amplify_app_id" {
   description = "AWS Amplify app ID for the frontend CD workflow (null if enable_amplify_frontend = false)."
   value       = var.enable_amplify_frontend ? module.amplify_frontend[0].app_id : null

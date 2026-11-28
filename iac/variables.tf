@@ -161,3 +161,83 @@ variable "extra_tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "database_name" {
+  type        = string
+  description = "MySQL database name for the DocVault schema."
+  default     = "docvault"
+}
+variable "database_user" {
+  type        = string
+  description = "MySQL user created as the RDS master and used by the application."
+  default     = "docvault_app"
+}
+variable "database_password" {
+  type        = string
+  description = "Database application password. Supply through an untracked terraform.tfvars file; Terraform state is encrypted in S3."
+  sensitive   = true
+}
+variable "frontend_url" {
+  type        = string
+  description = "Public frontend origin allowed by the APIs, e.g. https://main.xxxxx.amplifyapp.com."
+  default     = "https://main.docvault.amplifyapp.com"
+}
+variable "jwt_secret" {
+  type        = string
+  description = "Random 32+ character JWT signing secret."
+  sensitive   = true
+}
+variable "admin_api_key" {
+  type        = string
+  description = "Long random break-glass admin API key."
+  sensitive   = true
+}
+variable "admin_email" {
+  type        = string
+  description = "Initial administrator email."
+}
+variable "admin_password" {
+  type        = string
+  description = "Initial administrator password, at least 12 characters."
+  sensitive   = true
+}
+variable "document_encryption_key" {
+  type        = string
+  description = "Stable random master material used to derive document AES-256-GCM keys. Back it up securely; changing it makes existing files unreadable."
+  sensitive   = true
+}
+variable "ses_smtp_username" {
+  type        = string
+  description = "SES SMTP credential username for verification and expiry emails."
+  sensitive   = true
+}
+variable "ses_smtp_password" {
+  type        = string
+  description = "SES SMTP credential password."
+  sensitive   = true
+}
+variable "document_bucket_name" {
+  type        = string
+  description = "Globally unique S3 bucket name for encrypted document objects."
+  default     = ""
+}
+variable "redis_node_type" {
+  description = "ElastiCache Redis node type for the application cache."
+  type        = string
+  default     = "cache.t4g.micro"
+}
+variable "redis_node_count" {
+  description = "ElastiCache node count; 2 enables Multi-AZ automatic failover."
+  type        = number
+  default     = 2
+}
+variable "min_tasks" {
+  type        = number
+  description = "Minimum ECS tasks per API service."
+  default     = 2
+}
+variable "max_tasks" {
+  type        = number
+  description = "Maximum ECS tasks per API service."
+  default     = 4
+}

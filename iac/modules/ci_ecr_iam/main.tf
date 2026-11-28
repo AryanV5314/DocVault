@@ -7,6 +7,7 @@ locals {
   # same apply, and TagResource is evaluated against `apps/*` before the app ID
   # exists. Scoping to this account + region keeps the grant tight.
   amplify_apps_arn = "arn:aws:amplify:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:apps/*"
+  ecs_services_arn = "arn:aws:ecs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:service/${var.name_prefix}-${var.environment}/*"
 }
 
 data "aws_iam_policy_document" "ecr_push" {
@@ -33,6 +34,42 @@ data "aws_iam_policy_document" "ecr_push" {
       "ecr:UploadLayerPart",
     ]
     resources = var.repository_arns
+  }
+
+  statement {
+    sid       = "AllowScopedECSServiceDeployments"
+    effect    = "Allow"
+    actions   = ["ecs:UpdateService"]
+    resources = [local.ecs_services_arn]
+  }
+
+  statement {
+    sid       = "AllowECSServiceStatusChecks"
+    effect    = "Allow"
+    actions   = ["ecs:DescribeServices"]
+    resources = ["*"]
+  }
+
+  # Deploying an immutable image tag means CI registers a new task definition
+  # revision, so it needs to read the current one, clone it and update the
+  # service to the new revision. Rollback uses the same permissions.
+  statement {
+    sid    = "AllowScopedTaskDefinitionRollouts"
+    effect = "Allow"
+    actions = [
+      "ecs:DescribeTaskDefinition",
+      "ecs:ListTaskDefinitions",
+      "ecs:ListTaskDefinitionFamilies",
+      "ecs:RegisterTaskDefinition",
+    ]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowPassEcsTaskRoles"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-${var.environment}-ecs-*", "arn:aws:iam::${data.aws_caller_identity.current.account_id}:role/${var.name_prefix}-${var.environment}-*-task"]
   }
 
   dynamic "statement" {
@@ -91,7 +128,7 @@ data "aws_iam_policy_document" "ecr_push" {
 
 resource "aws_iam_policy" "ecr_push" {
   name        = "${var.name_prefix}-ci-ecr-push"
-  description = "Least-privilege CI policy for DocVault GitHub Actions (ECR push + Amplify hosting)."
+  description = "Scoped CI policy for DocVault image pushes, ECS service deployments, and Amplify hosting."
   policy      = data.aws_iam_policy_document.ecr_push.json
   tags        = var.tags
 }

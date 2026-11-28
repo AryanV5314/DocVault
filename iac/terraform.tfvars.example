@@ -19,6 +19,10 @@ amplify_environment_variables = {
   VITE_API_BASE_URL = ""
 }
 
+# Redis cache (ElastiCache). 2 nodes give Multi-AZ automatic failover.
+redis_node_type  = "cache.t4g.micro"
+redis_node_count = 2
+
 # CI IAM user for GitHub Actions (AWS_ACCESS_KEY_ID & AWS_SECRET_ACCESS_KEY)
 create_ci_iam_user   = false
 ci_iam_user_name     = "docvault-github-ci"

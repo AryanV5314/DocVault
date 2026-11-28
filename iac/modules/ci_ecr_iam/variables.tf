@@ -3,6 +3,12 @@ variable "name_prefix" {
   type        = string
 }
 
+variable "environment" {
+  description = "Environment suffix used to scope ECS deployment permissions."
+  type        = string
+  default     = "prod"
+}
+
 variable "repository_arns" {
   description = "List of Amazon ECR repository ARNs that CI is allowed to push images to."
   type        = list(string)
