@@ -35,7 +35,7 @@ env:
   IAC_DIR: iac
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
-  TF_VAR_frontend_url: ${{ vars.FRONTEND_URL || 'https://main.docvault.amplifyapp.com' }}
+  TF_VAR_frontend_url: ${{ vars.FRONTEND_URL || 'https://main.d382tlwe2z5tt0.amplifyapp.com' }}
   TF_VAR_database_password: ${{ secrets.PROD_DB_PASSWORD }}
   TF_VAR_jwt_secret: ${{ secrets.PROD_JWT_SECRET }}
   TF_VAR_admin_api_key: ${{ secrets.PROD_ADMIN_API_KEY }}
