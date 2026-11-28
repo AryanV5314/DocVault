@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
+import { useTheme } from '../lib/theme'
 
 const themes = [
   { id: 'light', name: 'Light', copy: 'Clean and bright' },
@@ -16,7 +17,7 @@ const prefs = [
 
 export default function SettingsAppearance() {
   const { notify } = useUI()
-  const [theme, setTheme] = useState('light')
+  const { choice: theme, setChoice: setTheme } = useTheme()
   const [options, setOptions] = useState({ compact: false, thumbs: true, motion: false })
 
   return (
