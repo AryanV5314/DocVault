@@ -369,6 +369,48 @@
   gap: 6px;
 }
 
+.camera-modal {
+  width: min(460px, 100%);
+}
+
+.camera-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  margin: 14px 0;
+  border-radius: 9px;
+  overflow: hidden;
+  background: #0d1113;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.camera-stage video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.camera-status {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 10px;
+  padding: 5px 10px;
+  border-radius: 999px;
+}
+
+.camera-actions {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .crop-preview-row {
   display: flex;
   align-items: center;

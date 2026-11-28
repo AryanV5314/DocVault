@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import CameraCapture from './CameraCapture'
 import {
   AlertCircle,
   Camera,
@@ -28,6 +29,7 @@ export default function AvatarPicker({ onClose, onApply }) {
   const [busy, setBusy] = useState(false)
   const [url, setUrl] = useState('')
   const [urlOpen, setUrlOpen] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [image, setImage] = useState(null)
   const [objectUrl, setObjectUrl] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -35,7 +37,6 @@ export default function AvatarPicker({ onClose, onApply }) {
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [drag, setDrag] = useState(false)
   const fileRef = useRef(null)
-  const cameraRef = useRef(null)
   const previewRef = useRef(null)
   const dragRef = useRef(null)
   const pinchRef = useRef(null)
@@ -210,6 +211,18 @@ export default function AvatarPicker({ onClose, onApply }) {
 
   const size = fitSize()
 
+  function handleCameraCapture(blob) {
+    const type = (blob.type || 'image/jpeg').toLowerCase()
+    const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg'
+    const file = new File([blob], `camera.${extension}`, { type })
+    setCameraOpen(false)
+    loadFile(file)
+  }
+
+  if (cameraOpen) {
+    return <CameraCapture onClose={() => setCameraOpen(false)} onCapture={handleCameraCapture} />
+  }
+
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
       <div
@@ -264,7 +277,7 @@ export default function AvatarPicker({ onClose, onApply }) {
               <button type="button" className="btn btn-white" onClick={() => fileRef.current?.click()}>
                 <FolderOpen size={14} /> Browse from device
               </button>
-              <button type="button" className="btn btn-white" onClick={() => cameraRef.current?.click()}>
+              <button type="button" className="btn btn-white" onClick={() => setCameraOpen(true)}>
                 <Camera size={14} /> Take a photo
               </button>
               <button type="button" className="btn btn-white" disabled title="Coming soon">
@@ -294,14 +307,6 @@ export default function AvatarPicker({ onClose, onApply }) {
               ref={fileRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              hidden
-              onChange={(event) => loadFile(event.target.files?.[0])}
-            />
-            <input
-              ref={cameraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
               hidden
               onChange={(event) => loadFile(event.target.files?.[0])}
             />
