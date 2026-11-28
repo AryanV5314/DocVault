@@ -35,6 +35,15 @@ env:
   IAC_DIR: iac
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
+  TF_VAR_frontend_url: ${{ vars.FRONTEND_URL || 'https://main.docvault.amplifyapp.com' }}
+  TF_VAR_database_password: ${{ secrets.PROD_DB_PASSWORD }}
+  TF_VAR_jwt_secret: ${{ secrets.PROD_JWT_SECRET }}
+  TF_VAR_admin_api_key: ${{ secrets.PROD_ADMIN_API_KEY }}
+  TF_VAR_admin_email: ${{ secrets.PROD_ADMIN_EMAIL }}
+  TF_VAR_admin_password: ${{ secrets.PROD_ADMIN_PASSWORD }}
+  TF_VAR_document_encryption_key: ${{ secrets.PROD_DOCUMENT_ENCRYPTION_KEY }}
+  TF_VAR_ses_smtp_username: ${{ secrets.SES_SMTP_USERNAME }}
+  TF_VAR_ses_smtp_password: ${{ secrets.SES_SMTP_PASSWORD }}
 
 jobs:
   deploy:
