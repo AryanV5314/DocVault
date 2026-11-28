@@ -67,7 +67,7 @@ export default function App() {
       <ScrollTop />
       <Routes>
         <Route path="/" element={<Landing />} />
-        <Route path="/login" element={<GuestOnly><Login /></GuestOnly>} />
+        <Route path="/login" element={<Login />} />
         <Route path="/signup" element={<GuestOnly><Signup /></GuestOnly>} />
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/forgot-password" element={<GuestOnly><ForgotPassword /></GuestOnly>} />
