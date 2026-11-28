@@ -23,11 +23,11 @@ resource "aws_amplify_app" "this" {
 
   environment_variables = var.environment_variables
 
-  # SPA fallback: unknown paths serve index.html so React Router handles the
-  # route instead of Amplify returning a hard 404.
+  # SPA fallback: rewrite unknown paths to index.html while keeping the
+  # requested URL so React Router can render deep links on refresh.
   custom_rule {
     source = "/<*>"
-    status = "404"
+    status = "200"
     target = "/index.html"
   }
 

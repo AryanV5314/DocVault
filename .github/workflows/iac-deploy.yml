@@ -36,6 +36,7 @@ env:
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
   TF_VAR_frontend_url: ${{ vars.FRONTEND_URL || 'https://main.d382tlwe2z5tt0.amplifyapp.com' }}
+  FRONTEND_URL: ${{ vars.FRONTEND_URL || 'https://main.d382tlwe2z5tt0.amplifyapp.com' }}
   TF_VAR_database_password: ${{ secrets.PROD_DB_PASSWORD }}
   TF_VAR_jwt_secret: ${{ secrets.PROD_JWT_SECRET }}
   TF_VAR_admin_api_key: ${{ secrets.PROD_ADMIN_API_KEY }}
@@ -116,6 +117,94 @@ jobs:
       - name: Terraform Apply
         working-directory: ${{ env.IAC_DIR }}
         run: terraform apply -auto-approve tfplan
+
+      # Terraform intentionally ignores ECS task_definition changes because
+      # service CI pins immutable image tags. Sync the frontend origin onto
+      # each live API revision without changing its currently deployed image.
+      - name: Roll out current frontend origin to API services
+        env:
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+          FRONTEND_URL: ${{ env.FRONTEND_URL }}
+        run: |
+          set -euo pipefail
+          FRONTEND_URL="${FRONTEND_URL%/}"
+          for service in user-api content-api document-api admin-api; do
+            current=$(aws ecs describe-services \
+              --cluster "$ECS_CLUSTER" \
+              --services "$service" \
+              --query 'services[0].taskDefinition' --output text)
+            if [ -z "$current" ] || [ "$current" = "None" ]; then
+              echo "::error::ECS service $service has no active task definition."
+              exit 1
+            fi
+
+            aws ecs describe-task-definition \
+              --task-definition "$current" \
+              --query 'taskDefinition' --output json > task-definition.json
+
+            changed=$(FRONTEND_URL="$FRONTEND_URL" python3 - <<'PY'
+          import json
+          import os
+
+          path = "task-definition.json"
+          with open(path, encoding="utf-8") as handle:
+              definition = json.load(handle)
+
+          for key in (
+              "taskDefinitionArn",
+              "revision",
+              "status",
+              "requiresAttributes",
+              "compatibilities",
+              "registeredAt",
+              "registeredBy",
+              "deregisteredAt",
+          ):
+              definition.pop(key, None)
+
+          changed = False
+          for container in definition.get("containerDefinitions", []):
+              environment = container.setdefault("environment", [])
+              for name in ("CORS_ORIGINS", "FRONTEND_BASE_URL"):
+                  item = next((entry for entry in environment if entry.get("name") == name), None)
+                  if item is None:
+                      environment.append({"name": name, "value": os.environ["FRONTEND_URL"]})
+                      changed = True
+                  elif item.get("value") != os.environ["FRONTEND_URL"]:
+                      item["value"] = os.environ["FRONTEND_URL"]
+                      changed = True
+
+          if changed:
+              with open("task-definition-updated.json", "w", encoding="utf-8") as handle:
+                  json.dump(definition, handle)
+          print("true" if changed else "false")
+          PY
+            )
+
+            if [ "$changed" != "true" ]; then
+              echo "$service already allows $FRONTEND_URL"
+              continue
+            fi
+
+            updated=$(aws ecs register-task-definition \
+              --cli-input-json file://task-definition-updated.json \
+              --query 'taskDefinition.taskDefinitionArn' --output text)
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "$service" \
+              --task-definition "$updated" >/dev/null
+            aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$service"
+
+            live=$(aws ecs describe-services \
+              --cluster "$ECS_CLUSTER" \
+              --services "$service" \
+              --query 'services[0].taskDefinition' --output text)
+            if [ "$live" != "$updated" ]; then
+              echo "::error::$service did not retain task definition $updated."
+              exit 1
+            fi
+            echo "$service now allows $FRONTEND_URL using $updated"
+          done
 
       - name: Terraform Outputs
         working-directory: ${{ env.IAC_DIR }}
