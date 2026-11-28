@@ -51,6 +51,11 @@ app.include_router(settings_router)
 
 @app.on_event("startup")
 def _bootstrap_admin() -> None:
+    # CI's container smoke check runs with APP_ENV=test and no database. Keep
+    # the API inspectable there; production/local startup still bootstraps the
+    # admin roles, settings, and first administrator against MySQL.
+    if settings.environment == "test":
+        return
     bootstrap_admin()
 
 
