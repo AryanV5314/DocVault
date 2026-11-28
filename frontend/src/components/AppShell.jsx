@@ -85,8 +85,13 @@ export function Sidebar() {
 
   const storageUsed = counts?.storage_used_bytes ?? 0
   const storageLimit = counts?.storage_limit_bytes ?? 0
+  const storageLeft = Math.max(0, storageLimit - storageUsed)
   const storageReady = Boolean(counts)
   const storagePending = countsLoading
+  const storagePercent =
+    storageUsed > 0 && storageLimit > 0
+      ? Math.max(1.5, Math.min(100, (storageUsed / storageLimit) * 100))
+      : 0
 
   const nav = appNav.map((item) => {
     if (item.label === 'Documents') {
@@ -165,12 +170,8 @@ export function Sidebar() {
             </span>
           </div>
           {(storageReady && storageLimit > 0) && (
-            <div className="progress">
-              <span
-                style={{
-                  width: `${Math.min(100, Math.round((storageUsed / storageLimit) * 100))}%`,
-                }}
-              />
+            <div className="progress storage-progress">
+              <span style={{ width: `${storagePercent}%` }} />
             </div>
           )}
           <div className="storage-meta">
@@ -178,7 +179,7 @@ export function Sidebar() {
               ? storagePending
                 ? 'Loading storage…'
                 : 'Storage unavailable'
-              : `${storageLabel(storageUsed)} of ${storageLabel(storageLimit)} used`}
+              : `${storageLabel(storageUsed)} used · ${storageLabel(storageLeft)} left`}
           </div>
         </div>
         <NavLink to="/app/security" className={({ isActive }) => `side-item ${isActive ? 'active' : ''}`}>

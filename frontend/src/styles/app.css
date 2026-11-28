@@ -215,6 +215,11 @@
   color: var(--muted);
 }
 
+.progress.storage-progress > span {
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
 .app-main {
   flex: 1;
   min-width: 0;
