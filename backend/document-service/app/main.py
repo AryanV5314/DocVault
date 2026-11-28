@@ -24,6 +24,7 @@ from .reminders import run_once as run_expiry_reminders
 from .routers.comments import router as comments_router
 from .routers.documents import router as documents_router
 from .routers.editing import public_router as public_editing_router
+from .routers.search import router as search_router
 from .routers.editing import router as editing_router
 from .routers.sharing import owner_router as shares_router
 from .routers.sharing import public_router as public_shares_router
@@ -126,6 +127,9 @@ app.include_router(editing_router)
 app.include_router(public_editing_router)
 app.include_router(teams_router)
 app.include_router(comments_router)
+# Registered before documents_router so /api/documents/search is not captured
+# by the dynamic /api/documents/{public_id} route.
+app.include_router(search_router)
 app.include_router(documents_router)
 
 

@@ -1,50 +1,25 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   Search,
   Bookmark,
   Clock,
   Share2,
   FileText,
-  Image as ImageIcon,
   Sparkles,
   Star,
   Users,
   Share,
   CalendarClock,
+  FolderOpen,
+  UserRound,
+  Link2,
+  AlertCircle,
+  Loader2,
+  X,
 } from 'lucide-react'
 import { useUI } from '../ui'
-
-const results = [
-  {
-    id: 'passport',
-    name: 'Passport — Ananya Malhotra',
-    meta: 'Identity · JPG · 1.8 MB · matched in file name and OCR text',
-    badge: 'Expires 14 Dec',
-    tone: 'amber',
-    type: 'jpg',
-  },
-  {
-    id: 'rental',
-    name: 'Rental Agreement — Ahmedabad',
-    meta: '…tenant shall furnish a copy of passport and Aadhaar for police verification…',
-    meta2: 'Property · PDF · page 4 of 9 · OCR match',
-    badge: 'Valid',
-    tone: 'green',
-    type: 'pdf',
-    snippet: true,
-  },
-  {
-    id: 'health',
-    name: 'Health Insurance Policy',
-    meta: '…proof of identity: Aadhaar, passport, voter ID or driving licence…',
-    meta2: 'Medical · PDF · page 11 of 24 · OCR match',
-    badge: 'Expires 28 Nov',
-    tone: 'amber',
-    type: 'pdf',
-    snippet: true,
-  },
-]
+import { searchApi } from '../lib/searchApi'
 
 const saved = [
   { label: 'Expiring in 30 days', icon: Clock },
@@ -53,40 +28,256 @@ const saved = [
   { label: 'Favourites with OCR text', icon: Star },
 ]
 
+const FACETS = [
+  { key: 'type', label: 'Type' },
+  { key: 'category', label: 'Category' },
+  { key: 'date', label: 'Date' },
+  { key: 'tag', label: 'Tag' },
+  { key: 'status', label: 'Expiry status' },
+  { key: 'owner', label: 'Owner' },
+]
+
+const DATE_BUCKETS = ['Last 7 days', 'Last 30 days', 'This year', 'Older', 'Undated']
+const STATUS_BUCKETS = ['Valid', 'Expiring', 'Expired', 'None']
+
+function iconFor(kind) {
+  if (kind === 'folder') return FolderOpen
+  if (kind === 'team') return Users
+  if (kind === 'member') return UserRound
+  if (kind === 'link') return Link2
+  return FileText
+}
+
+function typeLabel(item) {
+  if (item.file_type) return item.file_type.toUpperCase()
+  return {
+    document: 'FILE',
+    category: 'CATEGORY',
+    team: 'TEAM',
+    member: 'MEMBER',
+    shared_link: 'LINK',
+    page: 'PAGE',
+  }[item.type] || 'OTHER'
+}
+
+function dateBucket(value) {
+  if (!value) return 'Undated'
+  const time = Date.parse(`${value}T00:00:00`)
+  if (Number.isNaN(time)) return 'Undated'
+  const days = Math.floor((Date.now() - time) / 86_400_000)
+  if (days <= 7) return 'Last 7 days'
+  if (days <= 30) return 'Last 30 days'
+  if (days <= 365) return 'This year'
+  return 'Older'
+}
+
+function facetValues(item, key) {
+  if (key === 'type') return [typeLabel(item)]
+  if (key === 'category') return [item.category || 'Unfiled']
+  if (key === 'date') return [dateBucket(item.date)]
+  if (key === 'tag') return item.tags || []
+  if (key === 'status') {
+    return [item.status ? item.status.charAt(0).toUpperCase() + item.status.slice(1) : 'None']
+  }
+  if (key === 'owner') return [item.owner || 'Unknown']
+  return []
+}
+
 export default function SearchModal({ onClose }) {
-  const [query, setQuery] = useState('passport')
+  const { globalQuery, setGlobalQuery, openShare, notify } = useUI()
+  const [query, setQuery] = useState(globalQuery || '')
+  const [groups, setGroups] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const [selected, setSelected] = useState(0)
+  const [navigated, setNavigated] = useState(false)
+  const [activeChip, setActiveChip] = useState('')
+  const [facets, setFacets] = useState({})
   const navigate = useNavigate()
-  const { openShare, notify } = useUI()
   const inputRef = useRef(null)
+  const requestId = useRef(0)
+  const controller = useRef(null)
+
+  const baseResults = useMemo(
+    () => groups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.key }))),
+    [groups],
+  )
+
+  // Each chip narrows the real results using the facet metadata returned by
+  // the search endpoint. "All" removes every active facet.
+  const visibleGroups = useMemo(
+    () =>
+      groups
+        .map((group) => ({
+          ...group,
+          items: group.items.filter((item) =>
+            Object.entries(facets).every(
+              ([key, value]) => !value || facetValues(item, key).includes(value),
+            ),
+          ),
+        }))
+        .filter((group) => group.items.length > 0),
+    [groups, facets],
+  )
+
+  const results = useMemo(
+    () => visibleGroups.flatMap((group) => group.items.map((item) => ({ ...item, group: group.key }))),
+    [visibleGroups],
+  )
+
+  const facetOptions = useMemo(() => {
+    const options = {}
+    FACETS.forEach(({ key }) => {
+      const values = new Set()
+      baseResults.forEach((item) => facetValues(item, key).forEach((value) => values.add(value)))
+      options[key] =
+        key === 'date'
+          ? DATE_BUCKETS.filter((value) => values.has(value))
+          : key === 'status'
+            ? STATUS_BUCKETS.filter((value) => values.has(value))
+            : [...values].sort((a, b) => a.localeCompare(b))
+    })
+    return options
+  }, [baseResults])
+
+  const hasFacet = Object.values(facets).some(Boolean)
+
+  const runSearch = useCallback(async (term, size = 8) => {
+    const id = ++requestId.current
+    controller.current?.abort()
+    const abort = new AbortController()
+    controller.current = abort
+    setLoading(true)
+    setError('')
+    try {
+      const data = await searchApi.search(term, size, abort.signal)
+      if (id !== requestId.current) return
+      setGroups(Array.isArray(data?.groups) ? data.groups : [])
+    } catch (err) {
+      if (abort.signal.aborted || id !== requestId.current) return
+      setGroups([])
+      setError(err?.message || 'Search is unavailable right now.')
+    } finally {
+      if (id === requestId.current) setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     inputRef.current?.focus()
+    return () => controller.current?.abort()
+  }, [])
+
+  // Debounce the network request; clear everything for an empty query.
+  useEffect(() => {
+    const term = query.trim()
+    setSelected(0)
+    setNavigated(false)
+    if (!term) {
+      ++requestId.current
+      controller.current?.abort()
+      setGroups([])
+      setError('')
+      setLoading(false)
+      return undefined
+    }
+    const timer = setTimeout(() => runSearch(term, 8), 300)
+    return () => clearTimeout(timer)
+  }, [query, runSearch])
+
+  useEffect(() => {
+    if (loading || !results.length) return
+    document.querySelector(`[data-search-index="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
+  }, [selected, loading, results.length])
+
+  function updateQuery(value) {
+    setQuery(value)
+    setGlobalQuery(value)
+  }
+
+  function clearQuery() {
+    updateQuery('')
+    inputRef.current?.focus()
+  }
+
+  useEffect(() => {
+    setSelected(0)
+    setNavigated(false)
+  }, [facets])
+
+  function toggleChip(key) {
+    if (key === 'all') {
+      setFacets({})
+      setActiveChip('')
+      return
+    }
+    setActiveChip((current) => (current === key ? '' : key))
+  }
+
+  function chooseFacet(key, value) {
+    setFacets((current) => ({ ...current, [key]: current[key] === value ? undefined : value }))
+  }
+
+  const openResult = useCallback(
+    (item) => {
+      if (!item?.url) return
+      setGlobalQuery('')
+      onClose()
+      if (item.url.startsWith('http')) window.open(item.url, '_blank', 'noopener')
+      else navigate(item.url)
+    },
+    [navigate, onClose, setGlobalQuery],
+  )
+
+  const openFullResults = useCallback(() => {
+    const term = query.trim()
+    if (!term) return
+    setGlobalQuery('')
+    onClose()
+    navigate(`/app/search?q=${encodeURIComponent(term)}`)
+  }, [navigate, onClose, query, setGlobalQuery])
+
+  useEffect(() => {
     function onKey(e) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        onClose()
+        return
+      }
+      // Let buttons/links handle their own Enter (chips, saved searches, etc.).
+      const active = document.activeElement
+      if (
+        e.key === 'Enter' &&
+        active &&
+        active !== document.body &&
+        ['BUTTON', 'A'].includes(active.tagName)
+      ) {
+        return
+      }
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setSelected((s) => Math.min(s + 1, filtered.length - 1))
-      }
-      if (e.key === 'ArrowUp') {
+        setNavigated(true)
+        setSelected((s) => (results.length ? Math.min(s + 1, results.length - 1) : 0))
+      } else if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setSelected((s) => Math.max(s - 1, 0))
-      }
-      if (e.key === 'Enter' && filtered[0]) {
-        const target = filtered[selected] || filtered[0]
-        onClose()
-        navigate(target.id === 'rental' || target.id === 'health' ? '/app/documents' : '/app/documents')
+        setNavigated(true)
+        setSelected((s) => (results.length ? Math.max(s - 1, 0) : 0))
+      } else if (e.key === 'Enter') {
+        e.preventDefault()
+        const item = navigated ? results[selected] : null
+        if (item && (e.metaKey || e.ctrlKey)) {
+          window.open(item.url, '_blank', 'noopener')
+        } else if (item) {
+          openResult(item)
+        } else {
+          openFullResults()
+        }
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [results, selected, navigated, onClose, openResult, openFullResults])
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return results
-    return results.filter((r) => (r.name + ' ' + r.meta + ' ' + (r.meta2 || '')).toLowerCase().includes(q))
-  }, [query])
+  const hasQuery = Boolean(query.trim())
 
   return (
     <div className="modal-overlay search-overlay" onMouseDown={onClose}>
@@ -98,19 +289,34 @@ export default function SearchModal({ onClose }) {
               ref={inputRef}
               value={query}
               onChange={(e) => {
-                setQuery(e.target.value)
+                updateQuery(e.target.value)
                 setSelected(0)
               }}
               placeholder="Search documents, OCR text, tags…"
+              aria-label="Search your vault"
             />
+            {query && (
+              <button className="search-clear" onClick={clearQuery} aria-label="Clear search" title="Clear search">
+                <X size={15} />
+              </button>
+            )}
             <kbd>esc</kbd>
           </div>
 
           <div className="search-filters">
-            <button className="chip-filter active">All</button>
-            {['Type', 'Category', 'Date', 'Tag', 'Expiry status', 'Owner'].map((f) => (
-              <button key={f} className="chip-filter">
-                {f}
+            <button
+              className={`chip-filter ${hasFacet ? '' : 'active'}`}
+              onClick={() => toggleChip('all')}
+            >
+              All
+            </button>
+            {FACETS.map(({ key, label }) => (
+              <button
+                key={key}
+                className={`chip-filter ${activeChip === key || facets[key] ? 'active' : ''}`}
+                onClick={() => toggleChip(key)}
+              >
+                {label}
               </button>
             ))}
             <button className="save-search" onClick={() => notify('Search saved')}>
@@ -118,55 +324,127 @@ export default function SearchModal({ onClose }) {
             </button>
           </div>
 
-          <div className="search-scroll scroll-thin">
-            <div className="search-section-label">
-              DOCUMENTS <span className="dot-sep">·</span> {filtered.length} {filtered.length === 1 ? 'MATCH' : 'MATCHES'}
-            </div>
-
-            {filtered.map((r, i) => {
-              const Icon = r.type === 'pdf' ? FileText : ImageIcon
-              return (
+          {activeChip && (
+            <div className="search-facet-row">
+              <span className="facet-label">
+                {FACETS.find((facet) => facet.key === activeChip)?.label}
+              </span>
+              {facetOptions[activeChip].length === 0 && (
+                <span className="muted">No values available for this search.</span>
+              )}
+              {facetOptions[activeChip].map((value) => (
                 <button
-                  key={r.id}
-                  className={`search-result ${selected === i ? 'selected' : ''}`}
-                  onMouseEnter={() => setSelected(i)}
-                  onClick={() => {
-                    onClose()
-                    navigate(r.id === 'passport' ? '/app/documents' : '/app/documents')
-                  }}
+                  key={value}
+                  className={`chip-filter ${facets[activeChip] === value ? 'active' : ''}`}
+                  onClick={() => chooseFacet(activeChip, value)}
                 >
-                  <span className="result-icon">
-                    <Icon size={15} />
-                  </span>
-                  <span className="result-body">
-                    <span className="result-name">{r.name}</span>
-                    {r.snippet ? (
-                      <>
-                        <span className="result-snippet">
-                          {r.meta.split('passport').map((part, idx, arr) => (
-                            <span key={idx}>
-                              {part}
-                              {idx < arr.length - 1 && <mark>passport</mark>}
-                            </span>
-                          ))}
-                        </span>
-                        <span className="result-meta2">{r.meta2}</span>
-                      </>
-                    ) : (
-                      <span className="result-meta">{r.meta}</span>
-                    )}
-                  </span>
-                  <span className={`pill ${r.tone}`}>{r.badge}</span>
+                  {value}
                 </button>
-              )
-            })}
+              ))}
+              {facets[activeChip] && (
+                <button className="save-search" onClick={() => chooseFacet(activeChip, facets[activeChip])}>
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
 
-            {filtered.length === 0 && (
+          <div className="search-scroll scroll-thin">
+            {!hasQuery && (
               <div className="search-empty">
                 <Sparkles size={20} />
-                <strong>No matches for “{query}”</strong>
-                <span>Try a document type, a tag, or a line of text from a scan.</span>
+                <strong>Search your vault</strong>
+                <span>Try a document name, a category, a team or a file type such as .pdf.</span>
               </div>
+            )}
+
+            {loading && (
+              <div className="search-loading" role="status">
+                <Loader2 size={15} className="spin" /> Searching…
+              </div>
+            )}
+
+            {!loading && error && (
+              <div className="search-error" role="alert">
+                <AlertCircle size={15} /> {error}
+                <button className="btn btn-white btn-sm" onClick={() => runSearch(query.trim(), 8)}>
+                  Try again
+                </button>
+              </div>
+            )}
+
+            {!loading && !error && hasQuery && results.length === 0 && (
+              <div className="search-empty">
+                <Sparkles size={20} />
+                <strong>{baseResults.length ? 'No results match these filters' : 'No results found'}</strong>
+                <span>
+                  {baseResults.length
+                    ? 'Try removing a filter or searching for something else.'
+                    : 'Try a different document, category, team or file type.'}
+                </span>
+                {hasFacet && (
+                  <button className="btn btn-white btn-sm" onClick={() => setFacets({})}>
+                    Clear filters
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!loading &&
+              !error &&
+              visibleGroups.map((group) => (
+                <div key={group.key}>
+                  <div className="search-section-label">
+                    {group.label.toUpperCase()} <span className="dot-sep">·</span> {group.items.length}{' '}
+                    {group.items.length === 1 ? 'MATCH' : 'MATCHES'}
+                  </div>
+                  {group.items.map((item) => {
+                    const index = results.findIndex((result) => result.id === item.id)
+                    const Icon = iconFor(item.icon)
+                    return (
+                      <Link
+                        key={item.id}
+                        to={item.url}
+                        data-search-index={index}
+                        className={`search-result ${selected === index ? 'selected' : ''}`}
+                        onMouseEnter={() => setSelected(index)}
+                        onClick={(event) => {
+                          event.preventDefault()
+                          openResult(item)
+                        }}
+                      >
+                        <span className="result-icon">
+                          <Icon size={15} />
+                        </span>
+                        <span className="result-body">
+                          <span className="result-name">{item.title}</span>
+                          {item.subtitle && <span className="result-meta">{item.subtitle}</span>}
+                        </span>
+                        {item.badge && <span className="pill">{item.badge}</span>}
+                      </Link>
+                    )
+                  })}
+                </div>
+              ))}
+
+            {!loading && !error && hasQuery && results.length > 0 && (
+              <Link
+                className="search-action"
+                to={`/app/search?q=${encodeURIComponent(query.trim())}`}
+                onClick={() => {
+                  setGlobalQuery('')
+                  onClose()
+                }}
+              >
+                <span className="result-icon">
+                  <Search size={15} />
+                </span>
+                <span className="result-body">
+                  <span className="result-name">View all results for “{query.trim()}”</span>
+                  <span className="result-meta">Open the full results page</span>
+                </span>
+                <kbd className="kbd-inline">↵</kbd>
+              </Link>
             )}
 
             <div className="search-section-label actions-label">ACTIONS</div>
@@ -188,7 +466,7 @@ export default function SearchModal({ onClose }) {
             </button>
 
             <div className="search-section-label actions-label">RECENT SEARCHES</div>
-            <button className="recent-search" onClick={() => setQuery('expiry:next30days category:identity')}>
+            <button className="recent-search" onClick={() => updateQuery('expiry:next30days category:identity')}>
               <Clock size={14} /> expiry:next30days category:identity
             </button>
           </div>

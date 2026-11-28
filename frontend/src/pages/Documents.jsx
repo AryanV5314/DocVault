@@ -60,7 +60,7 @@ export default function Documents({ category }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const queryCategory = (params.get('category') || '').toLowerCase()
-  const { notify } = useUI()
+  const { notify, globalQuery } = useUI()
   const [docs, setDocs] = useState([])
   const [total, setTotal] = useState(0)
   const [summary, setSummary] = useState(null)
@@ -90,6 +90,11 @@ export default function Documents({ category }) {
     const timer = setTimeout(() => setSearch(query.trim()), 300)
     return () => clearTimeout(timer)
   }, [query])
+
+  // The global palette also drives this page's own document list.
+  useEffect(() => {
+    if (globalQuery !== undefined) setQuery(globalQuery)
+  }, [globalQuery])
 
   useEffect(() => {
     function onDoc(e) {

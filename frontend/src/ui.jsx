@@ -4,6 +4,7 @@ const UIContext = createContext(null)
 
 export function UIProvider({ children }) {
   const [searchOpen, setSearchOpen] = useState(false)
+  const [globalQuery, setGlobalQuery] = useState('')
   const [shareDoc, setShareDoc] = useState(null)
   const [toast, setToast] = useState(null)
 
@@ -27,6 +28,8 @@ export function UIProvider({ children }) {
     searchOpen,
     openSearch: () => setSearchOpen(true),
     closeSearch: () => setSearchOpen(false),
+    globalQuery,
+    setGlobalQuery,
     shareDoc,
     openShare,
     closeShare: () => setShareDoc(null),

@@ -16,6 +16,7 @@ import SystemStates from './pages/SystemStates'
 import Dashboard from './pages/Dashboard'
 import Documents from './pages/Documents'
 import Categories from './pages/Categories'
+import SearchResults from './pages/SearchResults'
 import DocumentEditorPage from './pages/DocumentEditorPage'
 import UploadReview from './pages/UploadReview'
 import DocumentDetail from './pages/DocumentDetail'
@@ -78,6 +79,7 @@ export default function App() {
         <Route path="/app/dashboard" element={<Dashboard />} />
         <Route path="/app/documents" element={<Documents />} />
         <Route path="/app/categories" element={<Categories />} />
+        <Route path="/app/search" element={<SearchResults />} />
         <Route path="/app/documents/:publicId/edit" element={<DocumentEditorPage />} />
         <Route path="/app/documents/identity" element={<Documents category="Identity" />} />
         <Route path="/app/documents/education" element={<Documents category="Education" />} />

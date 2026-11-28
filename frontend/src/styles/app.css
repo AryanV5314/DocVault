@@ -1097,6 +1097,25 @@
   display: none;
 }
 
+.search-facet-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--s-2);
+}
+
+.search-facet-row .facet-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-right: 4px;
+}
+
 .chip-filter {
   height: 29px;
   padding: 0 12px;
@@ -1357,6 +1376,49 @@
 .saved-note svg {
   flex: none;
   margin-top: 1px;
+}
+
+.search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.search-clear:hover {
+  background: var(--s-2);
+  color: var(--ink);
+}
+
+.search-loading,
+.search-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.search-error {
+  color: var(--t-red);
+}
+
+.search-error .btn {
+  margin-left: auto;
+}
+
+.search-results-panel {
+  margin-bottom: 14px;
+}
+
+.search-results-panel .search-result:last-child {
+  border-bottom-left-radius: 9px;
+  border-bottom-right-radius: 9px;
 }
 
 .toast {

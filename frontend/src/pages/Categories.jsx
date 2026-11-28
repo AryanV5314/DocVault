@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
@@ -24,7 +24,8 @@ import { documentsApi, formatFileSize } from '../lib/documentsApi'
  */
 export default function Categories() {
   const navigate = useNavigate()
-  const { notify } = useUI()
+  const { notify, globalQuery } = useUI()
+  const [search, setSearch] = useState('')
   const [categories, setCategories] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -54,6 +55,26 @@ export default function Categories() {
   useEffect(() => {
     load()
   }, [load])
+
+  // The global palette filters this page's folder list with its own data.
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch((globalQuery || '').trim()), 300)
+    return () => clearTimeout(timer)
+  }, [globalQuery])
+
+  const visibleCategories = useMemo(() => {
+    const term = search.toLowerCase()
+    if (!term) return categories
+    return categories.filter(
+      (category) =>
+        (category.name || '').toLowerCase().includes(term) ||
+        (category.slug || '').toLowerCase().includes(term),
+    )
+  }, [categories, search])
+
+  function matchesSearch(name) {
+    return !search || (name || '').toLowerCase().includes(search.toLowerCase())
+  }
 
   async function toggleFolder(category) {
     if (openSlug === category.slug) {
@@ -161,7 +182,7 @@ export default function Categories() {
 
       {!error && !loading && (
         <div className="category-grid">
-          {categories.map((category) => {
+          {visibleCategories.map((category) => {
             const open = openSlug === category.slug
             const rows = documents[category.slug]
             return (
@@ -198,7 +219,13 @@ export default function Categories() {
                     )}
                     {loadingFolder !== category.slug &&
                       rows &&
-                      rows.map((doc) => (
+                      rows.length > 0 &&
+                      rows.every((doc) => !matchesSearch(doc.name)) && (
+                        <p className="category-empty">No documents match this search.</p>
+                      )}
+                    {loadingFolder !== category.slug &&
+                      rows &&
+                      rows.filter((doc) => matchesSearch(doc.name)).map((doc) => (
                         <button
                           className="category-doc"
                           key={doc.public_id}
@@ -270,7 +297,20 @@ export default function Categories() {
         </div>
       )}
 
-      {!error && !loading && categories.length === 0 && (
+      {!error && !loading && search && visibleCategories.length === 0 && (
+        <section className="panel docs-empty">
+          <span className="docs-empty-icon">
+            <FolderOpen size={22} />
+          </span>
+          <h2>No results found</h2>
+          <p>No categories match “{search}”. Try a different folder name.</p>
+          <button className="btn btn-white btn-sm" onClick={() => setGlobalQuery('')}>
+            Clear search
+          </button>
+        </section>
+      )}
+
+      {!error && !loading && !search && categories.length === 0 && (
         <section className="panel docs-empty">
           <span className="docs-empty-icon">
             <FolderOpen size={22} />

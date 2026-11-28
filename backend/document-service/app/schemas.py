@@ -80,6 +80,38 @@ class DocumentListOut(BaseModel):
     offset: int
 
 
+class SearchResultOut(BaseModel):
+    """One permission-scoped hit in the unified search palette."""
+
+    id: str
+    type: str
+    title: str
+    subtitle: str | None = None
+    badge: str | None = None
+    icon: str
+    url: str
+    # Facet metadata used by the Type / Category / Date / Tag / Expiry / Owner
+    # chips in the search palette.
+    file_type: str | None = None
+    category: str | None = None
+    date: str | None = None
+    status: str | None = None
+    owner: str | None = None
+    tags: list[str] = []
+
+
+class SearchGroupOut(BaseModel):
+    key: str
+    label: str
+    items: list[SearchResultOut]
+
+
+class SearchOut(BaseModel):
+    query: str
+    groups: list[SearchGroupOut]
+    total: int
+
+
 # ---------------------------------------------------------------------------
 # Versions
 # ---------------------------------------------------------------------------
