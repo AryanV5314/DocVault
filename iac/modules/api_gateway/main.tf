@@ -15,7 +15,7 @@ resource "aws_apigatewayv2_api" "main" {
   cors_configuration {
     allow_origins     = [var.frontend_url]
     allow_methods     = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
-    allow_headers     = ["authorization", "content-type", "x-csrf-token"]
+    allow_headers     = ["authorization", "content-type", "x-csrf-token", "x-requested-with"]
     allow_credentials = true
   }
 }

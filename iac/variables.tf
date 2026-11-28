@@ -180,7 +180,7 @@ variable "database_password" {
 variable "frontend_url" {
   type        = string
   description = "Public frontend origin allowed by the APIs, e.g. https://main.xxxxx.amplifyapp.com."
-  default     = "https://main.docvault.amplifyapp.com"
+  default     = "https://main.d382tlwe2z5tt0.amplifyapp.com"
 }
 variable "jwt_secret" {
   type        = string
