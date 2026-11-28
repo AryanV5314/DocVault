@@ -49,7 +49,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /srv/service
 
 RUN groupadd --system app \
-    && useradd --system --gid app --home-dir /srv/service --shell /usr/sbin/nologin app
+    && useradd --system --gid app --home-dir /srv/service --shell /usr/sbin/nologin app \
+    && mkdir -p /srv/avatars && chown app:app /srv/avatars
 
 # Apply OS security patches so base-image CVEs (OpenSSL, libzstd1, and all other OS packages) are remediated
 RUN DEBIAN_FRONTEND=noninteractive apt-get update \

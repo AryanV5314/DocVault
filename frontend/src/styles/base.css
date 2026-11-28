@@ -374,6 +374,7 @@ ul {
   font-size: 9px;
   font-weight: 500;
   flex: none;
+  overflow: hidden;
 }
 
 .avatar.accent {

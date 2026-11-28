@@ -70,6 +70,32 @@ export const authApi = {
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   me: () => request('/api/auth/me'),
   updateProfile: (data) => request('/api/auth/me', { method: 'PATCH', body: data }),
+  removeAvatar: () => request('/api/auth/me/avatar', { method: 'DELETE' }),
+  /** Multipart avatar upload; XHR keeps the same-origin cookie + CSRF header. */
+  uploadAvatar: (blob, filename) =>
+    new Promise((resolve, reject) => {
+      const form = new FormData()
+      form.append('file', blob, filename)
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', `${API_BASE}/api/auth/me/avatar`)
+      xhr.withCredentials = true
+      xhr.setRequestHeader('Accept', 'application/json')
+      xhr.setRequestHeader('X-Requested-With', 'docvault-web')
+      xhr.timeout = 60_000
+      xhr.onload = () => {
+        let payload = null
+        try {
+          payload = JSON.parse(xhr.responseText)
+        } catch {
+          payload = null
+        }
+        if (xhr.status >= 200 && xhr.status < 300) resolve(payload)
+        else reject(new ApiError(messageFromPayload(payload, xhr.status), xhr.status, payload))
+      }
+      xhr.onerror = () => reject(new ApiError('The photo upload was interrupted.', 0))
+      xhr.ontimeout = () => reject(new ApiError('The photo upload timed out.', 0))
+      xhr.send(form)
+    }),
   sessions: () => request('/api/auth/sessions'),
   revokeSession: (id) => request(`/api/auth/sessions/${id}`, { method: 'DELETE' }),
   revokeOtherSessions: () => request('/api/auth/sessions/revoke-others', { method: 'POST' }),

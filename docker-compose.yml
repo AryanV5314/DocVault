@@ -187,6 +187,9 @@ services:
       FRONTEND_BASE_URL: ${FRONTEND_BASE_URL:-http://localhost:8080}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@docvault.app}
       UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
+      AVATAR_DIR: /srv/avatars
+    volumes:
+      - avatar_data:/srv/avatars
     ports:
       - "127.0.0.1:${USER_API_PORT:-8003}:8000"
     healthcheck: *backend-healthcheck
@@ -305,6 +308,7 @@ services:
 volumes:
   mysql_data:
   document_data:
+  avatar_data:
 
 networks:
   docvault:

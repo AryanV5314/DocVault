@@ -121,7 +121,9 @@ export function Sidebar() {
           onClick={() => navigate('/app/settings/account')}
           aria-label="Open account settings"
         >
-          <span className="avatar">{initials(user)}</span>
+          <span className="avatar">
+            {user?.avatar_url ? <img src={user.avatar_url} alt="" className="avatar-image" /> : initials(user)}
+          </span>
           <span className="vault-name">
             <strong>
               {countsLoading
@@ -260,12 +262,14 @@ export function Topbar() {
         </button>
         <div className="avatar-wrap" ref={wrap}>
           <button className="avatar" onClick={() => setMenu((v) => !v)}>
-            {initials(user)}
+            {user?.avatar_url ? <img src={user.avatar_url} alt="" className="avatar-image" /> : initials(user)}
           </button>
           {menu && (
             <div className="profile-menu fade-up">
               <div className="profile-head">
-                <span className="avatar">{initials(user)}</span>
+                <span className="avatar">
+                  {user?.avatar_url ? <img src={user.avatar_url} alt="" className="avatar-image" /> : initials(user)}
+                </span>
                 <div>
                   <strong>{user?.name || 'Your account'}</strong>
                   <span>{user?.email || ''}</span>

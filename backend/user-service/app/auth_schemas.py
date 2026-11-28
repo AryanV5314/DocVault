@@ -144,6 +144,11 @@ class MessageOut(BaseModel):
     message: str
 
 
+class AvatarOut(BaseModel):
+    avatar_url: str | None = None
+    message: str | None = None
+
+
 class UserOut(BaseModel):
     id: int
     public_id: str

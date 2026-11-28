@@ -6,11 +6,13 @@ account can never be inspected or revoked (broken access control).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..auth_schemas import MessageOut, ProfileUpdateIn, UserOut, UserSessionOut
+from .. import avatar_store
+from ..auth_schemas import AvatarOut, MessageOut, ProfileUpdateIn, UserOut, UserSessionOut
 from shared.database import get_db
 from shared.models import AuditEvent, Session as UserSession, User
 from shared.security import (
@@ -55,6 +57,59 @@ def update_me(
     db.commit()
     db.refresh(user)
     return UserOut.from_user(user)
+
+
+@router.post("/me/avatar", response_model=AvatarOut)
+async def upload_avatar(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AvatarOut:
+    """Validate, store and activate a cropped avatar for the signed-in user."""
+    data, extension = avatar_store.validate_upload(file)
+    filename, url = avatar_store.store(user.public_id, data, extension)
+    previous = user.avatar_url
+    user.avatar_url = url
+    user.updated_at = utcnow()
+    db.commit()
+    db.refresh(user)
+    if previous != url:
+        avatar_store.remove(previous)
+    _audit(db, user_id=int(user.id), action="profile.avatar_uploaded")
+    db.commit()
+    return AvatarOut(avatar_url=user.avatar_url, message="Profile photo updated.")
+
+
+@router.delete("/me/avatar", response_model=AvatarOut)
+def delete_avatar(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> AvatarOut:
+    """Remove the current avatar and delete its stored file."""
+    previous = user.avatar_url
+    user.avatar_url = None
+    user.updated_at = utcnow()
+    db.commit()
+    db.refresh(user)
+    avatar_store.remove(previous)
+    _audit(db, user_id=int(user.id), action="profile.avatar_removed")
+    db.commit()
+    return AvatarOut(avatar_url=None, message="Profile photo removed.")
+
+
+@router.get("/avatar/{filename}")
+def get_avatar(
+    filename: str,
+    user: User = Depends(get_current_user),
+) -> FileResponse:
+    """Serve a stored avatar to authenticated clients on the same origin."""
+    path = avatar_store.path_for(filename)
+    if path is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found.")
+    media = (
+        "image/jpeg" if path.suffix == ".jpg" else "image/webp" if path.suffix == ".webp" else "image/png"
+    )
+    return FileResponse(path, media_type=media)
 
 
 @router.get("/sessions", response_model=list[UserSessionOut])

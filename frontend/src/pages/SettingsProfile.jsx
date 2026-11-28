@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Loader2 } from 'lucide-react'
 import SettingsLayout from '../components/SettingsLayout'
+import AvatarPicker from '../components/AvatarPicker'
 import { useUI } from '../ui'
 import { authApi } from '../lib/authApi'
 import { useSession } from '../lib/session'
@@ -19,6 +21,10 @@ export default function SettingsProfile() {
   const { user, refresh } = useSession()
   const [profile, setProfile] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [pendingBlob, setPendingBlob] = useState(null)
+  const [pendingPreview, setPendingPreview] = useState('')
+  const [removing, setRemoving] = useState(false)
 
   useEffect(() => {
     if (!user) return
@@ -32,7 +38,20 @@ export default function SettingsProfile() {
     })
   }, [user])
 
+  useEffect(() => {
+    return () => {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview)
+    }
+  }, [pendingPreview])
+
   const set = (key) => (e) => setProfile((p) => ({ ...p, [key]: e.target.value }))
+
+  function choosePhoto(blob) {
+    if (pendingPreview) URL.revokeObjectURL(pendingPreview)
+    setPendingBlob(blob)
+    setPendingPreview(URL.createObjectURL(blob))
+    setPickerOpen(false)
+  }
 
   async function save() {
     if (saving) return
@@ -45,14 +64,46 @@ export default function SettingsProfile() {
         company: profile.company,
         job_title: profile.title,
       })
+      if (pendingBlob) {
+        await authApi.uploadAvatar(pendingBlob, 'avatar.jpg')
+      }
       await refresh()
-      notify('Profile saved')
+      setPendingBlob(null)
+      setPendingPreview('')
+      notify(pendingBlob ? 'Profile and photo saved' : 'Profile saved')
     } catch (err) {
       notify(err.message || 'Could not save your profile.')
     } finally {
       setSaving(false)
     }
   }
+
+  async function removePhoto() {
+    if (removing) return
+    if (pendingBlob) {
+      if (pendingPreview) URL.revokeObjectURL(pendingPreview)
+      setPendingBlob(null)
+      setPendingPreview('')
+      notify('New photo removed — save to apply')
+      return
+    }
+    if (!user?.avatar_url) {
+      notify('No profile photo to remove')
+      return
+    }
+    setRemoving(true)
+    try {
+      await authApi.removeAvatar()
+      await refresh()
+      notify('Profile photo removed')
+    } catch (err) {
+      notify(err.message || 'Could not remove your photo.')
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  const shownPhoto = pendingPreview || user?.avatar_url || ''
 
   return (
     <SettingsLayout
@@ -66,16 +117,22 @@ export default function SettingsProfile() {
           <span className="settings-hint">JPG or PNG · Max 5 MB</span>
         </div>
         <div className="profile-photo-row">
-          <span className="avatar profile-avatar">{initials(profile.fullName || user?.name)}</span>
+          <span className="avatar profile-avatar">
+            {shownPhoto ? (
+              <img src={shownPhoto} alt="Your profile photo" className="avatar-image" />
+            ) : (
+              initials(profile.fullName || user?.name)
+            )}
+          </span>
           <div className="profile-photo-copy">
             <strong>{profile.fullName || 'Your name'}</strong>
             <p>Your profile photo is visible to people you share documents with.</p>
             <div className="profile-photo-actions">
-              <button className="btn btn-white btn-sm" onClick={() => notify('Photo upload is coming soon')}>
+              <button className="btn btn-white btn-sm" onClick={() => setPickerOpen(true)}>
                 Upload photo
               </button>
-              <button className="btn btn-ghost btn-sm" onClick={() => notify('No profile photo to remove')}>
-                Remove
+              <button className="btn btn-ghost btn-sm" onClick={removePhoto} disabled={removing}>
+                {removing ? 'Removing…' : 'Remove'}
               </button>
             </div>
           </div>
@@ -121,10 +178,12 @@ export default function SettingsProfile() {
         <div className="settings-action-bar">
           <span>{user?.updated_at ? `Last updated ${formatDate(user.updated_at)}` : 'Changes apply to your whole account'}</span>
           <button className="btn btn-primary" onClick={save} disabled={saving}>
-            {saving ? 'Saving…' : 'Save profile'}
+            {saving ? <><Loader2 size={13} className="spin" /> Saving…</> : 'Save profile'}
           </button>
         </div>
       </section>
+
+      {pickerOpen && <AvatarPicker onClose={() => setPickerOpen(false)} onApply={choosePhoto} />}
     </SettingsLayout>
   )
 }
