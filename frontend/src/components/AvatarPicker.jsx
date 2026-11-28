@@ -13,7 +13,6 @@ import {
   ZoomIn,
 } from 'lucide-react'
 
-const MAX_BYTES = 5 * 1024 * 1024
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp']
 const VIEW = 320
 const OUTPUT = 512
@@ -64,10 +63,6 @@ export default function AvatarPicker({ onClose, onApply }) {
       if (!file) return
       if (!ACCEPTED.includes((file.type || '').toLowerCase())) {
         setError('Choose a JPG, PNG or WEBP image.')
-        return
-      }
-      if (file.size > MAX_BYTES) {
-        setError('The image must be 5 MB or smaller.')
         return
       }
       if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -263,7 +258,7 @@ export default function AvatarPicker({ onClose, onApply }) {
             <div className="avatar-dropzone">
               <UploadCloud size={22} />
               <strong>Drag and drop an image here</strong>
-              <span>JPG, PNG or WEBP · up to 5 MB</span>
+              <span>JPG, PNG or WEBP · any size</span>
             </div>
             <div className="avatar-source-grid">
               <button type="button" className="btn btn-white" onClick={() => fileRef.current?.click()}>
@@ -376,7 +371,7 @@ export default function AvatarPicker({ onClose, onApply }) {
 
         <div className="share-foot">
           <span className="muted">
-            {step === 'crop' ? 'The photo is saved when you click Save Changes.' : 'Maximum file size 5 MB.'}
+            {step === 'crop' ? 'The photo is saved when you click Save Changes.' : 'Choose any image to use as your profile photo.'}
           </span>
           <div className="category-form-actions">
             <button type="button" className="btn btn-white" onClick={onClose}>

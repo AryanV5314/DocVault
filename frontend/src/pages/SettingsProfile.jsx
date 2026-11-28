@@ -114,7 +114,7 @@ export default function SettingsProfile() {
       <section className="panel settings-panel">
         <div className="panel-head">
           <span className="panel-title">Profile photo</span>
-          <span className="settings-hint">JPG or PNG · Max 5 MB</span>
+          <span className="settings-hint">JPG or PNG · any size</span>
         </div>
         <div className="profile-photo-row">
           <span className="avatar profile-avatar">
