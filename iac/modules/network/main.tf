@@ -117,24 +117,39 @@ resource "aws_security_group" "alb" {
 resource "aws_security_group" "tasks" {
   name   = "${var.name}-tasks"
   vpc_id = aws_vpc.main.id
-  ingress {
-    from_port       = 8000
-    to_port         = 8000
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb.id]
-  }
-  egress {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = [local.cidr]
-  }
-  egress {
-    from_port   = 587
-    to_port     = 587
-    protocol    = "tcp"
-    cidr_blocks = [local.cidr]
-  }
+}
+
+# Keep every rule for the ECS task security group in standalone resources.
+# Mixing inline rules with aws_security_group_rule resources makes Terraform
+# reconcile the inline rules as the complete rule set and remove required
+# standalone rules such as S3 gateway endpoint access. Fargate needs S3 HTTPS
+# to download image layers from ECR when tasks launch in private subnets.
+resource "aws_security_group_rule" "task_alb_api_ingress" {
+  type                     = "ingress"
+  from_port                = 8000
+  to_port                  = 8000
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.tasks.id
+  source_security_group_id = aws_security_group.alb.id
+  description              = "API services from the internal ALB"
+}
+resource "aws_security_group_rule" "task_https_egress" {
+  type              = "egress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  security_group_id = aws_security_group.tasks.id
+  cidr_blocks       = [local.cidr]
+  description       = "HTTPS to private AWS interface endpoints"
+}
+resource "aws_security_group_rule" "task_smtp_egress" {
+  type              = "egress"
+  from_port         = 587
+  to_port           = 587
+  protocol          = "tcp"
+  security_group_id = aws_security_group.tasks.id
+  cidr_blocks       = [local.cidr]
+  description       = "SMTP submission through the SES interface endpoint"
 }
 data "aws_prefix_list" "s3" {
   name = "com.amazonaws.${var.aws_region}.s3"
