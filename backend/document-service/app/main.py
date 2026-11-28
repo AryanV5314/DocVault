@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 
@@ -146,4 +147,6 @@ def health(db: Session = Depends(get_db)) -> dict[str, str]:
         "storage": storage.current_backend(),
         "versioning": storage.versioning_status(),
         "reminders": "enabled" if settings.expiry_reminders_enabled else "disabled",
+        # Optional cache: never fails this probe.
+        "cache": cache_status(),
     }

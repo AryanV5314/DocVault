@@ -8,6 +8,7 @@ from datetime import date, datetime, time, timedelta
 from urllib.request import urlopen
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from shared.config import settings
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -325,12 +326,9 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     health = [HealthRow(label="Database", value="Connected", tone="green")]
     health.append(HealthRow(label="Admin API", value="Connected", tone="green"))
     probes = [
-        ("Content API", "http://content-api:8000/health"),
-        ("User API", "http://user-api:8000/health"),
-        ("Document API", "http://document-api:8000/health"),
-        ("Public frontend", "http://frontend/healthz"),
-        ("Admin frontend", "http://admin-frontend/healthz"),
-        ("phpMyAdmin", "http://phpmyadmin/"),
+        ("Content API", f"http://content-api.{settings.service_discovery_domain}:8000/health"),
+        ("User API", f"http://user-api.{settings.service_discovery_domain}:8000/health"),
+        ("Document API", f"http://document-api.{settings.service_discovery_domain}:8000/health"),
     ]
     with ThreadPoolExecutor(max_workers=len(probes)) as pool:
         health.extend(pool.map(lambda item: _probe_container(*item), probes))

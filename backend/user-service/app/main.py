@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 from shared.models import (
@@ -128,4 +129,10 @@ def health(db: Session = Depends(get_db)) -> dict[str, str]:
         db.execute(text("SELECT 1"))
     except Exception as exc:  # pragma: no cover - surfaced through the probe
         raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
-    return {"status": "ok", "service": "user-api", "database": "connected"}
+    # Cache problems never fail this probe; MySQL remains the source of truth.
+    return {
+        "status": "ok",
+        "service": "user-api",
+        "database": "connected",
+        "cache": cache_status(),
+    }

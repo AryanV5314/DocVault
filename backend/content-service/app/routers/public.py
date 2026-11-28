@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from shared.cache import get_json, set_json
 from shared.config import settings
 from shared.content_service import (
     build_landing,
@@ -39,23 +40,45 @@ def get_landing(
     locale: str = Query(default=settings.content_locale, max_length=20),
     db: Session = Depends(get_db),
 ) -> LandingOut:
+    # The landing page is the most requested payload. Cache it briefly in
+    # Redis; when Redis is absent this is a no-op and MySQL answers as before.
+    cache_key = f"content:landing:{locale}"
+    cached = get_json(cache_key)
+    if cached:
+        try:
+            return LandingOut.model_validate(cached)
+        except ValueError:
+            pass  # stale or incompatible shape: rebuild from MySQL
+
     page = get_page(db, "home", published_only=True)
     if page is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The home page is not published.",
         )
-    return build_landing(db, page, locale=locale)
+    landing = build_landing(db, page, locale=locale)
+    set_json(cache_key, landing.model_dump(mode="json"))
+    return landing
 
 
 @router.get("/pages", response_model=list[PageMeta])
 def list_pages(db: Session = Depends(get_db)) -> list[PageMeta]:
+    cache_key = "content:pages"
+    cached = get_json(cache_key)
+    if cached:
+        try:
+            return [PageMeta.model_validate(item) for item in cached]
+        except ValueError:
+            pass
+
     pages = db.scalars(
         select(SitePage)
         .where(SitePage.status == "published")
         .order_by(SitePage.id.asc())
     ).all()
-    return [page_meta(page) for page in pages]
+    result = [page_meta(page) for page in pages]
+    set_json(cache_key, [item.model_dump(mode="json") for item in result])
+    return result
 
 
 @router.get("/pages/{slug}", response_model=PageContentOut)
@@ -64,13 +87,23 @@ def get_page_content(
     locale: str = Query(default=settings.content_locale, max_length=20),
     db: Session = Depends(get_db),
 ) -> PageContentOut:
+    cache_key = f"content:page:{slug}:{locale}"
+    cached = get_json(cache_key)
+    if cached:
+        try:
+            return PageContentOut.model_validate(cached)
+        except ValueError:
+            pass
+
     page = get_page(db, slug, published_only=True)
     if page is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Page '{slug}' is not published.",
         )
-    return build_page_content(db, page, locale=locale)
+    content = build_page_content(db, page, locale=locale)
+    set_json(cache_key, content.model_dump(mode="json"))
+    return content
 
 
 @router.get("/navigation", response_model=dict[str, list[NavOut]])

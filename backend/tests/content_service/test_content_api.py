@@ -25,7 +25,12 @@ def test_health_ok_and_degraded() -> None:
     try:
         res = client.get("/health")
         assert res.status_code == 200
-        assert res.json() == {"status": "ok", "service": "content-api", "database": "connected"}
+        body = res.json()
+        assert body["status"] == "ok"
+        assert body["service"] == "content-api"
+        assert body["database"] == "connected"
+        # Redis is optional: its state is reported but never fails the probe.
+        assert body["cache"] in {"ok", "down", "off"}
     finally:
         app.dependency_overrides.clear()
 

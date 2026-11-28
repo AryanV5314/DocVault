@@ -16,11 +16,30 @@ def _bool(value: str | None, default: bool = False) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _build_redis_url() -> str:
+    """Build a Redis URL from parts when REDIS_URL itself is not set.
+
+    In AWS the host/port/TLS flag and the password are injected separately so
+    the password can come from Secrets Manager instead of plain env text.
+    """
+
+    host = os.getenv("REDIS_HOST", "").strip()
+    if not host:
+        return ""
+    port = os.getenv("REDIS_PORT", "6379").strip() or "6379"
+    password = os.getenv("REDIS_PASSWORD", "")
+    scheme = "rediss" if _bool(os.getenv("REDIS_TLS"), False) else "redis"
+    auth = f":{password}@" if password else ""
+    return f"{scheme}://{auth}{host}:{port}/0"
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = os.getenv(
-        "DATABASE_URL",
-        "mysql+pymysql://docvault:docvault@127.0.0.1:3307/docvault?charset=utf8mb4",
+    database_url: str = os.getenv("DATABASE_URL") or (
+        "mysql+pymysql://"
+        f"{os.getenv('DATABASE_USER', 'docvault')}:{os.getenv('DATABASE_PASSWORD', 'docvault')}@"
+        f"{os.getenv('DATABASE_HOST', '127.0.0.1')}:{os.getenv('DATABASE_PORT', '3307')}/"
+        f"{os.getenv('DATABASE_NAME', 'docvault')}?charset=utf8mb4"
     )
     admin_api_key: str = os.getenv("ADMIN_API_KEY", "docvault-admin-dev-key")
     admin_email: str = os.getenv("ADMIN_EMAIL", "admin@docvault.local").strip().lower()
@@ -30,6 +49,9 @@ class Settings:
     )
     environment: str = os.getenv("APP_ENV", "development")
     content_locale: str = os.getenv("CONTENT_LOCALE", "en")
+    service_discovery_domain: str = os.getenv(
+        "SERVICE_DISCOVERY_DOMAIN", "docvault-prod.internal"
+    )
 
     # --- session / token configuration -----------------------------------
     jwt_secret: str = os.getenv("JWT_SECRET", "dev-insecure-jwt-secret-change-me")
@@ -90,6 +112,11 @@ class Settings:
     # --- expiry reminders -------------------------------------------------
     expiry_reminders_enabled: bool = _bool(os.getenv("EXPIRY_REMINDERS_ENABLED"), True)
     reminder_check_seconds: int = int(os.getenv("REMINDER_CHECK_SECONDS", "3600"))
+
+    # --- redis cache ------------------------------------------------------
+    # Empty REDIS_URL disables Redis: every cache call falls back to MySQL.
+    redis_url: str = os.getenv("REDIS_URL", "") or _build_redis_url()
+    redis_cache_ttl_seconds: int = int(os.getenv("REDIS_CACHE_TTL_SECONDS", "30"))
 
     # --- product links ----------------------------------------------------
     frontend_base_url: str = os.getenv("FRONTEND_BASE_URL", "http://localhost:8080")
