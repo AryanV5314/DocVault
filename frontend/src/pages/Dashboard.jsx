@@ -45,6 +45,13 @@ const activityTones = {
   trash: 'red',
 }
 
+function greetingForHour(hour) {
+  if (hour >= 5 && hour < 12) return 'Good Morning'
+  if (hour >= 12 && hour < 17) return 'Good Afternoon'
+  if (hour >= 17 && hour < 21) return 'Good Evening'
+  return 'Good Night'
+}
+
 export default function Dashboard() {
   const navigate = useNavigate()
   const { user } = useSession()
@@ -53,6 +60,12 @@ export default function Dashboard() {
   const [activity, setActivity] = useState(null)
   const [team, setTeam] = useState(null)
   const [teamReady, setTeamReady] = useState(false)
+  const [hour, setHour] = useState(() => new Date().getHours())
+
+  useEffect(() => {
+    const timer = setInterval(() => setHour(new Date().getHours()), 60_000)
+    return () => clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -131,7 +144,7 @@ export default function Dashboard() {
     <AppShell>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Good morning, {firstName(user)}.</h1>
+          <h1 className="page-title">{greetingForHour(hour)}, {firstName(user)}.</h1>
           <p className="page-sub">{subline}</p>
         </div>
         <span className="vault-stamp">
