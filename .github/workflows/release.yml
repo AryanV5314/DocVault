@@ -125,6 +125,7 @@ jobs:
       lint_paths: backend/user-service,backend/shared
       pythonpath: backend/user-service:backend
       version_override: ${{ needs.version.outputs.version }}
+      deploy: false
 
   content-service:
     name: Build & push content-api ${{ needs.version.outputs.tag }}
@@ -139,6 +140,7 @@ jobs:
       lint_paths: backend/content-service,backend/shared
       pythonpath: backend/content-service:backend
       version_override: ${{ needs.version.outputs.version }}
+      deploy: false
 
   document-service:
     name: Build & push document-api ${{ needs.version.outputs.tag }}
@@ -153,6 +155,7 @@ jobs:
       lint_paths: backend/document-service,backend/shared
       pythonpath: backend/document-service:backend
       version_override: ${{ needs.version.outputs.version }}
+      deploy: false
 
   admin-service:
     name: Build & push admin-api ${{ needs.version.outputs.tag }}
@@ -167,6 +170,7 @@ jobs:
       lint_paths: backend/admin-service,backend/shared
       pythonpath: backend/admin-service:backend
       version_override: ${{ needs.version.outputs.version }}
+      deploy: false
 
   frontend:
     name: Build & push frontend ${{ needs.version.outputs.tag }}

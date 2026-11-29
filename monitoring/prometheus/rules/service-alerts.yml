@@ -1,0 +1,24 @@
+groups:
+  - name: docvault-service-health
+    rules:
+      - alert: DocVaultApiMetricsUnavailable
+        expr: up{job="docvault-apis"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DocVault API metrics endpoint is unavailable"
+          description: "Prometheus cannot scrape {{ $labels.instance }} for at least two minutes."
+
+      - alert: DocVaultApiHighErrorRate
+        expr: |
+          sum by (job, handler) (rate(http_requests_total{job="docvault-apis",status=~"5.."}[5m]))
+          /
+          clamp_min(sum by (job, handler) (rate(http_requests_total{job="docvault-apis"}[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "DocVault API error rate is above 5%"
+          description: "A route on {{ $labels.job }} has returned more than 5% server errors for five minutes."

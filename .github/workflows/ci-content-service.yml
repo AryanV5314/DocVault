@@ -6,7 +6,6 @@ name: DocVault CI — content-service
 on:
   push:
     branches: [main]
-    tags: ['v*']
     paths:
       - 'backend/content-service/**'
       - 'backend/shared/**'

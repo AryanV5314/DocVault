@@ -6,7 +6,6 @@ name: DocVault CI — admin-service
 on:
   push:
     branches: [main]
-    tags: ['v*']
     paths:
       - 'backend/admin-service/**'
       - 'backend/shared/**'

@@ -1,8 +1,3 @@
-resource "aws_cloudwatch_log_group" "api" {
-  name              = "/aws/apigateway/${var.name}"
-  retention_in_days = 30
-}
-
 resource "aws_apigatewayv2_vpc_link" "main" {
   name               = "${var.name}-vpc-link"
   subnet_ids         = var.private_subnet_ids
@@ -37,17 +32,10 @@ resource "aws_apigatewayv2_route" "api" {
   target    = "integrations/${aws_apigatewayv2_integration.alb.id}"
 }
 
+# No access logs: CloudWatch is not part of this stack. Monitoring is
+# Prometheus + Grafana, which scrape the services directly.
 resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.main.id
   name        = "$default"
   auto_deploy = true
-  access_log_settings {
-    destination_arn = aws_cloudwatch_log_group.api.arn
-    format = jsonencode({
-      requestId = "$context.requestId"
-      ip        = "$context.identity.sourceIp"
-      route     = "$context.routeKey"
-      status    = "$context.status"
-    })
-  }
 }

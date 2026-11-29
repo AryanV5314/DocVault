@@ -1,3 +1,16 @@
+terraform {
+  required_providers {
+    random = {
+      source  = "hashicorp/random"
+      version = "~> 3.6"
+    }
+  }
+}
+
+resource "random_id" "final_snapshot" {
+  byte_length = 8
+}
+
 resource "aws_db_subnet_group" "main" {
   name       = var.name
   subnet_ids = var.subnet_ids
@@ -19,9 +32,9 @@ resource "aws_db_instance" "mysql" {
   multi_az                   = true
   publicly_accessible        = false
   backup_retention_period    = 7
-  deletion_protection        = true
+  deletion_protection        = var.deletion_protection
   skip_final_snapshot        = false
-  final_snapshot_identifier  = "${var.name}-mysql-final"
+  final_snapshot_identifier  = "${var.name}-mysql-final-${random_id.final_snapshot.hex}"
   auto_minor_version_upgrade = true
   tags = {
     Name = "${var.name}-mysql"

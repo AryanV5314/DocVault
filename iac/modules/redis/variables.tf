@@ -35,12 +35,6 @@ variable "node_count" {
   }
 }
 
-variable "alarm_actions" {
-  description = "SNS topic ARNs that receive CloudWatch alarm notifications."
-  type        = list(string)
-  default     = []
-}
-
 variable "engine_version" {
   description = "Redis engine version."
   type        = string

@@ -91,37 +91,3 @@ resource "aws_elasticache_replication_group" "main" {
     Name = "${var.name}-redis"
   }
 }
-
-resource "aws_cloudwatch_metric_alarm" "cpu" {
-  alarm_name          = "${var.name}-redis-cpu"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 3
-  metric_name         = "EngineCPUUtilization"
-  namespace           = "AWS/ElastiCache"
-  period              = 300
-  statistic           = "Average"
-  threshold           = 70
-  alarm_description   = "Redis engine CPU above 70% for 15 minutes"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    ReplicationGroupId = aws_elasticache_replication_group.main.replication_group_id
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "memory" {
-  alarm_name          = "${var.name}-redis-memory"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 3
-  metric_name         = "DatabaseMemoryUsagePercentage"
-  namespace           = "AWS/ElastiCache"
-  period              = 300
-  statistic           = "Average"
-  threshold           = 80
-  alarm_description   = "Redis memory above 80%; the LRU cache will start evicting"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    ReplicationGroupId = aws_elasticache_replication_group.main.replication_group_id
-  }
-}

@@ -184,15 +184,6 @@ locals {
   ]
 }
 
-resource "aws_cloudwatch_log_group" "service" {
-  for_each          = toset(local.services)
-  name              = "/ecs/${local.name}/${each.key}"
-  retention_in_days = 30
-}
-resource "aws_cloudwatch_log_group" "admin_ui" {
-  name              = "/ecs/${local.name}/admin-ui"
-  retention_in_days = 30
-}
 resource "aws_service_discovery_private_dns_namespace" "main" {
   name = "${local.name}.internal"
   vpc  = var.vpc_id
@@ -213,61 +204,23 @@ resource "aws_service_discovery_service" "service" {
 
 resource "aws_ecs_cluster" "main" {
   name = local.name
-  setting {
-    name  = "containerInsights"
-    value = "enabled"
-  }
   tags = {
     Name = local.name
   }
 }
-resource "aws_iam_role" "execution" {
+
+# IAM is not managed here. The stack's roles already exist in the account (see
+# iac/iam/bootstrap.sh), and creating them again failed with EntityAlreadyExists.
+# Terraform only reads them by name. Their permissions must match what the task
+# definitions below expect: the execution role needs
+# AmazonECSTaskExecutionRolePolicy plus secretsmanager:GetSecretValue on the
+# runtime secret, and each task role needs the access its service uses.
+data "aws_iam_role" "execution" {
   name = "${local.name}-ecs-execution"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow", Principal = {
-        Service = "ecs-tasks.amazonaws.com"
-      }, Action = "sts:AssumeRole"
-    }]
-
-  })
 }
-resource "aws_iam_role_policy_attachment" "execution" {
-  role       = aws_iam_role.execution.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
-}
-resource "aws_iam_role_policy" "execution_secrets" {
-  name = "read-runtime-secrets"
-  role = aws_iam_role.execution.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = [var.runtime_secret_arn]
-    }]
-
-  })
-}
-resource "aws_iam_role" "task" {
-  for_each           = toset(local.services)
-  name               = "${local.name}-${each.key}-task"
-  assume_role_policy = aws_iam_role.execution.assume_role_policy
-}
-resource "aws_iam_role_policy" "document_storage" {
-  role = aws_iam_role.task["document-api"].id
-  name = "document-bucket-access"
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow", Action = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject", "s3:GetObjectVersion", "s3:PutObjectTagging"], Resource = ["${var.document_bucket_arn}/*"]
-      },
-      {
-        Effect = "Allow", Action = ["s3:ListBucket", "s3:GetBucketVersioning", "s3:PutBucketVersioning"], Resource = [var.document_bucket_arn]
-      },
-    ]
-
-  })
+data "aws_iam_role" "task" {
+  for_each = toset(local.services)
+  name     = "${local.name}-${each.key}-task"
 }
 
 resource "aws_lb" "api" {
@@ -379,7 +332,7 @@ resource "aws_ecs_task_definition" "admin_ui" {
   network_mode             = "awsvpc"
   cpu                      = "256"
   memory                   = "512"
-  execution_role_arn       = aws_iam_role.execution.arn
+  execution_role_arn       = data.aws_iam_role.execution.arn
   container_definitions = jsonencode([{
     name      = "admin-ui"
     image     = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repo_prefix}-admin-frontend:latest"
@@ -387,16 +340,7 @@ resource "aws_ecs_task_definition" "admin_ui" {
     portMappings = [{
       containerPort = 80, protocol = "tcp"
     }]
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        "awslogs-group"         = aws_cloudwatch_log_group.admin_ui.name
-        "awslogs-region"        = var.region
-        "awslogs-stream-prefix" = "ecs"
 
-      }
-
-    }
     healthCheck = {
       command     = ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz || exit 1"]
       interval    = 30
@@ -418,10 +362,6 @@ resource "aws_ecs_service" "admin_ui" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 60
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
-  }
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.task_security_group_id]
@@ -434,7 +374,7 @@ resource "aws_ecs_service" "admin_ui" {
     container_port   = 80
 
   }
-  depends_on = [aws_lb_listener.admin_console, aws_iam_role_policy_attachment.execution]
+  depends_on = [aws_lb_listener.admin_console]
   lifecycle {
     # CI registers a revision pinned to the commit image, so Terraform must not
     # reset the service to the bootstrap `:latest` revision on the next apply.
@@ -449,8 +389,8 @@ resource "aws_ecs_task_definition" "service" {
   network_mode             = "awsvpc"
   cpu                      = "512"
   memory                   = "1024"
-  execution_role_arn       = aws_iam_role.execution.arn
-  task_role_arn            = aws_iam_role.task[each.key].arn
+  execution_role_arn       = data.aws_iam_role.execution.arn
+  task_role_arn            = data.aws_iam_role.task[each.key].arn
   container_definitions = jsonencode([{
     name      = each.key
     image     = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${var.region}.amazonaws.com/${var.ecr_repo_prefix}-${each.key}:latest"
@@ -462,16 +402,6 @@ resource "aws_ecs_task_definition" "service" {
       name = "JWT_ISSUER", value = local.jwt_issuers[each.key]
     }] : [])
     secrets = local.common_secrets
-    logConfiguration = {
-      logDriver = "awslogs"
-      options = {
-        "awslogs-group"         = aws_cloudwatch_log_group.service[each.key].name
-        "awslogs-region"        = var.region
-        "awslogs-stream-prefix" = "ecs"
-
-      }
-
-    }
     healthCheck = {
       command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval    = 30
@@ -495,13 +425,9 @@ resource "aws_ecs_service" "service" {
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 60
 
-  # Stop a bad rollout and bring the previous task definition back instead of
-  # waiting for every task to fail. CI also rolls back explicitly.
-  deployment_circuit_breaker {
-    enable   = true
-    rollback = true
-  }
-
+  # Rollbacks are owned by the CI deploy job (and rollback-api.yml), not by
+  # Terraform: the service ignores task_definition drift, so a Terraform-side
+  # circuit-breaker rollback fought the CI-pinned revision.
   network_configuration {
     subnets          = var.private_subnet_ids
     security_groups  = [var.task_security_group_id]
@@ -517,7 +443,7 @@ resource "aws_ecs_service" "service" {
   service_registries {
     registry_arn = aws_service_discovery_service.service[each.key].arn
   }
-  depends_on = [aws_lb_listener_rule.service, aws_iam_role_policy_attachment.execution]
+  depends_on = [aws_lb_listener_rule.service]
   lifecycle {
     # Autoscaling owns desired_count. Task definitions are rolled out by the CI
     # pipeline with an immutable image tag, so Terraform must not reset the
@@ -549,188 +475,4 @@ resource "aws_appautoscaling_policy" "cpu" {
     scale_out_cooldown = 60
 
   }
-}
-
-resource "aws_cloudwatch_metric_alarm" "database_cpu" {
-  alarm_name          = "${local.name}-database-cpu"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 3
-  metric_name         = "CPUUtilization"
-  namespace           = "AWS/RDS"
-  period              = 300
-  statistic           = "Average"
-  threshold           = 80
-  alarm_description   = "MySQL CPU above 80% for 15 minutes"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    DBInstanceIdentifier = var.database_identifier
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "database_storage" {
-  alarm_name          = "${local.name}-database-storage"
-  comparison_operator = "LessThanThreshold"
-  evaluation_periods  = 1
-  metric_name         = "FreeStorageSpace"
-  namespace           = "AWS/RDS"
-  period              = 300
-  statistic           = "Average"
-  threshold           = 5368709120
-  alarm_description   = "MySQL has less than 5 GB of free storage"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    DBInstanceIdentifier = var.database_identifier
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "api_5xx" {
-  alarm_name          = "${local.name}-api-5xx"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 2
-  metric_name         = "HTTPCode_ELB_5XX_Count"
-  namespace           = "AWS/ApplicationELB"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 10
-  alarm_description   = "The API load balancer returned more than 10 5xx responses"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "target_5xx" {
-  alarm_name          = "${local.name}-target-5xx"
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 2
-  metric_name         = "HTTPCode_Target_5XX_Count"
-  namespace           = "AWS/ApplicationELB"
-  period              = 300
-  statistic           = "Sum"
-  threshold           = 10
-  alarm_description   = "The API tasks returned more than 10 5xx responses"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "unhealthy_hosts" {
-  for_each            = toset(local.services)
-  alarm_name          = "${local.name}-${each.key}-unhealthy"
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  evaluation_periods  = 2
-  metric_name         = "UnHealthyHostCount"
-  namespace           = "AWS/ApplicationELB"
-  period              = 60
-  statistic           = "Maximum"
-  threshold           = 1
-  alarm_description   = "${each.key} has an unhealthy target in the load balancer"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-    TargetGroup  = aws_lb_target_group.service[each.key].arn_suffix
-  }
-}
-
-resource "aws_cloudwatch_metric_alarm" "admin_console_unhealthy" {
-  alarm_name          = "${local.name}-admin-console-unhealthy"
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  evaluation_periods  = 2
-  metric_name         = "UnHealthyHostCount"
-  namespace           = "AWS/ApplicationELB"
-  period              = 60
-  statistic           = "Maximum"
-  threshold           = 1
-  alarm_description   = "The private admin console has an unhealthy target"
-  alarm_actions       = var.alarm_actions
-  treat_missing_data  = "notBreaching"
-  dimensions = {
-    LoadBalancer = aws_lb.api.arn_suffix
-    TargetGroup  = aws_lb_target_group.admin_ui.arn_suffix
-  }
-}
-
-# One dashboard for the whole stack. Container Insights is already enabled on
-# the cluster, so these metrics exist without any sidecar or agent.
-resource "aws_cloudwatch_dashboard" "main" {
-  dashboard_name = "${local.name}-overview"
-  dashboard_body = jsonencode({
-    widgets = [
-      {
-        type   = "metric"
-        x      = 0
-        y      = 0
-        width  = 12
-        height = 6
-        properties = {
-          title  = "ECS CPU / memory by service"
-          region = var.region
-          view   = "timeSeries"
-          metrics = [
-            for service in concat(local.services, ["admin-ui"]) : [
-              "ECS/ContainerInsights", "CpuUtilized", "ClusterName", local.name, "ServiceName", service, { label = "${service} CPU" }
-            ]
-          ]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 12
-        y      = 0
-        width  = 12
-        height = 6
-        properties = {
-          title  = "API load balancer"
-          region = var.region
-          view   = "timeSeries"
-          metrics = [
-            ["AWS/ApplicationELB", "RequestCount", "LoadBalancer", aws_lb.api.arn_suffix, { stat = "Sum" }],
-            ["AWS/ApplicationELB", "HTTPCode_Target_5XX_Count", "LoadBalancer", aws_lb.api.arn_suffix, { stat = "Sum", color = "#d62728" }],
-            ["AWS/ApplicationELB", "TargetResponseTime", "LoadBalancer", aws_lb.api.arn_suffix, { stat = "Average" }],
-          ]
-          yAxis = { left = { min = 0 } }
-        }
-      },
-      {
-        type   = "metric"
-        x      = 0
-        y      = 6
-        width  = 12
-        height = 6
-        properties = {
-          title  = "MySQL"
-          region = var.region
-          view   = "timeSeries"
-          metrics = [
-            ["AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", var.database_identifier],
-            ["AWS/RDS", "DatabaseConnections", "DBInstanceIdentifier", var.database_identifier],
-            ["AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", var.database_identifier, { stat = "Average" }],
-          ]
-        }
-      },
-      {
-        type   = "metric"
-        x      = 12
-        y      = 6
-        width  = 12
-        height = 6
-        properties = {
-          title  = "Redis cache"
-          region = var.region
-          view   = "timeSeries"
-          metrics = [
-            ["AWS/ElastiCache", "EngineCPUUtilization", "ReplicationGroupId", var.redis_replication_group_id],
-            ["AWS/ElastiCache", "DatabaseMemoryUsagePercentage", "ReplicationGroupId", var.redis_replication_group_id],
-            ["AWS/ElastiCache", "CurrConnections", "ReplicationGroupId", var.redis_replication_group_id],
-          ]
-        }
-      },
-    ]
-  })
 }

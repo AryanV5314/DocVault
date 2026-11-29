@@ -4,10 +4,15 @@ name: IaC Deploy (Terraform Apply)
 # Terraform — merges to main and infrastructure PRs never create or change
 # real AWS resources (they only run iac-validate.yml).
 #
-# It provisions / updates:
-#   - 6 Amazon ECR repositories
-#   - least-privilege IAM policy (+ optional CI user / OIDC role)
-#   - AWS Amplify app + main branch for the public frontend
+# It provisions / updates the service modules directly from iac/main.tf:
+#   - 6 Amazon ECR repositories and scoped CI IAM permissions
+#   - private multi-AZ networking, VPC endpoints, and SSM maintenance access
+#   - encrypted/versioned document storage, Secrets Manager, and SES identity
+#   - private multi-AZ MySQL, ECS Fargate APIs, internal ALB, and API Gateway
+#   - Amplify hosting, the Prometheus/Grafana monitoring service, and autoscaling
+#
+# There is no CloudWatch in this stack: no log groups, alarms, dashboard or SNS.
+# Monitoring is Prometheus + Grafana (see iac/modules/monitoring).
 #
 # State lives in S3 with native S3 locking (use_lockfile); the bucket is
 # bootstrapped idempotently below. No DynamoDB lock table is required.
@@ -83,7 +88,16 @@ jobs:
         run: |
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           BUCKET="docvault-terraform-state-${ACCOUNT_ID}"
-          if aws s3api head-bucket --bucket "$BUCKET" 2>/dev/null; then
+          # HeadBucket can fail for authorization/region reasons even when a
+          # bucket exists. Since this name is account-derived, list the current
+          # account's buckets instead of treating every HeadBucket error as
+          # permission to create the bucket again.
+          if ! BUCKET_MATCH=$(aws s3api list-buckets \
+            --query "Buckets[?Name=='${BUCKET}'].Name | [0]" --output text); then
+            echo "::error::Could not list S3 buckets. Check s3:ListAllMyBuckets for the Terraform identity."
+            exit 1
+          fi
+          if [ "$BUCKET_MATCH" = "$BUCKET" ]; then
             echo "create_backend=false" >> "$GITHUB_OUTPUT"
           else
             echo "create_backend=true" >> "$GITHUB_OUTPUT"

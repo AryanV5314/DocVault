@@ -95,7 +95,7 @@ resource "aws_security_group" "endpoints" {
   }
 }
 resource "aws_vpc_endpoint" "interface" {
-  for_each            = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "email-smtp", "ssm", "ec2messages", "ssmmessages"])
+  for_each            = toset(["ecr.api", "ecr.dkr", "secretsmanager", "email-smtp", "ssm", "ec2messages", "ssmmessages"])
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.aws_region}.${each.key}"
   vpc_endpoint_type   = "Interface"
@@ -308,35 +308,25 @@ resource "aws_security_group_rule" "task_admin_console_ingress" {
   description              = "Admin console static files served by nginx on port 80"
 }
 
-resource "aws_iam_role" "maintenance" {
-  name = "${var.name}-maintenance"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Principal = {
-        Service = "ec2.amazonaws.com"
-      }
-      Action = "sts:AssumeRole"
 
-    }]
-
-  })
-}
-resource "aws_iam_role_policy_attachment" "maintenance" {
-  role       = aws_iam_role.maintenance.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-resource "aws_iam_instance_profile" "maintenance" {
+# IAM is deliberately not managed by Terraform. The account this stack runs in
+# already has (or creates out of band) the stack's roles, and Terraform started
+# failing on `EntityAlreadyExists` when it tried to create them again. The roles
+# and the instance profile are created once by iac/iam/bootstrap.sh, and
+# Terraform only looks them up by their fixed names.
+data "aws_iam_role" "maintenance" {
   name = "${var.name}-maintenance"
-  role = aws_iam_role.maintenance.name
 }
+data "aws_iam_instance_profile" "maintenance" {
+  name = "${var.name}-maintenance"
+}
+
 resource "aws_instance" "maintenance" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
   subnet_id                   = aws_subnet.private[0].id
   vpc_security_group_ids      = [aws_security_group.maintenance.id]
-  iam_instance_profile        = aws_iam_instance_profile.maintenance.name
+  iam_instance_profile        = data.aws_iam_instance_profile.maintenance.name
   associate_public_ip_address = false
   metadata_options {
     http_endpoint = "enabled"

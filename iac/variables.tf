@@ -177,6 +177,11 @@ variable "database_password" {
   description = "Database application password. Supply through an untracked terraform.tfvars file; Terraform state is encrypted in S3."
   sensitive   = true
 }
+variable "database_deletion_protection" {
+  type        = bool
+  description = "Protect production RDS from accidental deletion. Set false only for an explicitly approved teardown."
+  default     = true
+}
 variable "frontend_url" {
   type        = string
   description = "Public frontend origin allowed by the APIs, e.g. https://main.xxxxx.amplifyapp.com."
