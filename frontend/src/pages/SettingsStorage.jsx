@@ -1,39 +1,74 @@
+import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
-
-const breakdown = [
-  { label: 'Original documents', value: '2.0 GB', pct: 48 },
-  { label: 'Previous versions', value: '1.9 GB', pct: 45 },
-  { label: 'OCR text & previews', value: '320 MB', pct: 7 },
-]
+import { dashboardApi } from '../lib/authApi'
+import { documentsApi } from '../lib/documentsApi'
 
 const preferences = [
   { title: 'Keep previous versions', body: 'Retain earlier versions when a document is replaced.', value: 'On' },
   { title: 'Automatically empty trash', body: 'Permanently remove trashed files after 30 days.', value: '30 days' },
 ]
 
+function usageSize(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return '0 KB'
+}
+
 export default function SettingsStorage() {
   const navigate = useNavigate()
   const { notify } = useUI()
+  const [summary, setSummary] = useState(null)
+  const [usage, setUsage] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    Promise.all([dashboardApi.summary(), documentsApi.storageUsage()])
+      .then(([nextSummary, nextUsage]) => {
+        if (!active) return
+        setSummary(nextSummary)
+        setUsage(nextUsage)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const total = usage?.total_bytes || 0
+  const limit = summary?.storage_limit_bytes || 0
+  const percent = limit > 0 ? Math.min(100, Math.round((total / limit) * 100)) : 0
+  const available = Math.max(0, limit - total)
+
+  const breakdown = [
+    { label: 'Original documents', value: usage?.documents_bytes || 0 },
+    { label: 'Previous versions', value: usage?.versions_bytes || 0 },
+    { label: 'OCR text & previews', value: usage?.ocr_bytes || 0 },
+  ]
 
   return (
     <SettingsLayout
       title="Storage & usage"
-      subtitle="Your Free plan includes 10 GB of storage. See what is using space and manage older files."
+      subtitle={`Your ${summary?.plan_name || 'Free'} plan includes ${usageSize(limit)} of storage. See what is using space and manage older files.`}
       crumb="STORAGE"
     >
       <section className="panel settings-panel storage-summary">
         <div className="storage-total">
           <span className="eyebrow">TOTAL STORAGE USED</span>
-          <div className="usage-value">4.2 <small>GB of 10 GB</small></div>
-          <div className="progress"><span style={{ width: '42%' }} /></div>
-          <div className="usage-foot">42% used · 5.8 GB available</div>
+          <div className="usage-value">
+            {usage ? usageSize(total) : '—'} <small>of {summary ? usageSize(limit) : '—'}</small>
+          </div>
+          <div className="progress"><span style={{ width: `${percent}%` }} /></div>
+          <div className="usage-foot">
+            {usage ? `${percent}% used · ${usageSize(available)} available` : 'Loading storage…'}
+          </div>
         </div>
         <div className="storage-facts">
-          <div><strong>47</strong><span>Documents</span></div>
-          <div><strong>1.9 GB</strong><span>File versions</span></div>
-          <div><strong>320 MB</strong><span>OCR & previews</span></div>
+          <div><strong>{usage ? usage.document_count : '—'}</strong><span>Documents</span></div>
+          <div><strong>{usage ? usageSize(usage.versions_bytes) : '—'}</strong><span>File versions</span></div>
+          <div><strong>{usage ? usageSize(usage.ocr_bytes) : '—'}</strong><span>OCR & previews</span></div>
         </div>
       </section>
 
@@ -47,9 +82,9 @@ export default function SettingsStorage() {
             <div className="storage-bar-row" key={b.label}>
               <div className="storage-bar-head">
                 <strong>{b.label}</strong>
-                <span>{b.value}</span>
+                <span>{usage ? usageSize(b.value) : '—'}</span>
               </div>
-              <div className="progress"><span style={{ width: `${b.pct}%` }} /></div>
+              <div className="progress"><span style={{ width: `${total > 0 ? (b.value / total) * 100 : 0}%` }} /></div>
             </div>
           ))}
         </div>

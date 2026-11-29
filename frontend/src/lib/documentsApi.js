@@ -42,6 +42,7 @@ async function request(path, options = {}) {
 
 export const documentsApi = {
   categories: () => request('/api/documents/categories'),
+  storageUsage: () => request('/api/documents/storage-usage'),
   createCategory: (name) =>
     request('/api/documents/categories', { method: 'POST', body: JSON.stringify({ name }) }),
   updateCategory: (id, name) =>

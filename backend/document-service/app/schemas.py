@@ -112,6 +112,18 @@ class SearchOut(BaseModel):
     total: int
 
 
+class StorageUsageOut(BaseModel):
+    """Real byte totals behind the Storage & usage settings page."""
+
+    documents_bytes: int
+    versions_bytes: int
+    ocr_bytes: int
+    total_bytes: int
+    document_count: int
+    version_count: int
+    ocr_documents: int
+
+
 # ---------------------------------------------------------------------------
 # Versions
 # ---------------------------------------------------------------------------
