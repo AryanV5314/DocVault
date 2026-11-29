@@ -39,7 +39,9 @@ export default function SettingsStorage() {
 
   const total = usage?.total_bytes || 0
   const limit = summary?.storage_limit_bytes || 0
-  const percent = limit > 0 ? Math.min(100, Math.round((total / limit) * 100)) : 0
+  const percentRaw = limit > 0 ? (total / limit) * 100 : 0
+  const percent = percentRaw > 0 ? Math.max(1.5, Math.min(100, percentRaw)) : 0
+  const percentLabel = percentRaw > 0 && percentRaw < 1 ? percentRaw.toFixed(2) : Math.round(percentRaw)
   const available = Math.max(0, limit - total)
 
   const breakdown = [
@@ -60,9 +62,9 @@ export default function SettingsStorage() {
           <div className="usage-value">
             {usage ? usageSize(total) : '—'} <small>of {summary ? usageSize(limit) : '—'}</small>
           </div>
-          <div className="progress"><span style={{ width: `${percent}%` }} /></div>
+          <div className="progress storage-progress"><span style={{ width: `${percent}%` }} /></div>
           <div className="usage-foot">
-            {usage ? `${percent}% used · ${usageSize(available)} available` : 'Loading storage…'}
+            {usage ? `${percentLabel}% used · ${usageSize(available)} available` : 'Loading storage…'}
           </div>
         </div>
         <div className="storage-facts">
@@ -84,7 +86,9 @@ export default function SettingsStorage() {
                 <strong>{b.label}</strong>
                 <span>{usage ? usageSize(b.value) : '—'}</span>
               </div>
-              <div className="progress"><span style={{ width: `${total > 0 ? (b.value / total) * 100 : 0}%` }} /></div>
+              <div className="progress storage-progress">
+                <span style={{ width: `${b.value > 0 ? Math.max(1.5, (b.value / total) * 100) : 0}%` }} />
+              </div>
             </div>
           ))}
         </div>
