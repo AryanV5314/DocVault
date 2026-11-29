@@ -152,9 +152,13 @@
   font-size: 7px;
   letter-spacing: 0.1em;
   background: var(--ink);
-  color: #fff;
+  color: var(--accent);
   border-radius: 999px;
   padding: 2px 6px;
+}
+
+.current-badge.current {
+  color: var(--green);
 }
 
 .plan-price {

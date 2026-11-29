@@ -1444,6 +1444,14 @@
   color: #f4f6f4;
 }
 
+[data-theme='dark'] .current-badge.upcoming {
+  color: var(--accent);
+}
+
+[data-theme='dark'] .current-badge.current {
+  color: var(--green);
+}
+
 [data-theme='dark'] .btn-primary {
   background: var(--accent-deep);
 }

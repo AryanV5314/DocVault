@@ -27,6 +27,7 @@ const plans = [
     features: ['100 GB storage', 'Unlimited OCR', 'Password and view-limit links', 'Redaction and e-sign'],
     cta: 'Upgrade to Plus',
     kind: 'accent',
+    upcoming: true,
   },
   {
     name: 'Team',
@@ -35,6 +36,7 @@ const plans = [
     features: ['1 TB shared storage', 'Roles and approvals', 'Audit log export', 'API keys and webhooks'],
     cta: 'Start 14-day trial',
     kind: 'dark',
+    upcoming: true,
   },
 ]
 
@@ -84,10 +86,10 @@ export default function Billing() {
           <div className="usage-foot">Plan limit</div>
         </div>
         <div className="usage-col">
-          <span className="eyebrow">OCR DOCUMENTS THIS MONTH</span>
+          <span className="eyebrow">OCR DOCUMENTS THIS MONTH <span className="current-badge upcoming">UPCOMING</span></span>
           <div className="usage-value">{summary ? ocrMonth : '—'} <small>processed</small></div>
           <div className="progress"><span className="amber-fill" style={{ width: `${Math.min(100, ocrMonth * 5)}%` }} /></div>
-          <div className="usage-foot amber-text">{ocrTotal} processed in total</div>
+          <div className="usage-foot amber-text">Upcoming · {ocrTotal} processed in total</div>
         </div>
       </section>
 
@@ -96,7 +98,8 @@ export default function Billing() {
           <article className={`plan-card ${plan.kind}`} key={plan.name}>
             <div className="plan-head">
               <span className="plan-name">{plan.name}</span>
-              {plan.kind === 'current' && <span className="current-badge">CURRENT</span>}
+              {plan.kind === 'current' && <span className="current-badge current">CURRENT</span>}
+              {plan.upcoming && <span className="current-badge upcoming">UPCOMING</span>}
             </div>
             <div className="plan-price">
               <span className="serif">{plan.price}</span>
@@ -109,6 +112,7 @@ export default function Billing() {
             </ul>
             <button
               className={`btn ${plan.kind === 'current' ? 'btn-white' : plan.kind === 'accent' ? 'btn-primary' : 'btn-dark'} plan-btn`}
+              disabled={Boolean(plan.upcoming)}
               onClick={() =>
                 notify(
                   plan.kind === 'current'
@@ -119,7 +123,7 @@ export default function Billing() {
                 )
               }
             >
-              {plan.cta}
+              {plan.upcoming ? 'Coming soon' : plan.cta}
             </button>
           </article>
         ))}
