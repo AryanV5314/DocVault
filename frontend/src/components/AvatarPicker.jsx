@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import CameraCapture from './CameraCapture'
 import {
   AlertCircle,
   Camera,
@@ -13,7 +14,6 @@ import {
   ZoomIn,
 } from 'lucide-react'
 
-const MAX_BYTES = 5 * 1024 * 1024
 const ACCEPTED = ['image/jpeg', 'image/png', 'image/webp']
 const VIEW = 320
 const OUTPUT = 512
@@ -29,6 +29,7 @@ export default function AvatarPicker({ onClose, onApply }) {
   const [busy, setBusy] = useState(false)
   const [url, setUrl] = useState('')
   const [urlOpen, setUrlOpen] = useState(false)
+  const [cameraOpen, setCameraOpen] = useState(false)
   const [image, setImage] = useState(null)
   const [objectUrl, setObjectUrl] = useState('')
   const [zoom, setZoom] = useState(1)
@@ -36,7 +37,6 @@ export default function AvatarPicker({ onClose, onApply }) {
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [drag, setDrag] = useState(false)
   const fileRef = useRef(null)
-  const cameraRef = useRef(null)
   const previewRef = useRef(null)
   const dragRef = useRef(null)
   const pinchRef = useRef(null)
@@ -64,10 +64,6 @@ export default function AvatarPicker({ onClose, onApply }) {
       if (!file) return
       if (!ACCEPTED.includes((file.type || '').toLowerCase())) {
         setError('Choose a JPG, PNG or WEBP image.')
-        return
-      }
-      if (file.size > MAX_BYTES) {
-        setError('The image must be 5 MB or smaller.')
         return
       }
       if (objectUrl) URL.revokeObjectURL(objectUrl)
@@ -215,6 +211,18 @@ export default function AvatarPicker({ onClose, onApply }) {
 
   const size = fitSize()
 
+  function handleCameraCapture(blob) {
+    const type = (blob.type || 'image/jpeg').toLowerCase()
+    const extension = type === 'image/png' ? 'png' : type === 'image/webp' ? 'webp' : 'jpg'
+    const file = new File([blob], `camera.${extension}`, { type })
+    setCameraOpen(false)
+    loadFile(file)
+  }
+
+  if (cameraOpen) {
+    return <CameraCapture onClose={() => setCameraOpen(false)} onCapture={handleCameraCapture} />
+  }
+
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
       <div
@@ -263,13 +271,13 @@ export default function AvatarPicker({ onClose, onApply }) {
             <div className="avatar-dropzone">
               <UploadCloud size={22} />
               <strong>Drag and drop an image here</strong>
-              <span>JPG, PNG or WEBP · up to 5 MB</span>
+              <span>JPG, PNG or WEBP · any size</span>
             </div>
             <div className="avatar-source-grid">
               <button type="button" className="btn btn-white" onClick={() => fileRef.current?.click()}>
                 <FolderOpen size={14} /> Browse from device
               </button>
-              <button type="button" className="btn btn-white" onClick={() => cameraRef.current?.click()}>
+              <button type="button" className="btn btn-white" onClick={() => setCameraOpen(true)}>
                 <Camera size={14} /> Take a photo
               </button>
               <button type="button" className="btn btn-white" disabled title="Coming soon">
@@ -299,14 +307,6 @@ export default function AvatarPicker({ onClose, onApply }) {
               ref={fileRef}
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              hidden
-              onChange={(event) => loadFile(event.target.files?.[0])}
-            />
-            <input
-              ref={cameraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
               hidden
               onChange={(event) => loadFile(event.target.files?.[0])}
             />
@@ -376,7 +376,7 @@ export default function AvatarPicker({ onClose, onApply }) {
 
         <div className="share-foot">
           <span className="muted">
-            {step === 'crop' ? 'The photo is saved when you click Save Changes.' : 'Maximum file size 5 MB.'}
+            {step === 'crop' ? 'The photo is saved when you click Save Changes.' : 'Choose any image to use as your profile photo.'}
           </span>
           <div className="category-form-actions">
             <button type="button" className="btn btn-white" onClick={onClose}>

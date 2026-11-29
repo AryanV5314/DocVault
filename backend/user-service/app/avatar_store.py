@@ -14,7 +14,6 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile, status
 
 BASE_DIR = Path(os.getenv("AVATAR_DIR", "/srv/avatars"))
-MAX_BYTES = 5 * 1024 * 1024
 ALLOWED_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 _FILENAME = re.compile(r"^[A-Za-z0-9_-]{1,60}\.(jpg|png|webp)$")
 _SAFE = re.compile(r"[^A-Za-z0-9._-]")
@@ -40,12 +39,8 @@ def validate_upload(upload: UploadFile) -> tuple[bytes, str]:
     if not safe_name.lower().endswith(tuple(ALLOWED_TYPES.values())):
         safe_name += extension
 
-    data = upload.file.read(MAX_BYTES + 1)
-    if len(data) > MAX_BYTES:
-        raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail="The image must be 5 MB or smaller.",
-        )
+    # Photos may be any size; the whole upload is read without a byte cap.
+    data = upload.file.read()
     if not data:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

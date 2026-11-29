@@ -81,7 +81,7 @@ export const authApi = {
       xhr.withCredentials = true
       xhr.setRequestHeader('Accept', 'application/json')
       xhr.setRequestHeader('X-Requested-With', 'docvault-web')
-      xhr.timeout = 60_000
+      xhr.timeout = 300_000
       xhr.onload = () => {
         let payload = null
         try {

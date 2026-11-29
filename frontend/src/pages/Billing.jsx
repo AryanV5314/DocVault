@@ -1,7 +1,15 @@
-import { useState } from 'react'
-import { Check, Copy } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Check } from 'lucide-react'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
+import { dashboardApi } from '../lib/authApi'
+
+function usageSize(bytes) {
+  if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`
+  if (bytes >= 1024 ** 2) return `${Math.round(bytes / 1024 ** 2)} MB`
+  if (bytes >= 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return '0 KB'
+}
 
 const plans = [
   {
@@ -32,8 +40,27 @@ const plans = [
 
 export default function Billing() {
   const { notify } = useUI()
-  const [drive, setDrive] = useState(true)
-  const [dropbox, setDropbox] = useState(false)
+  const [summary, setSummary] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    dashboardApi
+      .summary()
+      .then((data) => {
+        if (active) setSummary(data)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [])
+
+  const storageUsed = summary?.storage_used_bytes || 0
+  const storageLimit = summary?.storage_limit_bytes || 0
+  const storagePercent = storageLimit > 0 ? Math.min(100, Math.round((storageUsed / storageLimit) * 100)) : 0
+  const shares = summary?.active_share_links || 0
+  const ocrMonth = summary?.ocr_documents_this_month || 0
+  const ocrTotal = summary?.ocr_documents_total || 0
 
   return (
     <SettingsLayout
@@ -44,21 +71,23 @@ export default function Billing() {
       <section className="panel usage-panel">
         <div className="usage-col">
           <span className="eyebrow">STORAGE</span>
-          <div className="usage-value">4.2 <small>of 10 GB</small></div>
-          <div className="progress"><span style={{ width: '42%' }} /></div>
-          <div className="usage-foot">47 documents · 1.9 GB in versions</div>
+          <div className="usage-value">
+            {summary ? usageSize(storageUsed) : '—'} <small>of {summary ? usageSize(storageLimit) : '—'}</small>
+          </div>
+          <div className="progress"><span style={{ width: `${storagePercent}%` }} /></div>
+          <div className="usage-foot">{summary ? `${summary.documents_total} documents` : 'Loading usage…'}</div>
         </div>
         <div className="usage-col">
           <span className="eyebrow">SHARED LINKS</span>
-          <div className="usage-value">6 <small>of 10 active</small></div>
-          <div className="progress"><span style={{ width: '60%' }} /></div>
-          <div className="usage-foot">Free plan limit</div>
+          <div className="usage-value">{summary ? shares : '—'} <small>of 10 active</small></div>
+          <div className="progress"><span style={{ width: `${Math.min(100, shares * 10)}%` }} /></div>
+          <div className="usage-foot">Plan limit</div>
         </div>
         <div className="usage-col">
-          <span className="eyebrow">OCR PAGES THIS MONTH</span>
-          <div className="usage-value">142 <small>of 200</small></div>
-          <div className="progress"><span className="amber-fill" style={{ width: '71%' }} /></div>
-          <div className="usage-foot amber-text">Resets 1 Dec · 58 left</div>
+          <span className="eyebrow">OCR DOCUMENTS THIS MONTH</span>
+          <div className="usage-value">{summary ? ocrMonth : '—'} <small>processed</small></div>
+          <div className="progress"><span className="amber-fill" style={{ width: `${Math.min(100, ocrMonth * 5)}%` }} /></div>
+          <div className="usage-foot amber-text">{ocrTotal} processed in total</div>
         </div>
       </section>
 
@@ -94,85 +123,6 @@ export default function Billing() {
             </button>
           </article>
         ))}
-      </div>
-
-      <div className="billing-bottom">
-        <section className="panel invoices-panel">
-          <div className="panel-head">
-            <span className="panel-title">Invoices</span>
-            <button className="link-accent" onClick={() => notify('Billing email updated')}>Billing email</button>
-          </div>
-          <div className="invoice-head">
-            <span>DATE</span>
-            <span>DESCRIPTION</span>
-            <span>AMOUNT</span>
-            <span>STATUS</span>
-            <span />
-          </div>
-          <div className="invoice-row">
-            <span>14 Oct 2026</span>
-            <span><strong>OCR pack · 500 extra pages</strong></span>
-            <span>₹49.00</span>
-            <span><span className="pill green">Paid</span></span>
-            <button className="invoice-pdf" onClick={() => notify('Invoice downloaded')}>PDF</button>
-          </div>
-          <div className="invoice-row">
-            <span>02 Sep 2026</span>
-            <span><strong>Account created · Free plan</strong></span>
-            <span>₹0.00</span>
-            <span><span className="pill green">Paid</span></span>
-            <button className="invoice-pdf" onClick={() => notify('Invoice downloaded')}>PDF</button>
-          </div>
-          <p className="invoice-note">Invoices appear here after each payment</p>
-        </section>
-
-        <section className="panel integrations-panel">
-          <div className="panel-head">
-            <span className="panel-title">Integrations &amp; email-to-vault</span>
-          </div>
-          <div className="integration-row">
-            <span className="integration-logo drive">GD</span>
-            <div>
-              <strong>Google Drive</strong>
-              <small>Import files from a folder</small>
-            </div>
-            {drive ? (
-              <button className="connected" onClick={() => { setDrive(false); notify('Google Drive disconnected') }}>Connected</button>
-            ) : (
-              <button className="connect-btn" onClick={() => { setDrive(true); notify('Google Drive connected') }}>Connect</button>
-            )}
-          </div>
-          <div className="integration-row">
-            <span className="integration-logo dropbox">DB</span>
-            <div>
-              <strong>Dropbox</strong>
-              <small>Import and auto-sync</small>
-            </div>
-            {dropbox ? (
-              <button className="connected" onClick={() => { setDropbox(false); notify('Dropbox disconnected') }}>Connected</button>
-            ) : (
-              <button className="connect-btn" onClick={() => { setDropbox(true); notify('Dropbox connected') }}>Connect</button>
-            )}
-          </div>
-          <div className="email-vault">
-            <strong>Your vault’s email address</strong>
-            <div className="email-field">
-              <span>aryan.k7m2q@in.docvault.app</span>
-              <button
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText('aryan.k7m2q@in.docvault.app')
-                  } catch (e) {
-                    /* ignore */
-                  }
-                  notify('Email address copied')
-                }}
-              >
-                <Copy size={14} />
-              </button>
-            </div>
-          </div>
-        </section>
       </div>
     </SettingsLayout>
   )
