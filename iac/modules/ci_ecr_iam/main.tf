@@ -8,6 +8,11 @@ locals {
   # exists. Scoping to this account + region keeps the grant tight.
   amplify_apps_arn = "arn:aws:amplify:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:apps/*"
   ecs_services_arn = "arn:aws:ecs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:service/${var.name_prefix}-${var.environment}/*"
+
+  # This policy is the only IAM object Terraform still creates. When the
+  # account already has it (for example from an earlier manual setup), pass its
+  # ARN in `existing_policy_arn` instead of importing or recreating it.
+  ci_policy_arn = var.existing_policy_arn != null ? var.existing_policy_arn : aws_iam_policy.ecr_push[0].arn
 }
 
 data "aws_iam_policy_document" "ecr_push" {
@@ -127,10 +132,17 @@ data "aws_iam_policy_document" "ecr_push" {
 }
 
 resource "aws_iam_policy" "ecr_push" {
+  count = var.existing_policy_arn == null ? 1 : 0
+
   name        = "${var.name_prefix}-ci-ecr-push"
   description = "Scoped CI policy for DocVault image pushes, ECS service deployments, and Amplify hosting."
   policy      = data.aws_iam_policy_document.ecr_push.json
   tags        = var.tags
+}
+
+data "aws_iam_policy" "existing" {
+  count = var.existing_policy_arn == null ? 0 : 1
+  arn   = var.existing_policy_arn
 }
 
 # ---------------------------------------------------------------------------
@@ -148,7 +160,7 @@ resource "aws_iam_user_policy_attachment" "ci" {
   count = var.create_iam_user ? 1 : 0
 
   user       = aws_iam_user.ci[0].name
-  policy_arn = aws_iam_policy.ecr_push.arn
+  policy_arn = local.ci_policy_arn
 }
 
 resource "aws_iam_access_key" "ci" {
@@ -221,5 +233,5 @@ resource "aws_iam_role_policy_attachment" "github_ci" {
   count = var.enable_github_oidc ? 1 : 0
 
   role       = aws_iam_role.github_ci[0].name
-  policy_arn = aws_iam_policy.ecr_push.arn
+  policy_arn = local.ci_policy_arn
 }

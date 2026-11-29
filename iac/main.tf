@@ -52,6 +52,7 @@ module "ci_ecr_iam" {
     [for repo in module.monitoring_repositories : repo.repository_arn],
   )
   allow_create_repository = false
+  existing_policy_arn     = var.ci_policy_arn
 
   enable_amplify_permissions = var.enable_amplify_frontend
 
