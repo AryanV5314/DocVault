@@ -18,7 +18,7 @@ export const settingsNav = [
   { label: 'Billing & plan', to: '/app/settings/billing', icon: CreditCard },
   { label: 'Storage', to: '/app/settings/storage', icon: Cloud },
   { label: 'Integrations', to: '/app/settings/integrations', icon: Plug, upcoming: true },
-  { label: 'API keys & webhooks', to: '/app/settings/developers', icon: KeyRound },
+  { label: 'API keys & webhooks', to: '/app/settings/developers', icon: KeyRound, upcoming: true },
   { label: 'Appearance', to: '/app/settings/appearance', icon: Sun },
   { label: 'Language', to: '/app/settings/language', icon: Globe },
   { label: 'Export & delete data', to: '/app/settings/privacy', icon: Download },

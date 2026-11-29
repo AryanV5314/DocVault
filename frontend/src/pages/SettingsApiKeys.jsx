@@ -1,6 +1,5 @@
-import { Plus, AlertTriangle } from 'lucide-react'
+import { AlertTriangle } from 'lucide-react'
 import SettingsLayout from '../components/SettingsLayout'
-import { useUI } from '../ui'
 
 const keys = [
   { name: 'Local development', key: 'dv_live_••••••••7K2P', created: '28 Oct 2026', used: 'Today', status: 'Active' },
@@ -13,8 +12,6 @@ const webhooks = [
 ]
 
 export default function SettingsApiKeys() {
-  const { notify } = useUI()
-
   return (
     <SettingsLayout
       title="Developer settings"
@@ -31,9 +28,9 @@ export default function SettingsApiKeys() {
 
       <section className="panel settings-panel">
         <div className="panel-head">
-          <span className="panel-title">API keys</span>
-          <button className="btn btn-primary btn-sm" onClick={() => notify('Create API key opened')}>
-            <Plus size={13} /> Create API key
+          <span className="panel-title">API keys <span className="integration-upcoming">UPCOMING</span></span>
+          <button className="btn btn-primary btn-sm" disabled>
+            Coming soon
           </button>
         </div>
         <div className="settings-table">
@@ -52,7 +49,7 @@ export default function SettingsApiKeys() {
               <span>{k.created}</span>
               <span>{k.used}</span>
               <span><span className="pill green">{k.status}</span></span>
-              <button className="link-accent" onClick={() => notify(`${k.name} key revoked`)}>Revoke</button>
+              <button className="link-accent" disabled>Coming soon</button>
             </div>
           ))}
         </div>
@@ -61,9 +58,9 @@ export default function SettingsApiKeys() {
 
       <section className="panel settings-panel">
         <div className="panel-head">
-          <span className="panel-title">Webhooks</span>
-          <button className="btn btn-primary btn-sm" onClick={() => notify('Add webhook endpoint opened')}>
-            <Plus size={13} /> Add endpoint
+          <span className="panel-title">Webhooks <span className="integration-upcoming">UPCOMING</span></span>
+          <button className="btn btn-primary btn-sm" disabled>
+            Coming soon
           </button>
         </div>
         {webhooks.map((w) => (
@@ -74,13 +71,13 @@ export default function SettingsApiKeys() {
             </div>
             <div className="settings-row-actions">
               <span className={`pill ${w.status === 'Enabled' ? 'green' : 'gray'}`}>{w.status}</span>
-              <button className="btn btn-white btn-sm" onClick={() => notify('Webhook editor opened')}>Edit</button>
+              <button className="btn btn-white btn-sm" disabled>Coming soon</button>
             </div>
           </div>
         ))}
         <div className="settings-action-bar">
           <span>Webhooks retry failed deliveries for up to 24 hours.</span>
-          <button className="btn btn-white btn-sm" onClick={() => notify('Delivery log opened')}>View delivery log</button>
+          <button className="btn btn-white btn-sm" disabled>Coming soon</button>
         </div>
       </section>
     </SettingsLayout>
