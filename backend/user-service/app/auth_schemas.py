@@ -295,6 +295,8 @@ class DashboardSummaryOut(BaseModel):
     storage_used_bytes: int
     storage_limit_bytes: int
     storage_document_count: int
+    ocr_documents_total: int = 0
+    ocr_documents_this_month: int = 0
     last_activity_at: datetime | None = None
     plan_key: str = "free"
     plan_name: str = "Free"

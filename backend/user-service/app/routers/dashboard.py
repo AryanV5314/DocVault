@@ -138,6 +138,11 @@ def summary(
         select(func.max(Document.created_at)).where(*live_docs)
     )
 
+    ocr_docs = (*live_docs, Document.ocr_status == "completed")
+    ocr_total = _count(db, *ocr_docs)
+    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    ocr_this_month = _count(db, *ocr_docs, Document.created_at >= month_start)
+
     return DashboardSummaryOut(
         documents_total=total,
         documents_added_this_week=added_this_week,
@@ -148,6 +153,8 @@ def summary(
         storage_used_bytes=storage_used,
         storage_limit_bytes=storage_limit,
         storage_document_count=total,
+        ocr_documents_total=ocr_total,
+        ocr_documents_this_month=ocr_this_month,
         last_activity_at=last_activity,
         plan_key=plan_key,
         plan_name=plan_name,
