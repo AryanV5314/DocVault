@@ -222,7 +222,7 @@ export default function Documents({ category }) {
   const activeCategoryName = categories.find((item) => item.slug === activeCategory)?.name
   const heading =
     category ||
-    (activeCategory !== 'all' ? activeCategoryName || activeCategory : 'All documents')
+    (activeCategory !== 'all' ? activeCategoryName || activeCategory : 'All Documents')
   const visibleBytes = docs.reduce((sum, doc) => sum + (doc.file_size_bytes || 0), 0)
 
   function toggle(id) {
@@ -275,7 +275,7 @@ export default function Documents({ category }) {
         <div>
           <div className="crumbs">
             <Link to="/app/documents">Documents</Link>
-            {heading !== 'All documents' && (
+            {heading !== 'All Documents' && (
               <>
                 <span className="sep">›</span>
                 <span>{heading}</span>

@@ -309,7 +309,7 @@ export default function ExpiryTracker() {
     <AppShell>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Expiry tracker</h1>
+          <h1 className="page-title">Expiry Tracker</h1>
           <p className="page-sub">
             {loading ? 'Reading your expiry dates…' : `${dated.length} dated document${dated.length === 1 ? '' : 's'} · reminders at 14, 7 and 1 day before expiry`}
           </p>

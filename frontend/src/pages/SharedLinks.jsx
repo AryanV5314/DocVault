@@ -153,7 +153,7 @@ export default function SharedLinks() {
     <AppShell>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Shared links</h1>
+          <h1 className="page-title">Shared Links</h1>
           <p className="page-sub">Every live, paused and revoked link to your documents, in one place.</p>
         </div>
         <div className="page-actions">

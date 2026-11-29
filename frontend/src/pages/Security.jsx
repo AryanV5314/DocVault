@@ -318,7 +318,7 @@ export default function Security() {
     <AppShell>
       <div className="page-head">
         <div>
-          <h1 className="page-title">Security &amp; compliance</h1>
+          <h1 className="page-title">Security &amp; Compliance</h1>
           <p className="page-sub">{subtitle}</p>
         </div>
         <div className="page-actions">
