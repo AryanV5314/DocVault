@@ -182,6 +182,22 @@
 }
 
 /* Profile photo picker */
+.settings-nav-upcoming {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+}
+
+.integration-upcoming {
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: var(--accent);
+  margin-left: 6px;
+}
+
 .large-files-list {
   padding: 10px 0;
   max-height: 50vh;

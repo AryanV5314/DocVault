@@ -17,7 +17,7 @@ export const settingsNav = [
   { label: 'Account', to: '/app/settings/account', icon: Shield },
   { label: 'Billing & plan', to: '/app/settings/billing', icon: CreditCard },
   { label: 'Storage', to: '/app/settings/storage', icon: Cloud },
-  { label: 'Integrations', to: '/app/settings/integrations', icon: Plug },
+  { label: 'Integrations', to: '/app/settings/integrations', icon: Plug, upcoming: true },
   { label: 'API keys & webhooks', to: '/app/settings/developers', icon: KeyRound },
   { label: 'Appearance', to: '/app/settings/appearance', icon: Sun },
   { label: 'Language', to: '/app/settings/language', icon: Globe },
@@ -30,13 +30,14 @@ export default function SettingsLayout({ title, subtitle, crumb, children }) {
       <div className="settings-layout">
         <aside className="settings-nav">
           <h1 className="page-title settings-heading">Settings</h1>
-          {settingsNav.map(({ label, to, icon: Icon }) => (
+          {settingsNav.map(({ label, to, icon: Icon, upcoming }) => (
             <NavLink
               key={label}
               to={to}
               className={({ isActive }) => (isActive ? 'active' : '')}
             >
               <Icon size={14} strokeWidth={1.7} /> {label}
+              {upcoming && <span className="settings-nav-upcoming">Upcoming</span>}
             </NavLink>
           ))}
         </aside>
