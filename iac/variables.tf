@@ -89,6 +89,12 @@ variable "ci_iam_user_name" {
   default     = "docvault-github-ci"
 }
 
+variable "ci_policy_arn" {
+  description = "Reuse an existing CI policy ARN instead of creating `docvault-ci-ecr-push`. Set this when the policy already exists in the account (avoids EntityAlreadyExists)."
+  type        = string
+  default     = null
+}
+
 variable "create_ci_access_key" {
   description = "Have Terraform generate an IAM access key (false is safer; create the key in IAM Console instead)."
   type        = bool
@@ -176,6 +182,11 @@ variable "database_password" {
   type        = string
   description = "Database application password. Supply through an untracked terraform.tfvars file; Terraform state is encrypted in S3."
   sensitive   = true
+}
+variable "database_deletion_protection" {
+  type        = bool
+  description = "Protect production RDS from accidental deletion. Set false only for an explicitly approved teardown."
+  default     = true
 }
 variable "frontend_url" {
   type        = string

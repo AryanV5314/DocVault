@@ -1,0 +1,185 @@
+name: Rollback API (ECS)
+
+# Fast rollback for one API service. No rebuild, no Terraform: it points the
+# ECS service back at an existing task-definition revision whose image tag
+# never changes (CI deploys commit-SHA tags, not :latest).
+#
+# Two ways to pick the target:
+#   - leave both inputs empty: go back one revision (the previous deployment)
+#   - revision: 42            : go to that exact task-definition revision
+#   - image_tag: sha-ab12cd34 : build a new revision from the current one with
+#                               an older image (also accepts v1.4.0)
+#
+# The workflow prints the last revisions and their image tags so you can see
+# what you are rolling back to.
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: API service to roll back
+        required: true
+        type: choice
+        options:
+          - content-api
+          - admin-api
+          - user-api
+          - document-api
+      revision:
+        description: Task definition revision number (empty = go back one revision)
+        required: false
+        type: string
+        default: ""
+      image_tag:
+        description: Image tag to redeploy, e.g. sha-ab12cd34 or v1.4.0 (overrides revision)
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rollback-${{ inputs.service }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ inputs.service }}
+
+jobs:
+  rollback:
+    name: Roll back ${{ inputs.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Show current state and recent revisions
+        id: current
+        run: |
+          set -euo pipefail
+          CURRENT=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "${{ inputs.service }}" \
+            --query 'services[0].taskDefinition' --output text)
+          FAMILY=$(aws ecs describe-task-definition \
+            --task-definition "$CURRENT" --query 'taskDefinition.family' --output text)
+
+          echo "current=$CURRENT" >> "$GITHUB_OUTPUT"
+          echo "family=$FAMILY" >> "$GITHUB_OUTPUT"
+          echo "current_revision=${CURRENT##*:}" >> "$GITHUB_OUTPUT"
+
+          echo "### Current: $CURRENT" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Revision | Image |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| --- | --- |" >> "$GITHUB_STEP_SUMMARY"
+          for arn in $(aws ecs list-task-definitions --family-prefix "$FAMILY" \
+            --status ACTIVE --sort DESC --max-items 10 \
+            --query 'taskDefinitionArns[]' --output text); do
+            revision="${arn##*:}"
+            image=$(aws ecs describe-task-definition --task-definition "$arn" \
+              --query 'taskDefinition.containerDefinitions[0].image' --output text)
+            echo "| \`$revision\` | \`$image\` |" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Resolve rollback target
+        id: target
+        env:
+          CURRENT_ARN: ${{ steps.current.outputs.current }}
+          CURRENT_REVISION: ${{ steps.current.outputs.current_revision }}
+          FAMILY: ${{ steps.current.outputs.family }}
+          REVISION_INPUT: ${{ inputs.revision }}
+          IMAGE_TAG_INPUT: ${{ inputs.image_tag }}
+        run: |
+          set -euo pipefail
+
+          if [ -n "$IMAGE_TAG_INPUT" ]; then
+            ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+            IMAGE="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${IMAGE_TAG_INPUT}"
+            echo "Cloning the newest revision with image $IMAGE"
+
+            aws ecs describe-task-definition --task-definition "$FAMILY" \
+              --query 'taskDefinition' --output json > taskdef.json
+            IMAGE="$IMAGE" python3 - <<'PY'
+          import json
+          import os
+
+          with open("taskdef.json", encoding="utf-8") as handle:
+              definition = json.load(handle)
+          for key in (
+              "taskDefinitionArn",
+              "revision",
+              "status",
+              "requiresAttributes",
+              "compatibilities",
+              "registeredAt",
+              "registeredBy",
+              "deregisteredAt",
+          ):
+              definition.pop(key, None)
+          for container in definition.get("containerDefinitions", []):
+              container["image"] = os.environ["IMAGE"]
+          with open("taskdef-rollback.json", "w", encoding="utf-8") as handle:
+              json.dump(definition, handle)
+          PY
+
+            TARGET_ARN=$(aws ecs register-task-definition \
+              --cli-input-json file://taskdef-rollback.json \
+              --query 'taskDefinition.taskDefinitionArn' --output text)
+          elif [ -n "$REVISION_INPUT" ]; then
+            TARGET_ARN="${FAMILY}:${REVISION_INPUT}"
+            aws ecs describe-task-definition --task-definition "$TARGET_ARN" \
+              --query 'taskDefinition.taskDefinitionArn' --output text > /dev/null
+          else
+            PREVIOUS=$((CURRENT_REVISION - 1))
+            if [ "$PREVIOUS" -lt 1 ]; then
+              echo "::error::No previous revision exists. Pass image_tag instead."
+              exit 1
+            fi
+            TARGET_ARN="${FAMILY}:${PREVIOUS}"
+          fi
+
+          echo "Resolved target: $TARGET_ARN"
+          echo "target=$TARGET_ARN" >> "$GITHUB_OUTPUT"
+          echo "previous=$CURRENT_ARN" >> "$GITHUB_OUTPUT"
+
+      - name: Update the ECS service
+        run: |
+          set -euo pipefail
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "${{ inputs.service }}" \
+            --task-definition "${{ steps.target.outputs.target }}" \
+            --force-new-deployment >/dev/null
+
+          if ! aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "${{ inputs.service }}"; then
+            echo "::error::Rollback target did not stabilise. Restoring ${{ steps.target.outputs.previous }}."
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "${{ inputs.service }}" \
+              --task-definition "${{ steps.target.outputs.previous }}" \
+              --force-new-deployment >/dev/null
+            aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "${{ inputs.service }}" || true
+            exit 1
+          fi
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Rollback — ${{ inputs.service }}"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Previous | \`${{ steps.target.outputs.previous }}\` |"
+            echo "| Target | \`${{ steps.target.outputs.target }}\` |"
+            echo "| Cluster | \`${{ env.ECS_CLUSTER }}\` |"
+            echo "| Result | ${{ job.status }} |"
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -4,6 +4,7 @@ output "alb_dns_name" {
 output "alb_listener_arn" {
   value = aws_lb_listener.http.arn
 }
-output "dashboard_name" {
-  value = aws_cloudwatch_dashboard.main.dashboard_name
+output "alb_arn" {
+  description = "Internal API load balancer, used to attach the monitoring listener."
+  value       = aws_lb.api.arn
 }

@@ -19,6 +19,12 @@ variable "repository_arns" {
   }
 }
 
+variable "existing_policy_arn" {
+  description = "ARN of an existing CI policy to reuse instead of creating the docvault-ci-ecr-push policy. Use this when the policy already exists outside Terraform state."
+  type        = string
+  default     = null
+}
+
 variable "enable_amplify_permissions" {
   description = "Grant the CI identity Amplify Hosting app/branch/deployment/tagging permissions, scoped to apps in this account + region."
   type        = bool

@@ -43,14 +43,15 @@ output "maintenance_instance_id" {
   value       = module.network.maintenance_instance_id
 }
 
-output "cloudwatch_dashboard_name" {
-  description = "CloudWatch dashboard with ECS, API, MySQL and Redis metrics."
-  value       = module.application.dashboard_name
-}
 
 output "alb_dns_name" {
   description = "Internal application load balancer DNS name."
   value       = module.application.alb_dns_name
+}
+
+output "grafana_url" {
+  description = "Private Grafana URL. Open it through an SSM port-forward to the internal ALB on port 3001."
+  value       = "http://${module.application.alb_dns_name}:3001"
 }
 
 output "admin_console_url" {

@@ -25,9 +25,6 @@ variable "database_user" {
 variable "database_endpoint" {
   type = string
 }
-variable "database_identifier" {
-  type = string
-}
 variable "redis_host" {
   type = string
 }
@@ -35,9 +32,6 @@ variable "redis_port" {
   type = number
 }
 variable "document_bucket" {
-  type = string
-}
-variable "document_bucket_arn" {
   type = string
 }
 variable "runtime_secret_arn" {
@@ -60,13 +54,4 @@ variable "task_minimum" {
 }
 variable "task_maximum" {
   type = number
-}
-variable "redis_replication_group_id" {
-  description = "ElastiCache replication group used by the Redis dashboard widgets."
-  type        = string
-}
-variable "alarm_actions" {
-  description = "SNS topic ARNs that receive CloudWatch alarm notifications."
-  type        = list(string)
-  default     = []
 }

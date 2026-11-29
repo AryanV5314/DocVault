@@ -95,7 +95,7 @@ resource "aws_security_group" "endpoints" {
   }
 }
 resource "aws_vpc_endpoint" "interface" {
-  for_each            = toset(["ecr.api", "ecr.dkr", "logs", "secretsmanager", "email-smtp", "ssm", "ec2messages", "ssmmessages"])
+  for_each            = toset(["ecr.api", "ecr.dkr", "secretsmanager", "email-smtp", "ssm", "ec2messages", "ssmmessages"])
   vpc_id              = aws_vpc.main.id
   service_name        = "com.amazonaws.${var.aws_region}.${each.key}"
   vpc_endpoint_type   = "Interface"
@@ -117,24 +117,39 @@ resource "aws_security_group" "alb" {
 resource "aws_security_group" "tasks" {
   name   = "${var.name}-tasks"
   vpc_id = aws_vpc.main.id
-  ingress {
-    from_port       = 8000
-    to_port         = 8000
-    protocol        = "tcp"
-    security_groups = [aws_security_group.alb.id]
-  }
-  egress {
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = [local.cidr]
-  }
-  egress {
-    from_port   = 587
-    to_port     = 587
-    protocol    = "tcp"
-    cidr_blocks = [local.cidr]
-  }
+}
+
+# Keep every rule for the ECS task security group in standalone resources.
+# Mixing inline rules with aws_security_group_rule resources makes Terraform
+# reconcile the inline rules as the complete rule set and remove required
+# standalone rules such as S3 gateway endpoint access. Fargate needs S3 HTTPS
+# to download image layers from ECR when tasks launch in private subnets.
+resource "aws_security_group_rule" "task_alb_api_ingress" {
+  type                     = "ingress"
+  from_port                = 8000
+  to_port                  = 8000
+  protocol                 = "tcp"
+  security_group_id        = aws_security_group.tasks.id
+  source_security_group_id = aws_security_group.alb.id
+  description              = "API services from the internal ALB"
+}
+resource "aws_security_group_rule" "task_https_egress" {
+  type              = "egress"
+  from_port         = 443
+  to_port           = 443
+  protocol          = "tcp"
+  security_group_id = aws_security_group.tasks.id
+  cidr_blocks       = [local.cidr]
+  description       = "HTTPS to private AWS interface endpoints"
+}
+resource "aws_security_group_rule" "task_smtp_egress" {
+  type              = "egress"
+  from_port         = 587
+  to_port           = 587
+  protocol          = "tcp"
+  security_group_id = aws_security_group.tasks.id
+  cidr_blocks       = [local.cidr]
+  description       = "SMTP submission through the SES interface endpoint"
 }
 data "aws_prefix_list" "s3" {
   name = "com.amazonaws.${var.aws_region}.s3"
@@ -293,35 +308,25 @@ resource "aws_security_group_rule" "task_admin_console_ingress" {
   description              = "Admin console static files served by nginx on port 80"
 }
 
-resource "aws_iam_role" "maintenance" {
-  name = "${var.name}-maintenance"
-  assume_role_policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Principal = {
-        Service = "ec2.amazonaws.com"
-      }
-      Action = "sts:AssumeRole"
 
-    }]
-
-  })
-}
-resource "aws_iam_role_policy_attachment" "maintenance" {
-  role       = aws_iam_role.maintenance.name
-  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
-}
-resource "aws_iam_instance_profile" "maintenance" {
+# IAM is deliberately not managed by Terraform. The account this stack runs in
+# already has (or creates out of band) the stack's roles, and Terraform started
+# failing on `EntityAlreadyExists` when it tried to create them again. The roles
+# and the instance profile are created once by iac/iam/bootstrap.sh, and
+# Terraform only looks them up by their fixed names.
+data "aws_iam_role" "maintenance" {
   name = "${var.name}-maintenance"
-  role = aws_iam_role.maintenance.name
 }
+data "aws_iam_instance_profile" "maintenance" {
+  name = "${var.name}-maintenance"
+}
+
 resource "aws_instance" "maintenance" {
   ami                         = data.aws_ami.amazon_linux.id
   instance_type               = "t3.micro"
   subnet_id                   = aws_subnet.private[0].id
   vpc_security_group_ids      = [aws_security_group.maintenance.id]
-  iam_instance_profile        = aws_iam_instance_profile.maintenance.name
+  iam_instance_profile        = data.aws_iam_instance_profile.maintenance.name
   associate_public_ip_address = false
   metadata_options {
     http_endpoint = "enabled"

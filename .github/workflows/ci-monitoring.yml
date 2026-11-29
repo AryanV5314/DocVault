@@ -1,0 +1,194 @@
+name: DocVault CI — monitoring
+
+# Builds and publishes the two monitoring images and rolls out the
+# `monitoring` ECS service. Terraform creates the repositories, the service and
+# the private Grafana listener; this workflow owns the images.
+#
+# Metrics come from the APIs' existing /metrics endpoints. There is no
+# CloudWatch in this stack, so this is the only monitoring pipeline.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'monitoring/**'
+      - '.github/workflows/ci-monitoring.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'monitoring/**'
+      - '.github/workflows/ci-monitoring.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-monitoring-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+jobs:
+  build:
+    name: Build and push ${{ matrix.image }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: prometheus
+            context: monitoring/prometheus
+          - image: grafana
+            context: monitoring/grafana
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute the image tag
+        id: image
+        run: echo "tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        if: github.event_name != 'pull_request'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: github.event_name != 'pull_request'
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build image
+        env:
+          CONTEXT: ${{ matrix.context }}
+          IMAGE: docvault-${{ matrix.image }}:${{ steps.image.outputs.tag }}
+        run: docker build --pull --tag "$IMAGE" "$CONTEXT"
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ matrix.image }}
+          TAG: ${{ steps.image.outputs.tag }}
+          LOCAL_IMAGE: docvault-${{ matrix.image }}:${{ steps.image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          docker tag "$LOCAL_IMAGE" "$REGISTRY/$REPOSITORY:$TAG"
+          docker tag "$LOCAL_IMAGE" "$REGISTRY/$REPOSITORY:latest"
+          docker push "$REGISTRY/$REPOSITORY:$TAG"
+          docker push "$REGISTRY/$REPOSITORY:latest"
+          echo "Pushed $REPOSITORY:$TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy monitoring (pinned revision)
+    needs: [build]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+      ECS_SERVICE: monitoring
+      ECR_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compute the image tag
+        id: image
+        run: echo "tag=sha-$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy
+        env:
+          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          set -euo pipefail
+
+          SERVICE_STATUS=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].status' --output text 2>/dev/null || true)
+          if [ "$SERVICE_STATUS" != "ACTIVE" ]; then
+            echo "::warning::$ECS_SERVICE is not provisioned yet; images published, rollout skipped. Run IaC Deploy first."
+            exit 0
+          fi
+
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          REGISTRY="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com"
+          PREVIOUS=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' --output text)
+          FAMILY=$(aws ecs describe-task-definition \
+            --task-definition "$PREVIOUS" \
+            --query 'taskDefinition.family' --output text)
+
+          aws ecs describe-task-definition \
+            --task-definition "$FAMILY" \
+            --query 'taskDefinition' --output json > taskdef.json
+
+          REGISTRY="$REGISTRY" PREFIX="$ECR_PREFIX" TAG="$IMAGE_TAG" python3 - <<'PY'
+          import json
+          import os
+
+          with open("taskdef.json", encoding="utf-8") as handle:
+              definition = json.load(handle)
+
+          for key in (
+              "taskDefinitionArn",
+              "revision",
+              "status",
+              "requiresAttributes",
+              "compatibilities",
+              "registeredAt",
+              "registeredBy",
+              "deregisteredAt",
+          ):
+              definition.pop(key, None)
+
+          images = {
+              "prometheus": f"{os.environ['REGISTRY']}/{os.environ['PREFIX']}-prometheus:{os.environ['TAG']}",
+              "grafana": f"{os.environ['REGISTRY']}/{os.environ['PREFIX']}-grafana:{os.environ['TAG']}",
+          }
+          for container in definition.get("containerDefinitions", []):
+              if container["name"] in images:
+                  container["image"] = images[container["name"]]
+
+          with open("taskdef-pinned.json", "w", encoding="utf-8") as handle:
+              json.dump(definition, handle)
+          PY
+
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://taskdef-pinned.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$NEW_ARN" \
+            --force-new-deployment >/dev/null
+
+          if aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
+            echo "### monitoring deployed ($IMAGE_TAG)" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::monitoring did not stabilise; restoring ${PREVIOUS}."
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "$ECS_SERVICE" \
+              --task-definition "$PREVIOUS" \
+              --force-new-deployment >/dev/null
+            aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" || true
+            exit 1
+          fi

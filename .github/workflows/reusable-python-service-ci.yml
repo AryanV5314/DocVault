@@ -69,6 +69,11 @@ on:
         required: false
         default: true
         type: boolean
+      deploy:
+        description: Update the ECS service after pushing (false for release builds)
+        required: false
+        default: true
+        type: boolean
     secrets:
       AWS_ACCESS_KEY_ID:
         required: false
@@ -77,6 +82,12 @@ on:
 
 permissions:
   contents: read
+
+# One rollout per service at a time. A second push waits instead of racing
+# two task-definition revisions against the same ECS service.
+concurrency:
+  group: deploy-${{ inputs.image_name }}
+  cancel-in-progress: false
 
 env:
   APP_ENV: test
@@ -361,6 +372,103 @@ jobs:
             docker push "${ECR_REGISTRY}/${ECR_REPOSITORY}:latest"
           fi
           echo "Pushed ${VERSION_TAG} (rollback tag) and ${SHA_TAG} to ${ECR_REPOSITORY}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Deploy image to ECS (pinned revision)
+        if: inputs.deploy && inputs.push_to_ecr && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+        env:
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+          ECS_SERVICE: ${{ inputs.image_name }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ inputs.image_name }}
+          IMAGE_TAG: ${{ steps.version.outputs.sha_tag }}
+          AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+        run: |
+          set -euo pipefail
+
+          SERVICE_STATUS=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].status' \
+            --output text 2>/dev/null || true)
+          if [ "$SERVICE_STATUS" != "ACTIVE" ]; then
+            echo "Image published. ECS service ${ECS_SERVICE} is not provisioned yet; deployment skipped." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          IMAGE="${ACCOUNT_ID}.dkr.ecr.${AWS_REGION}.amazonaws.com/${ECR_REPOSITORY}:${IMAGE_TAG}"
+          PREVIOUS=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+          FAMILY=$(aws ecs describe-task-definition \
+            --task-definition "$PREVIOUS" \
+            --query 'taskDefinition.family' --output text)
+
+          echo "Deploying $IMAGE"
+          echo "Previous task definition: $PREVIOUS"
+
+          # Clone the newest Terraform revision (so env/secret changes applied
+          # by Terraform are picked up), then pin the exact commit image. The
+          # image tag never moves, so a rollback to an older revision is real.
+          aws ecs describe-task-definition \
+            --task-definition "$FAMILY" \
+            --query 'taskDefinition' --output json > taskdef.json
+
+          IMAGE="$IMAGE" python3 - <<'PY'
+          import json
+          import os
+
+          with open("taskdef.json", encoding="utf-8") as handle:
+              definition = json.load(handle)
+          for key in (
+              "taskDefinitionArn",
+              "revision",
+              "status",
+              "requiresAttributes",
+              "compatibilities",
+              "registeredAt",
+              "registeredBy",
+              "deregisteredAt",
+          ):
+              definition.pop(key, None)
+          for container in definition.get("containerDefinitions", []):
+              container["image"] = os.environ["IMAGE"]
+          with open("taskdef-pinned.json", "w", encoding="utf-8") as handle:
+              json.dump(definition, handle)
+          PY
+
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json file://taskdef-pinned.json \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$NEW_ARN" \
+            --force-new-deployment >/dev/null
+
+          if aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"; then
+            LIVE=$(aws ecs describe-services \
+              --cluster "$ECS_CLUSTER" \
+              --services "$ECS_SERVICE" \
+              --query 'services[0].taskDefinition' --output text)
+            if [ "$LIVE" != "$NEW_ARN" ]; then
+              echo "::error::ECS stabilised on ${LIVE}, not the new revision ${NEW_ARN}. The circuit breaker rolled back."
+              exit 1
+            fi
+            echo "Deployed ${ECS_SERVICE} (${IMAGE_TAG}) to ${ECS_CLUSTER}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::Deployment of ${ECS_SERVICE} did not stabilise; rolling back to ${PREVIOUS}."
+            aws ecs update-service \
+              --cluster "$ECS_CLUSTER" \
+              --service "$ECS_SERVICE" \
+              --task-definition "$PREVIOUS" \
+              --force-new-deployment >/dev/null
+            aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" || true
+            echo "Rolled back ${ECS_SERVICE} to ${PREVIOUS}." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
   ci-gate:
     name: CI Gate
