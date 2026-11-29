@@ -65,7 +65,8 @@ export default function SettingsProfile() {
         job_title: profile.title,
       })
       if (pendingBlob) {
-        await authApi.uploadAvatar(pendingBlob, 'avatar.jpg')
+        const extension = (pendingBlob.type || '').includes('png') ? 'png' : 'jpg'
+        await authApi.uploadAvatar(pendingBlob, `avatar.${extension}`)
       }
       await refresh()
       setPendingBlob(null)

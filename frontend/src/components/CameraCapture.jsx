@@ -88,10 +88,8 @@ export default function CameraCapture({ onClose, onCapture }) {
     canvas.height = video.videoHeight
     const ctx = canvas.getContext('2d')
     if (!ctx) return
-    if (facing === 'user' && window.matchMedia?.('(pointer: fine)').matches) {
-      ctx.translate(canvas.width, 0)
-      ctx.scale(-1, 1)
-    }
+    // The captured file must stay un-mirrored; only the live video preview
+    // is mirrored for a natural selfie view.
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height)
     canvas.toBlob(
       (blob) => {
@@ -105,7 +103,7 @@ export default function CameraCapture({ onClose, onCapture }) {
       'image/jpeg',
       0.92,
     )
-  }, [facing, onCapture, stop])
+  }, [onCapture, stop])
 
   return (
     <div className="modal-overlay" onMouseDown={onClose}>
@@ -134,7 +132,14 @@ export default function CameraCapture({ onClose, onCapture }) {
         )}
 
         <div className="camera-stage">
-          <video ref={videoRef} playsInline muted autoPlay aria-label="Camera preview" />
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            autoPlay
+            aria-label="Camera preview"
+            style={{ transform: facing === 'user' ? 'scaleX(-1)' : 'none' }}
+          />
           {busy && <span className="camera-status">Starting camera…</span>}
         </div>
 
