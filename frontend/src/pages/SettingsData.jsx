@@ -1,8 +1,32 @@
+import { useState } from 'react'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
+import { securityApi } from '../lib/authApi'
 
 export default function SettingsData() {
   const { notify } = useUI()
+  const [exporting, setExporting] = useState(false)
+
+  async function exportCsv() {
+    if (exporting) return
+    setExporting(true)
+    try {
+      const { blob, filename } = await securityApi.exportAudit()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+      notify('Audit history exported')
+    } catch (err) {
+      notify(err?.message || 'Could not export your audit history.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   return (
     <SettingsLayout
@@ -34,7 +58,9 @@ export default function SettingsData() {
             <strong>Activity &amp; audit history</strong>
             <p>Your recent account activity and document access history · CSV</p>
           </div>
-          <button className="btn btn-white btn-sm" onClick={() => notify('Audit history exported')}>Export CSV</button>
+          <button className="btn btn-white btn-sm" onClick={exportCsv} disabled={exporting}>
+            {exporting ? 'Exporting…' : 'Export CSV'}
+          </button>
         </div>
         <div className="settings-alert soft">
           <span>Exports are prepared securely and a download link is sent to your verified email address.</span>
