@@ -1,18 +1,27 @@
 import { useState } from 'react'
 import SettingsLayout from '../components/SettingsLayout'
 import { useUI } from '../ui'
+import { LANGUAGES, useLanguage } from '../lib/i18n'
 
 export default function SettingsLanguage() {
   const { notify } = useUI()
+  const { language, setLanguage } = useLanguage()
   const [prefs, setPrefs] = useState({
-    language: 'English (India)',
+    language,
     region: 'India',
     timezone: '(UTC +05:30) Chennai, Kolkata, Mumbai, New Delhi',
     format: 'DD MMM YYYY · 03 Nov 2026',
     week: 'Monday',
   })
 
-  const set = (key) => (e) => setPrefs((p) => ({ ...p, [key]: e.target.value }))
+  const set = (key) => (e) => {
+    const value = e.target.value
+    setPrefs((p) => ({ ...p, [key]: value }))
+    if (key === 'language') {
+      setLanguage(value)
+      notify(`Language set to ${value}`)
+    }
+  }
 
   return (
     <SettingsLayout
@@ -29,10 +38,9 @@ export default function SettingsLanguage() {
             <label className="field">
               <span>Display language</span>
               <select value={prefs.language} onChange={set('language')}>
-                <option>English (India)</option>
-                <option>English (UK)</option>
-                <option>हिन्दी</option>
-                <option>ગુજરાતી</option>
+                {LANGUAGES.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
               </select>
               <small>Language for menus, buttons and system messages.</small>
             </label>
