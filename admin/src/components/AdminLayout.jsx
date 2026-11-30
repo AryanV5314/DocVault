@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../auth'
+import ThemeToggle from './ThemeToggle'
 import { adminApi } from '../lib/api'
 import { formatCount } from '../lib/format'
 
@@ -143,6 +144,7 @@ export default function AdminLayout({ title, subtitle, actions, children }) {
           </button>
           <span className="admin-topbar-label">PLATFORM ADMINISTRATION</span>
           <div className="topbar-actions">
+            <ThemeToggle />
             <a
               href={PUBLIC_APP_URL}
               target="_blank"

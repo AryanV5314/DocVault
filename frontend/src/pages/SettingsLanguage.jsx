@@ -5,7 +5,7 @@ import { LANGUAGES, useLanguage } from '../lib/i18n'
 
 export default function SettingsLanguage() {
   const { notify } = useUI()
-  const { language, setLanguage } = useLanguage()
+  const { language, setLanguage, setPreviewLanguage } = useLanguage()
   const [prefs, setPrefs] = useState({
     language,
     region: 'India',
@@ -18,9 +18,14 @@ export default function SettingsLanguage() {
     const value = e.target.value
     setPrefs((p) => ({ ...p, [key]: value }))
     if (key === 'language') {
-      setLanguage(value)
-      notify(`Language set to ${value}`)
+      setPreviewLanguage(value)
+      notify(`Previewing ${value} — save to keep it`)
     }
+  }
+
+  function save() {
+    setLanguage(prefs.language)
+    notify('Regional preferences saved')
   }
 
   return (
@@ -81,7 +86,7 @@ export default function SettingsLanguage() {
         </div>
         <div className="settings-action-bar">
           <span>Preview: 03 Nov 2026 · 1:30 PM IST</span>
-          <button className="btn btn-primary" onClick={() => notify('Regional preferences saved')}>Save preferences</button>
+          <button className="btn btn-primary" onClick={save}>Save preferences</button>
         </div>
       </section>
     </SettingsLayout>

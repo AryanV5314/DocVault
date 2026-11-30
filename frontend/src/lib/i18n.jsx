@@ -286,6 +286,9 @@ function readLanguage() {
 
 export function LanguageProvider({ children }) {
   const [language, setLanguageState] = useState(readLanguage)
+  // A selected language is previewed live but is not persisted until Save.
+  const [preview, setPreview] = useState(null)
+  const activeLanguage = preview || language
   const records = useMemo(() => ({ text: new WeakMap(), attrs: new WeakMap() }), [])
 
   const applyTo = useCallback(
@@ -304,7 +307,7 @@ export function LanguageProvider({ children }) {
           }
           const previous = store[name]
           const source = previous && previous.rendered === value ? previous.source : value
-          const rendered = translateText(source, language)
+          const rendered = translateText(source, activeLanguage)
           if (previous?.rendered === rendered) continue
           store[name] = { source, rendered }
           if (rendered !== value) element.setAttribute(name, rendered)
@@ -313,18 +316,21 @@ export function LanguageProvider({ children }) {
           if (child.nodeType !== Node.TEXT_NODE || !child.nodeValue?.trim()) continue
           const previous = records.text.get(child)
           const source = previous && previous.rendered === child.nodeValue ? previous.source : child.nodeValue
-          const rendered = translateText(source, language)
+          const rendered = translateText(source, activeLanguage)
           if (previous?.rendered === rendered) continue
           records.text.set(child, { source, rendered })
           if (rendered !== child.nodeValue) child.nodeValue = rendered
         }
       }
     },
-    [language, records],
+    [activeLanguage, records],
   )
 
   useEffect(() => {
-    document.documentElement.lang = LANGUAGE_CODES[language] || 'en'
+    document.documentElement.lang = LANGUAGE_CODES[activeLanguage] || 'en'
+  }, [activeLanguage])
+
+  useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, language)
     } catch {
@@ -341,12 +347,26 @@ export function LanguageProvider({ children }) {
   }, [applyTo])
 
   const setLanguage = useCallback((value) => {
-    if (LANGUAGES.includes(value)) setLanguageState(value)
+    if (LANGUAGES.includes(value)) {
+      setLanguageState(value)
+      setPreview(null)
+    }
   }, [])
 
-  const t = useCallback((text) => translateText(text, language), [language])
+  const setPreviewLanguage = useCallback(
+    (value) => {
+      if (!LANGUAGES.includes(value)) return
+      setPreview(value === language ? null : value)
+    },
+    [language],
+  )
 
-  const value = useMemo(() => ({ language, setLanguage, t }), [language, setLanguage, t])
+  const t = useCallback((text) => translateText(text, activeLanguage), [activeLanguage])
+
+  const value = useMemo(
+    () => ({ language, activeLanguage, preview, setLanguage, setPreviewLanguage, t }),
+    [language, activeLanguage, preview, setLanguage, setPreviewLanguage, t],
+  )
   return <LanguageContext.Provider value={value}>{children}</LanguageContext.Provider>
 }
 

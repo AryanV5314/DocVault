@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider, useAuth } from './auth'
 import { UIProvider, useUI } from './ui'
+import { ThemeProvider } from './lib/theme'
 import Toast from './components/Toast'
 import Admin from './pages/Admin'
 import AdminLogin from './pages/AdminLogin'
@@ -80,26 +81,28 @@ function Protected({ permission, children }) {
 
 export default function App() {
   return (
-    <UIProvider>
-      <AuthProvider>
-        <ScrollTop />
-        <Routes>
-          <Route path="/" element={<Navigate to="/admin" replace />} />
-          <Route path="/admin/login" element={<AdminLogin />} />
-          <Route path="/admin" element={<Protected permission="overview.view"><Admin /></Protected>} />
-          <Route path="/admin/content" element={<Protected permission="content.manage"><AdminContent /></Protected>} />
-          <Route path="/admin/users" element={<Protected permission="users.manage"><AdminUsers /></Protected>} />
-          <Route path="/admin/contact" element={<Protected permission="contact.manage"><AdminContact /></Protected>} />
-          <Route path="/admin/storage" element={<Protected permission="storage.manage"><AdminStorage /></Protected>} />
-          <Route path="/admin/system-health" element={<Protected permission="system.operate"><AdminSystemHealth /></Protected>} />
-          <Route path="/admin/billing" element={<Protected permission="billing.manage"><AdminBilling /></Protected>} />
-          <Route path="/admin/audit" element={<Protected permission="audit.view"><AdminAudit /></Protected>} />
-          <Route path="/admin/access" element={<Protected permission="access.manage"><AdminAccess /></Protected>} />
-          <Route path="/admin/settings" element={<Protected permission="settings.manage"><AdminSettings /></Protected>} />
-          <Route path="*" element={<Navigate to="/admin" replace />} />
-        </Routes>
-        <GlobalToast />
-      </AuthProvider>
-    </UIProvider>
+    <ThemeProvider>
+      <UIProvider>
+        <AuthProvider>
+          <ScrollTop />
+          <Routes>
+            <Route path="/" element={<Navigate to="/admin" replace />} />
+            <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin" element={<Protected permission="overview.view"><Admin /></Protected>} />
+            <Route path="/admin/content" element={<Protected permission="content.manage"><AdminContent /></Protected>} />
+            <Route path="/admin/users" element={<Protected permission="users.manage"><AdminUsers /></Protected>} />
+            <Route path="/admin/contact" element={<Protected permission="contact.manage"><AdminContact /></Protected>} />
+            <Route path="/admin/storage" element={<Protected permission="storage.manage"><AdminStorage /></Protected>} />
+            <Route path="/admin/system-health" element={<Protected permission="system.operate"><AdminSystemHealth /></Protected>} />
+            <Route path="/admin/billing" element={<Protected permission="billing.manage"><AdminBilling /></Protected>} />
+            <Route path="/admin/audit" element={<Protected permission="audit.view"><AdminAudit /></Protected>} />
+            <Route path="/admin/access" element={<Protected permission="access.manage"><AdminAccess /></Protected>} />
+            <Route path="/admin/settings" element={<Protected permission="settings.manage"><AdminSettings /></Protected>} />
+            <Route path="*" element={<Navigate to="/admin" replace />} />
+          </Routes>
+          <GlobalToast />
+        </AuthProvider>
+      </UIProvider>
+    </ThemeProvider>
   )
 }
