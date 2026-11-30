@@ -58,7 +58,7 @@ export default function SettingsAccount() {
 
   return (
     <SettingsLayout
-      title="Account & security"
+      title="Account & Security"
       subtitle="Protect your DocVault account and manage how you sign in."
       crumb="ACCOUNT"
     >

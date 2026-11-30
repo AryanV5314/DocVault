@@ -145,7 +145,7 @@ export default function SettingsStorage() {
 
   return (
     <SettingsLayout
-      title="Storage & usage"
+      title="Storage & Usage"
       subtitle={`Your ${summary?.plan_name || 'Free'} plan includes ${usageSize(limit)} of storage. See what is using space and manage older files.`}
       crumb="STORAGE"
     >

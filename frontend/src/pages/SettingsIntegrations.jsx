@@ -12,7 +12,7 @@ const email = 'aryan.k7m2q@in.docvault.app'
 export default function SettingsIntegrations() {
   return (
     <SettingsLayout
-      title="Connected apps"
+      title="Connected Apps"
       subtitle="Import, sync and send documents between DocVault and your favourite tools."
       crumb="INTEGRATIONS"
     >

@@ -14,7 +14,7 @@ const webhooks = [
 export default function SettingsApiKeys() {
   return (
     <SettingsLayout
-      title="Developer settings"
+      title="Developer Settings"
       subtitle="Use API keys to access DocVault programmatically and webhooks to receive event updates."
       crumb="API KEYS & WEBHOOKS"
     >

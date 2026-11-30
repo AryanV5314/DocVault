@@ -6,7 +6,7 @@ export default function SettingsData() {
 
   return (
     <SettingsLayout
-      title="Your data & privacy"
+      title="Your Data & Privacy"
       subtitle="You are in control of your information. Export a copy before making permanent changes."
       crumb="EXPORT & DELETE DATA"
     >

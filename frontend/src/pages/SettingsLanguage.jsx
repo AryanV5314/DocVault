@@ -16,7 +16,7 @@ export default function SettingsLanguage() {
 
   return (
     <SettingsLayout
-      title="Language & region"
+      title="Language & Region"
       subtitle="Choose how dates, times and numbers are displayed throughout DocVault."
       crumb="LANGUAGE"
     >

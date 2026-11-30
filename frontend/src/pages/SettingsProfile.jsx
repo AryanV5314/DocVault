@@ -108,7 +108,7 @@ export default function SettingsProfile() {
 
   return (
     <SettingsLayout
-      title="Your profile"
+      title="Your Profile"
       subtitle="Keep your account details up to date so your team knows who they are working with."
       crumb="PROFILE"
     >

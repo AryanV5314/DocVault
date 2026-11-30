@@ -66,7 +66,7 @@ export default function Billing() {
 
   return (
     <SettingsLayout
-      title="Billing & plan"
+      title="Billing & Plan"
       subtitle="You are on the Free plan. Upgrade when you need more space or a team."
       crumb="BILLING & PLAN"
     >
