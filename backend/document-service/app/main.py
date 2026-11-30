@@ -23,6 +23,7 @@ from shared.database import engine, get_db
 from . import storage
 from .migrations import ensure_schema
 from .reminders import run_once as run_expiry_reminders
+from .routers.account_deletion import router as account_deletion_router
 from .routers.comments import router as comments_router
 from .routers.documents import router as documents_router
 from .routers.editing import public_router as public_editing_router
@@ -124,6 +125,7 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+app.include_router(account_deletion_router)
 app.include_router(versions_router)
 app.include_router(shares_router)
 app.include_router(public_shares_router)

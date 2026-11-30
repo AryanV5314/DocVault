@@ -69,6 +69,10 @@ export const authApi = {
   login: (data) => request('/api/auth/login', { method: 'POST', body: data }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   me: () => request('/api/auth/me'),
+  deleteAccount: (confirmation) =>
+    request('/api/account', { method: 'DELETE', body: { confirmation } }),
+  verifyAccountPassword: (confirmation) =>
+    request('/api/account/verify-password', { method: 'POST', body: { confirmation } }),
   updateProfile: (data) => request('/api/auth/me', { method: 'PATCH', body: data }),
   removeAvatar: () => request('/api/auth/me/avatar', { method: 'DELETE' }),
   /** Multipart avatar upload; XHR keeps the same-origin cookie + CSRF header. */

@@ -16,6 +16,7 @@ export default defineConfig({
       '/api/security': 'http://localhost:8003',
       '/api/notifications': 'http://localhost:8003',
       '/api/documents': 'http://localhost:8004',
+      '/api/account': 'http://localhost:8004',
       '/api/shares': 'http://localhost:8004',
       '/api/public': 'http://localhost:8004',
     },

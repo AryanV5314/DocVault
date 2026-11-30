@@ -239,6 +239,7 @@ services:
       UVICORN_WORKERS: ${UVICORN_WORKERS:-1}
     volumes:
       - document_data:/srv/storage
+      - avatar_data:/srv/avatars
     ports:
       - "127.0.0.1:${DOCUMENT_API_PORT:-8004}:8000"
     healthcheck: *backend-healthcheck

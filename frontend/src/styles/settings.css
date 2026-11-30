@@ -395,6 +395,91 @@
   gap: 6px;
 }
 
+.delete-dialog {
+  width: min(520px, 100%);
+}
+
+.delete-dialog-body {
+  padding: 16px 0 6px;
+}
+
+.delete-dialog-body p {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-soft);
+  margin: 0 0 14px;
+}
+
+.password-field {
+  position: relative;
+  display: block;
+}
+
+.password-field input {
+  padding-right: 38px;
+}
+
+.password-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+}
+
+.password-eye:hover {
+  color: var(--ink);
+  background: var(--s-2);
+}
+
+.password-check {
+  display: block;
+  font-size: 10px;
+  margin-top: 6px;
+}
+
+.delete-dialog .btn-danger {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.delete-dialog .btn-danger.glow {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 3px var(--accent-soft), 0 0 18px var(--accent);
+  animation: delete-glow 1.6s ease-in-out infinite;
+}
+
+@keyframes delete-glow {
+  0%, 100% {
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 0 12px var(--accent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px var(--accent-soft), 0 0 24px var(--accent);
+  }
+}
+
+.delete-dialog .btn-danger:hover {
+  filter: brightness(0.94);
+}
+
+.delete-dialog .btn-danger:disabled {
+  background: var(--s-3);
+  border-color: var(--s-3);
+  color: var(--muted);
+  cursor: not-allowed;
+}
+
 .crop-save-note {
   margin: 0;
   width: 100%;

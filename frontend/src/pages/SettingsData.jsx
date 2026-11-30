@@ -1,11 +1,17 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import SettingsLayout from '../components/SettingsLayout'
+import DeleteAccountDialog from '../components/DeleteAccountDialog'
 import { useUI } from '../ui'
-import { securityApi } from '../lib/authApi'
+import { useSession } from '../lib/session'
+import { authApi, securityApi } from '../lib/authApi'
 
 export default function SettingsData() {
   const { notify } = useUI()
+  const navigate = useNavigate()
+  const { setUser } = useSession()
   const [exporting, setExporting] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
 
   async function exportCsv() {
     if (exporting) return
@@ -26,6 +32,19 @@ export default function SettingsData() {
     } finally {
       setExporting(false)
     }
+  }
+
+  async function permanentlyDelete(confirmation) {
+    await authApi.deleteAccount(confirmation)
+    setUser(null)
+    try {
+      localStorage.clear()
+    } catch {
+      /* storage may be unavailable */
+    }
+    setDeleteOpen(false)
+    notify('Your account has been deleted.')
+    navigate('/login', { replace: true })
   }
 
   return (
@@ -85,11 +104,19 @@ export default function SettingsData() {
         </div>
         <div className="settings-action-bar">
           <span>This removes your account after a 30-day recovery period.</span>
-          <button className="btn btn-white btn-sm danger-outline" onClick={() => notify('Account deletion requires confirmation')}>
+          <button className="btn btn-white btn-sm danger-outline" onClick={() => setDeleteOpen(true)}>
             Delete my account
           </button>
         </div>
       </section>
+
+      {deleteOpen && (
+        <DeleteAccountDialog
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={permanentlyDelete}
+          notify={notify}
+        />
+      )}
     </SettingsLayout>
   )
 }
