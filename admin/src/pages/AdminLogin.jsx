@@ -47,7 +47,7 @@ export default function AdminLogin() {
 
         <div className="admin-login-heading">
           <span className="admin-login-icon"><ShieldCheck size={20} /></span>
-          <h1>Administrator sign in</h1>
+          <h1>Administrator Sign In</h1>
           <p>Use your DocVault administrator account. Access after sign-in depends on your role.</p>
         </div>
 
