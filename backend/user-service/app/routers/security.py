@@ -16,7 +16,7 @@ import io
 from datetime import date, datetime, time, timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.orm import Session
 
@@ -26,9 +26,9 @@ from ..auth_schemas import (
     SecurityOverviewOut,
     SecuritySettingsUpdateIn,
 )
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
-    AuditEvent,
     AuthOtp,
     Session as UserSession,
     UserSecuritySettings,
@@ -79,15 +79,28 @@ _AUDIT_CATEGORIES = {
 
 
 def _audit(
-    db: Session, *, user_id: int, action: str, outcome: str = "success"
+    db: Session,
+    *,
+    user_id: int,
+    action: str,
+    outcome: str = "success",
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
 ) -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action[:100],
-            outcome=outcome,
-            occurred_at=utcnow(),
-        )
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        status=outcome,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
@@ -151,6 +164,7 @@ def overview(
 @router.patch("/settings", response_model=SecurityOverviewOut)
 def update_settings(
     payload: SecuritySettingsUpdateIn,
+    request: Request,
     context: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db),
 ) -> SecurityOverviewOut:
@@ -168,6 +182,10 @@ def update_settings(
                 db,
                 user_id=user_id,
                 action="security.two_factor_enabled" if enabled else "security.two_factor_disabled",
+                request=request,
+                target_type="user",
+                target_id=str(user.public_id),
+                target_label=user.name,
             )
             if not enabled:
                 # A code issued for the old setting must not be usable later.
@@ -190,7 +208,16 @@ def update_settings(
             setattr(row, field, changes[field])
 
     row.updated_at = utcnow()
-    _audit(db, user_id=user_id, action="security.settings_updated")
+    _audit(
+        db,
+        user_id=user_id,
+        action="security.settings_updated",
+        request=request,
+        target_type="user",
+        target_id=str(user.public_id),
+        target_label=user.name,
+        metadata={"fields": sorted(changes)},
+    )
     db.commit()
     db.refresh(user)
     return _overview(db, context)
@@ -292,6 +319,7 @@ def audit_log(
 
 @router.get("/audit/export")
 def export_audit_log(
+    request: Request,
     category: str = Query(default="all", max_length=20),
     from_date: date | None = Query(default=None),
     to_date: date | None = Query(default=None),
@@ -327,7 +355,14 @@ def export_audit_log(
     settings_row.last_audit_export_at = utcnow()
     settings_row.last_audit_export_count = total
     settings_row.updated_at = utcnow()
-    _audit(db, user_id=user_id, action="security.audit_exported")
+    _audit(
+        db,
+        user_id=user_id,
+        action="security.audit_exported",
+        request=request,
+        target_type="audit",
+        metadata={"count": total},
+    )
     db.commit()
 
     label = f"docvault-audit-{utcnow().strftime('%Y%m%d')}.csv"

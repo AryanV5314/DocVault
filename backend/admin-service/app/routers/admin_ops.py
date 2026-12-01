@@ -9,10 +9,11 @@ import time as clock
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.health import THRESHOLDS, status_from_latency, worst_status
@@ -86,6 +87,7 @@ settings_router = APIRouter(
 )
 
 AuditCategory = Literal["all", "auth", "admin", "document", "billing", "other"]
+AuditSort = Literal["occurred_at", "id", "action", "actor", "outcome"]
 
 
 def _action_category(action: str) -> str:
@@ -113,7 +115,18 @@ def _pct_delta(current: float, previous: float) -> float | None:
     return round((current - previous) / previous * 100, 1)
 
 
-def _audit_filters(stmt, *, q: str | None, category: AuditCategory, outcome: str | None):
+def _audit_filters(
+    stmt,
+    *,
+    q: str | None,
+    category: AuditCategory,
+    outcome: str | None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user_id: int | None = None,
+    action: str | None = None,
+    after_id: int | None = None,
+):
     if q:
         pattern = f"%{q.strip()}%"
         stmt = stmt.where(
@@ -121,8 +134,21 @@ def _audit_filters(stmt, *, q: str | None, category: AuditCategory, outcome: str
                 AuditEvent.action.ilike(pattern),
                 User.name.ilike(pattern),
                 User.email.ilike(pattern),
+                AuditEvent.target_label.ilike(pattern),
+                AuditEvent.target_id.ilike(pattern),
+                AuditEvent.ip.ilike(pattern),
             )
         )
+    if date_from:
+        stmt = stmt.where(AuditEvent.occurred_at >= datetime.combine(date_from, time.min))
+    if date_to:
+        stmt = stmt.where(AuditEvent.occurred_at <= datetime.combine(date_to, time.max))
+    if user_id:
+        stmt = stmt.where(AuditEvent.user_id == user_id)
+    if action:
+        stmt = stmt.where(AuditEvent.action.ilike(f"%{action.strip()}%"))
+    if after_id:
+        stmt = stmt.where(AuditEvent.id > after_id)
     if category != "all":
         prefix = {
             "auth": "auth.%",
@@ -146,6 +172,9 @@ def _audit_filters(stmt, *, q: str | None, category: AuditCategory, outcome: str
 
 def _audit_event(row: tuple[AuditEvent, User | None]) -> AdminAuditEventOut:
     event, user = row
+    detail = " · ".join(
+        part for part in (event.target_label, event.ip) if part
+    ) or None
     return AdminAuditEventOut(
         id=int(event.id),
         occurred_at=event.occurred_at,
@@ -155,6 +184,12 @@ def _audit_event(row: tuple[AuditEvent, User | None]) -> AdminAuditEventOut:
         action=event.action,
         category=_action_category(event.action),
         outcome=event.outcome,
+        target_type=event.target_type,
+        target_id=event.target_id,
+        target_label=event.target_label,
+        ip=event.ip,
+        user_agent=event.user_agent,
+        detail=detail,
     )
 
 
@@ -163,15 +198,42 @@ def list_audit(
     q: str | None = Query(default=None, max_length=190),
     category: AuditCategory = "all",
     outcome: str | None = Query(default=None, max_length=20),
+    status: str | None = Query(default=None, max_length=20),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user_id: int | None = Query(default=None, ge=1),
+    action: str | None = Query(default=None, max_length=100),
+    after_id: int | None = Query(default=None, ge=0),
+    sort_by: AuditSort = "occurred_at",
+    sort_order: Literal["asc", "desc"] = "desc",
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> AdminAuditList:
     base = select(AuditEvent, User).outerjoin(User, User.id == AuditEvent.user_id)
-    filtered = _audit_filters(base, q=q, category=category, outcome=outcome)
+    filtered = _audit_filters(
+        base,
+        q=q,
+        category=category,
+        outcome=outcome or status,
+        date_from=date_from,
+        date_to=date_to,
+        user_id=user_id,
+        action=action,
+        after_id=after_id,
+    )
     total = int(db.scalar(select(func.count()).select_from(filtered.subquery())) or 0)
+    sort_columns = {
+        "occurred_at": AuditEvent.occurred_at,
+        "id": AuditEvent.id,
+        "action": AuditEvent.action,
+        "actor": User.name,
+        "outcome": AuditEvent.outcome,
+    }
+    column = sort_columns[sort_by]
+    ordering = column.asc() if sort_order == "asc" else column.desc()
     rows = db.execute(
-        filtered.order_by(AuditEvent.occurred_at.desc(), AuditEvent.id.desc())
+        filtered.order_by(ordering, AuditEvent.id.desc())
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
@@ -225,21 +287,62 @@ def list_audit(
     )
 
 
+def _csv_cell(value) -> str:
+    """Escape spreadsheet formula injection without changing normal values."""
+    text = "" if value is None else str(value)
+    if text.lstrip()[:1] in ("=", "+", "-", "@"):
+        return "'" + text
+    return text
+
+
 @audit_router.get("/export")
 def export_audit(
+    request: Request,
     q: str | None = Query(default=None, max_length=190),
     category: AuditCategory = "all",
     outcome: str | None = Query(default=None, max_length=20),
+    status: str | None = Query(default=None, max_length=20),
+    date_from: date | None = None,
+    date_to: date | None = None,
+    user_id: int | None = Query(default=None, ge=1),
+    action: str | None = Query(default=None, max_length=100),
+    sort_by: AuditSort = "occurred_at",
+    sort_order: Literal["asc", "desc"] = "desc",
+    context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> Response:
+    # Reading sensitive audit data is itself an auditable admin action.
+    log_audit(
+        db,
+        actor_id=int(context.user.id),
+        action="admin.audit_export",
+        target_type="audit",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        metadata={"filtered": bool(q or date_from or date_to or user_id or action)},
+        commit=True,
+    )
     filtered = _audit_filters(
         select(AuditEvent, User).outerjoin(User, User.id == AuditEvent.user_id),
         q=q,
         category=category,
-        outcome=outcome,
+        outcome=outcome or status,
+        date_from=date_from,
+        date_to=date_to,
+        user_id=user_id,
+        action=action,
     )
+    sort_columns = {
+        "occurred_at": AuditEvent.occurred_at,
+        "id": AuditEvent.id,
+        "action": AuditEvent.action,
+        "actor": User.name,
+        "outcome": AuditEvent.outcome,
+    }
+    column = sort_columns[sort_by]
+    ordering = column.asc() if sort_order == "asc" else column.desc()
     rows = db.execute(
-        filtered.order_by(AuditEvent.occurred_at.desc(), AuditEvent.id.desc()).limit(5000)
+        filtered.order_by(ordering, AuditEvent.id.desc()).limit(5000)
     ).all()
     buffer = io.StringIO()
     writer = csv.writer(buffer)
@@ -248,17 +351,17 @@ def export_audit(
         event = _audit_event(row)
         writer.writerow(
             [
-                event.occurred_at.isoformat() if event.occurred_at else "",
-                event.actor,
-                event.actor_email or "",
-                event.action,
-                event.category,
-                event.outcome,
+                _csv_cell(event.occurred_at.isoformat() if event.occurred_at else ""),
+                _csv_cell(event.actor),
+                _csv_cell(event.actor_email),
+                _csv_cell(event.action),
+                _csv_cell(event.category),
+                _csv_cell(event.outcome),
             ]
         )
     filename = f"docvault-audit-{datetime.utcnow().strftime('%Y%m%d-%H%M')}.csv"
     return Response(
-        content=buffer.getvalue(),
+        content="\ufeff" + buffer.getvalue(),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
@@ -971,6 +1074,7 @@ def list_settings(db: Session = Depends(get_db)) -> AdminSettingsOut:
 def update_setting(
     setting_key: str,
     payload: AdminSettingUpdateIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminSettingsOut:
@@ -981,13 +1085,16 @@ def update_setting(
         raise HTTPException(status_code=409, detail="Connected service status is read-only.")
     row.value = payload.value.strip()
     row.updated_at = utcnow()
-    db.add(
-        AuditEvent(
-            user_id=int(context.user.id) if context.user else None,
-            action=f"admin.setting_updated.{setting_key}",
-            outcome="success",
-            occurred_at=utcnow(),
-        )
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action=f"admin.setting_updated.{setting_key}",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        target_type="setting",
+        target_id=setting_key,
+        target_label=setting_key,
+        metadata={"value_length": len(payload.value.strip())},
     )
     db.commit()
     return list_settings(db)

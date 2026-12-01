@@ -18,10 +18,11 @@ import secrets
 from collections import defaultdict
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
     Document,
@@ -55,6 +56,29 @@ from ..schemas import (
 )
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
+
+
+def _audit(
+    db: Session,
+    user_id: int,
+    action: str,
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
+    )
 
 _ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _ROLE_LEVEL = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
@@ -398,6 +422,7 @@ def list_teams(
 @router.post("", response_model=TeamSummary, status_code=status.HTTP_201_CREATED)
 def create_team(
     payload: TeamCreate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TeamSummary:
@@ -422,6 +447,16 @@ def create_team(
             created_at=now,
             joined_at=now,
         )
+    )
+    db.commit()
+    _audit(
+        db,
+        int(user.id),
+        "team.created",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
     )
     db.commit()
     db.refresh(team)
@@ -475,12 +510,22 @@ def get_team(
 def rename_team(
     team_public_id: str,
     payload: TeamUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TeamSummary:
     team, member = _team_access(db, user, team_public_id, minimum=4)
     team.name = " ".join(payload.name.split())
     team.updated_at = utcnow()
+    _audit(
+        db,
+        int(user.id),
+        "team.updated",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+    )
     db.commit()
     db.refresh(team)
     return _summary(db, team, member.role)
@@ -489,6 +534,7 @@ def rename_team(
 @router.delete("/{team_public_id}")
 def delete_team(
     team_public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -501,6 +547,17 @@ def delete_team(
     )
     db.query(DocumentComment).filter(DocumentComment.team_id == int(team.id)).update(
         {DocumentComment.team_id: None}, synchronize_session=False
+    )
+    team_name = team.name
+    team_id = team.public_id
+    _audit(
+        db,
+        int(user.id),
+        "team.deleted",
+        request=request,
+        target_type="team",
+        target_id=team_id,
+        target_label=team_name,
     )
     db.delete(team)
     db.commit()
@@ -520,6 +577,7 @@ def delete_team(
 def invite_member(
     team_public_id: str,
     payload: InviteIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TeamMemberOut:
@@ -565,6 +623,17 @@ def invite_member(
             ),
         )
     db.commit()
+    _audit(
+        db,
+        int(user.id),
+        "team.member_invited",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+        metadata={"role": payload.role, "email_domain": payload.email.rsplit("@", 1)[-1]},
+    )
+    db.commit()
     db.refresh(row)
 
     return TeamMemberOut(
@@ -584,6 +653,7 @@ def update_member(
     team_public_id: str,
     member_id: int,
     payload: MemberUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TeamMemberOut:
@@ -606,6 +676,16 @@ def update_member(
             status_code=403, detail="Only the owner can change an admin's role."
         )
     row.role = payload.role
+    _audit(
+        db,
+        int(user.id),
+        "team.member_role_changed",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+        metadata={"member_id": member_id, "role": payload.role},
+    )
     db.commit()
     db.refresh(row)
     account = db.get(User, int(row.user_id)) if row.user_id else None
@@ -625,6 +705,7 @@ def update_member(
 def remove_member(
     team_public_id: str,
     member_id: int,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -644,6 +725,17 @@ def remove_member(
         raise HTTPException(
             status_code=403, detail="Only the owner can remove an admin."
         )
+    member_email = row.email
+    _audit(
+        db,
+        int(user.id),
+        "team.member_removed",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+        metadata={"member_email_domain": member_email.rsplit("@", 1)[-1]},
+    )
     db.delete(row)
     db.commit()
     return {"message": "Member removed."}

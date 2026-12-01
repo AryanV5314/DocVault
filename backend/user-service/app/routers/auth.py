@@ -38,11 +38,11 @@ from ..auth_schemas import (
     UserOut,
 )
 from ..captcha import consume_captcha, create_captcha
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from ..mailer import otp_email, reset_link_email, send_email
 from shared.models import (
-    AuditEvent,
     AuthOtp,
     LoginAttempt,
     PasswordResetToken,
@@ -112,14 +112,29 @@ def _guard(keys: list[tuple[str, int, int]]) -> None:
             raise _too_many()
 
 
-def _audit(db: Session, *, user_id: int | None, action: str, outcome: str = "success") -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action[:100],
-            outcome=outcome,
-            occurred_at=utcnow(),
-        )
+def _audit(
+    db: Session,
+    *,
+    user_id: int | None,
+    action: str,
+    outcome: str = "success",
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        status=outcome,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
@@ -439,7 +454,7 @@ def verify_otp(
 
     if not secrets.compare_digest(record.code_hash, hash_otp(payload.email, payload.code)):
         record.attempts += 1
-        _audit(db, user_id=int(user.id), action="auth.otp_failed", outcome="failed")
+        _audit(db, user_id=int(user.id), action="auth.otp_failed", outcome="failed", request=request)
         db.commit()
         raise invalid
 
@@ -451,11 +466,11 @@ def verify_otp(
     user.updated_at = utcnow()
 
     _start_session(db, user, request, response, trust_device=False)
-    _audit(db, user_id=int(user.id), action="auth.verify_otp")
+    _audit(db, user_id=int(user.id), action="auth.verify_otp", request=request)
     if payload.purpose == "login":
         # A password + OTP sign-in is also a real login, so the sign-ins view
         # shows it as such rather than only the code-verification step.
-        _audit(db, user_id=int(user.id), action="auth.login")
+        _audit(db, user_id=int(user.id), action="auth.login", request=request)
     db.commit()
     db.refresh(user)
 
@@ -514,6 +529,8 @@ def login(
             user_id=int(user.id) if user else None,
             action="auth.login_failed",
             outcome="failed",
+            request=request,
+            metadata={"email_domain": payload.email.rsplit("@", 1)[-1]},
         )
         db.commit()
         raise HTTPException(
@@ -550,7 +567,7 @@ def login(
 
     if user.two_factor_enabled and settings.login_otp_required:
         _issue_otp(db, email=user.email, purpose="login", background=background)
-        _audit(db, user_id=int(user.id), action="auth.login_otp_sent")
+        _audit(db, user_id=int(user.id), action="auth.login_otp_sent", request=request)
         db.commit()
         return LoginOut(
             otp_required=True,
@@ -562,7 +579,7 @@ def login(
     user.last_login_at = utcnow()
     user.last_login_ip = ip
     user.updated_at = utcnow()
-    _audit(db, user_id=int(user.id), action="auth.login")
+    _audit(db, user_id=int(user.id), action="auth.login", request=request)
     db.commit()
 
     return LoginOut(
@@ -592,7 +609,7 @@ def logout(
         if session_row is not None and session_row.user_id == user.id:
             session_row.revoked_at = utcnow()
 
-    _audit(db, user_id=int(user.id), action="auth.logout")
+    _audit(db, user_id=int(user.id), action="auth.logout", request=request)
     db.commit()
     response.delete_cookie(settings.session_cookie_name, path="/")
     return MessageOut(message="Signed out.")
@@ -742,6 +759,7 @@ def reset_password(
 @router.post("/change-password", response_model=MessageOut)
 def change_password(
     payload: ChangePasswordIn,
+    request: Request,
     context: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db),
 ) -> MessageOut:
@@ -750,7 +768,7 @@ def change_password(
     _guard([(f"change-password:user:{int(user.id)}", 5, 900)])
 
     if not verify_password(payload.current_password, user.password_hash):
-        _audit(db, user_id=int(user.id), action="auth.change_password_failed", outcome="failed")
+        _audit(db, user_id=int(user.id), action="auth.change_password_failed", outcome="failed", request=request)
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -781,7 +799,7 @@ def change_password(
     ):
         session_row.revoked_at = now
 
-    _audit(db, user_id=int(user.id), action="auth.change_password")
+    _audit(db, user_id=int(user.id), action="auth.change_password", request=request)
     db.commit()
     return MessageOut(
         message="Password updated. Other devices have been signed out."

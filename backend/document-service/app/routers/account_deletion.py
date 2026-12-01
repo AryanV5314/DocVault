@@ -15,11 +15,12 @@ import re
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
     AdminRoleAssignment,
@@ -55,6 +56,17 @@ from shared.security import get_current_user, verify_password
 from .. import storage
 
 router = APIRouter(prefix="/api/account", tags=["account"])
+
+
+def _audit(db: Session, user_id: int, action: str, request: Request | None = None, **kwargs) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        **kwargs,
+    )
 
 logger = logging.getLogger("docvault.account_deletion")
 
@@ -121,6 +133,7 @@ def _confirmation_valid(user: User, secret: str) -> bool:
 @router.delete("", response_model=DeleteAccountOut)
 def delete_account(
     payload: DeleteAccountIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DeleteAccountOut:
@@ -251,7 +264,23 @@ def delete_account(
         db.execute(delete(DocumentCategory).where(DocumentCategory.user_id == uid))
         db.execute(delete(Subscription).where(Subscription.user_id == uid))
         db.execute(delete(Invoice).where(Invoice.user_id == uid))
-        db.execute(delete(AuditEvent).where(AuditEvent.user_id == uid))
+        # Keep the audit trail append-only: anonymise the rows instead of removing
+        # them, so the historical record of this deletion survives.
+        db.execute(
+            update(AuditEvent).where(AuditEvent.user_id == uid).values(
+                user_id=None, target_label=None
+            )
+        )
+        _audit(
+            db,
+            uid,
+            "account.deletion_request",
+            request=request,
+            target_type="user",
+            target_id=str(user.public_id),
+            target_label=email,
+            metadata={"documents": len(doc_ids), "storage_objects": len(object_keys)},
+        )
         db.execute(
             delete(AdminRoleAssignment).where(AdminRoleAssignment.user_id == uid)
         )

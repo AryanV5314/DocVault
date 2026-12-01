@@ -18,10 +18,11 @@ import time
 from datetime import timedelta
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import AuditEvent, Document, DocumentCategory, DocumentFile, SharedLink, User
@@ -51,14 +52,26 @@ _UNLOCK_WINDOW_SECONDS = 300
 _UNLOCK_MAX_FAILURES = 10
 
 
-def _audit(db: Session, user_id: int, action: str) -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action[:100],
-            outcome="success",
-            occurred_at=utcnow(),
-        )
+def _audit(
+    db: Session,
+    user_id: int,
+    action: str,
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
@@ -268,6 +281,7 @@ def share_summary(
 @owner_router.post("", response_model=ShareOut, status_code=status.HTTP_201_CREATED)
 def create_share(
     payload: ShareCreate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareOut:
@@ -296,7 +310,15 @@ def create_share(
         max_views_set=True,
     )
     db.add(share)
-    _audit(db, int(user.id), "share.create")
+    _audit(
+        db,
+        int(user.id),
+        "share.create",
+        request=request,
+        target_type="share",
+        target_id=share.public_id,
+        target_label=doc.name,
+    )
     db.commit()
     db.refresh(share)
     return _out(share, doc)
@@ -306,6 +328,7 @@ def create_share(
 def update_share(
     public_id: str,
     payload: ShareUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareOut:
@@ -327,7 +350,15 @@ def update_share(
         max_views=payload.max_views,
         max_views_set="max_views" in provided,
     )
-    _audit(db, int(user.id), "share.update")
+    _audit(
+        db,
+        int(user.id),
+        "share.update",
+        request=request,
+        target_type="share",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     db.commit()
     db.refresh(share)
     return _out(share, doc)
@@ -336,6 +367,7 @@ def update_share(
 @owner_router.post("/{public_id}/deactivate", response_model=ShareOut)
 def deactivate_share(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareOut:
@@ -344,7 +376,15 @@ def deactivate_share(
         raise HTTPException(status_code=409, detail="This link is already revoked.")
     share.is_active = False
     share.updated_at = utcnow()
-    _audit(db, int(user.id), "share.deactivate")
+    _audit(
+        db,
+        int(user.id),
+        "share.deactivate",
+        request=request,
+        target_type="share",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     db.commit()
     db.refresh(share)
     return _out(share, doc)
@@ -353,6 +393,7 @@ def deactivate_share(
 @owner_router.post("/{public_id}/activate", response_model=ShareOut)
 def activate_share(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareOut:
@@ -375,7 +416,15 @@ def activate_share(
         )
     share.is_active = True
     share.updated_at = utcnow()
-    _audit(db, int(user.id), "share.activate")
+    _audit(
+        db,
+        int(user.id),
+        "share.activate",
+        request=request,
+        target_type="share",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     db.commit()
     db.refresh(share)
     return _out(share, doc)
@@ -384,6 +433,7 @@ def activate_share(
 @owner_router.post("/{public_id}/revoke", response_model=ShareOut)
 def revoke_share(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> ShareOut:
@@ -391,7 +441,15 @@ def revoke_share(
     share.is_active = False
     share.revoked_at = utcnow()
     share.updated_at = utcnow()
-    _audit(db, int(user.id), "share.revoke")
+    _audit(
+        db,
+        int(user.id),
+        "share.revoke",
+        request=request,
+        target_type="share",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     db.commit()
     db.refresh(share)
     return _out(share, doc)
@@ -400,12 +458,22 @@ def revoke_share(
 @owner_router.delete("/{public_id}")
 def delete_share(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
-    share, _ = _owned_share(db, user, public_id)
+    share, doc = _owned_share(db, user, public_id)
+    target_label = doc.name
     db.delete(share)
-    _audit(db, int(user.id), "share.delete")
+    _audit(
+        db,
+        int(user.id),
+        "share.delete",
+        request=request,
+        target_type="share",
+        target_id=public_id,
+        target_label=target_label,
+    )
     db.commit()
     return {"message": "Share link deleted."}
 
@@ -455,6 +523,26 @@ def _resolve_public(db: Session, token: str) -> tuple[SharedLink, Document, User
             status_code=status.HTTP_404_NOT_FOUND,
             detail="The owner moved this document to the trash.",
         )
+    if _share_status(share, utcnow()) == "expired":
+        already = db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(
+                AuditEvent.action == "share.expired",
+                AuditEvent.target_id == share.public_id,
+                AuditEvent.occurred_at >= utcnow() - timedelta(hours=1),
+            )
+        )
+        if not already:
+            _audit(
+                db,
+                int(owner.id),
+                "share.expired",
+                target_type="share",
+                target_id=share.public_id,
+                target_label=doc.name,
+            )
+            db.commit()
     return share, doc, owner
 
 
@@ -540,6 +628,7 @@ def unlock_share(
 @public_router.get("/{token}/file")
 def public_share_file(
     token: str,
+    request: Request,
     download: bool = Query(default=False),
     x_share_access: str | None = Header(default=None, alias="X-Share-Access"),
     db: Session = Depends(get_db),
@@ -567,10 +656,26 @@ def public_share_file(
     share.last_accessed_at = now
     if download:
         share.download_count = int(share.download_count or 0) + 1
-        _audit(db, int(owner.id), "document.download")
+        _audit(
+            db,
+            int(owner.id),
+            "document.download",
+            request=request,
+            target_type="share",
+            target_id=token,
+            target_label=doc.name,
+        )
     else:
         share.view_count = int(share.view_count or 0) + 1
-        _audit(db, int(owner.id), "share.view")
+        _audit(
+            db,
+            int(owner.id),
+            "share.view",
+            request=request,
+            target_type="share",
+            target_id=token,
+            target_label=doc.name,
+        )
     db.commit()
 
     filename = doc.original_filename or f"{doc.name}.{doc.file_type or 'bin'}"

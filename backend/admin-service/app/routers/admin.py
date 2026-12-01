@@ -7,7 +7,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 from urllib.request import urlopen
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
@@ -68,7 +69,8 @@ from shared.schemas import (
     StorageHistoryPoint,
     TopStorageUser,
 )
-from ..auth import require_permission
+from ..auth import get_admin_context, require_permission
+from ..auth import AdminContext
 
 router = APIRouter(
     prefix="/api/admin/content",
@@ -717,7 +719,12 @@ def list_plans(db: Session = Depends(get_db)) -> list[PlanOut]:
 
 
 @router.post("/plans", response_model=PlanOut, status_code=201)
-def create_plan(payload: PlanIn, db: Session = Depends(get_db)) -> PlanOut:
+def create_plan(
+    payload: PlanIn,
+    request: Request,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> PlanOut:
     existing = db.scalar(
         select(Plan).where(Plan.plan_key == payload.plan_key)
     )
@@ -727,12 +734,27 @@ def create_plan(payload: PlanIn, db: Session = Depends(get_db)) -> PlanOut:
     db.add(item)
     _commit(db)
     db.refresh(item)
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action="admin.plan_created",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        target_type="plan",
+        target_id=str(item.id),
+        target_label=item.plan_key,
+        commit=True,
+    )
     return PlanOut.model_validate(item)
 
 
 @router.put("/plans/{item_id}", response_model=PlanOut)
 def update_plan(
-    item_id: int, payload: PlanIn, db: Session = Depends(get_db)
+    item_id: int,
+    payload: PlanIn,
+    request: Request,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
 ) -> PlanOut:
     item = _get_or_404(db, Plan, item_id, "Plan")
     existing = db.scalar(
@@ -746,14 +768,42 @@ def update_plan(
     _apply(item, payload)
     _commit(db)
     db.refresh(item)
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action="admin.plan_updated",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        target_type="plan",
+        target_id=str(item.id),
+        target_label=item.plan_key,
+        commit=True,
+    )
     return PlanOut.model_validate(item)
 
 
 @router.delete("/plans/{item_id}", status_code=204)
-def delete_plan(item_id: int, db: Session = Depends(get_db)) -> Response:
+def delete_plan(
+    item_id: int,
+    request: Request,
+    context: AdminContext = Depends(get_admin_context),
+    db: Session = Depends(get_db),
+) -> Response:
     item = _get_or_404(db, Plan, item_id, "Plan")
+    plan_key = item.plan_key
     db.delete(item)
     _commit(db)
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action="admin.plan_deleted",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        target_type="plan",
+        target_id=str(item_id),
+        target_label=plan_key,
+        commit=True,
+    )
     return Response(status_code=204)
 
 

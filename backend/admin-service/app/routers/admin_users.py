@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -397,6 +397,7 @@ def invite_user(
 def set_user_status(
     user_id: int,
     payload: AdminUserStatusIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminUserOut:
@@ -419,13 +420,15 @@ def set_user_status(
         )
     user.status = payload.status
     user.updated_at = utcnow()
-    db.add(
-        AuditEvent(
-            user_id=int(context.user.id) if context.user else None,
-            action=f"admin.user_{'suspended' if payload.status == 'suspended' else 'reactivated'}",
-            outcome="success",
-            occurred_at=utcnow(),
-        )
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action=f"admin.user_{'suspended' if payload.status == 'suspended' else 'reactivated'}",
+        ip=client_ip(request),
+        ua=user_agent(request),
+        target_type="user",
+        target_id=str(user.public_id),
+        target_label=user.name,
     )
     db.commit()
     db.refresh(user)

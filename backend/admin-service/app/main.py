@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from shared.config import settings
 from shared.database import get_db
+from .audit_retention import start_retention_job
 from .auth import router as auth_router
 from .bootstrap import bootstrap_admin
 from .routers.admin import overview_router, router
@@ -61,6 +62,7 @@ def _bootstrap_admin() -> None:
     if settings.environment == "test":
         return
     bootstrap_admin()
+    start_retention_job()
 
 
 @app.get("/health", tags=["health"])

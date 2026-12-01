@@ -424,6 +424,12 @@ class AdminAuditEventOut(BaseModel):
     action: str
     category: str
     outcome: str
+    target_type: str | None = None
+    target_id: str | None = None
+    target_label: str | None = None
+    ip: str | None = None
+    user_agent: str | None = None
+    detail: str | None = None
 
 
 class AdminAuditList(BaseModel):

@@ -6,15 +6,16 @@ account can never be inspected or revoked (broken access control).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import avatar_store
 from ..auth_schemas import AvatarOut, MessageOut, ProfileUpdateIn, UserOut, UserSessionOut
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
-from shared.models import AuditEvent, Session as UserSession, User
+from shared.models import Session as UserSession, User
 from shared.security import (
     AuthContext,
     get_auth_context,
@@ -25,20 +26,34 @@ from shared.security import (
 router = APIRouter(prefix="/api/auth", tags=["account"])
 
 
-def _audit(db: Session, *, user_id: int, action: str) -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action[:100],
-            outcome="success",
-            occurred_at=utcnow(),
-        )
+def _audit(
+    db: Session,
+    *,
+    user_id: int,
+    action: str,
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
 @router.patch("/me", response_model=UserOut)
 def update_me(
     payload: ProfileUpdateIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> UserOut:
@@ -54,6 +69,16 @@ def update_me(
             setattr(user, field, changes[field])
 
     user.updated_at = utcnow()
+    _audit(
+        db,
+        user_id=int(user.id),
+        action="profile.updated",
+        request=request,
+        target_type="user",
+        target_id=str(user.public_id),
+        target_label=user.name,
+        metadata={"fields": sorted(changes)},
+    )
     db.commit()
     db.refresh(user)
     return UserOut.from_user(user)
@@ -61,6 +86,7 @@ def update_me(
 
 @router.post("/me/avatar", response_model=AvatarOut)
 async def upload_avatar(
+    request: Request,
     file: UploadFile = File(...),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -75,13 +101,22 @@ async def upload_avatar(
     db.refresh(user)
     if previous != url:
         avatar_store.remove(previous)
-    _audit(db, user_id=int(user.id), action="profile.avatar_uploaded")
+    _audit(
+        db,
+        user_id=int(user.id),
+        action="profile.avatar_uploaded",
+        request=request,
+        target_type="user",
+        target_id=str(user.public_id),
+        target_label=user.name,
+    )
     db.commit()
     return AvatarOut(avatar_url=user.avatar_url, message="Profile photo updated.")
 
 
 @router.delete("/me/avatar", response_model=AvatarOut)
 def delete_avatar(
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> AvatarOut:
@@ -92,7 +127,15 @@ def delete_avatar(
     db.commit()
     db.refresh(user)
     avatar_store.remove(previous)
-    _audit(db, user_id=int(user.id), action="profile.avatar_removed")
+    _audit(
+        db,
+        user_id=int(user.id),
+        action="profile.avatar_removed",
+        request=request,
+        target_type="user",
+        target_id=str(user.public_id),
+        target_label=user.name,
+    )
     db.commit()
     return AvatarOut(avatar_url=None, message="Profile photo removed.")
 
@@ -132,6 +175,7 @@ def list_sessions(
 
 @router.post("/sessions/revoke-others", response_model=MessageOut)
 def revoke_other_sessions(
+    request: Request,
     context: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db),
 ) -> MessageOut:
@@ -147,7 +191,12 @@ def revoke_other_sessions(
     for row in rows:
         row.revoked_at = now
     if rows:
-        _audit(db, user_id=int(context.user.id), action="session.revoked_others")
+        _audit(
+            db,
+            user_id=int(context.user.id),
+            action="session.revoked_others",
+            request=request,
+        )
     db.commit()
     count = len(rows)
     if count == 0:
@@ -158,6 +207,7 @@ def revoke_other_sessions(
 @router.delete("/sessions/{session_id}", response_model=MessageOut)
 def revoke_session(
     session_id: int,
+    request: Request,
     context: AuthContext = Depends(get_auth_context),
     db: Session = Depends(get_db),
 ) -> MessageOut:
@@ -178,6 +228,11 @@ def revoke_session(
         )
     if row.revoked_at is None:
         row.revoked_at = utcnow()
-        _audit(db, user_id=int(context.user.id), action="session.revoked")
+        _audit(
+            db,
+            user_id=int(context.user.id),
+            action="session.revoked",
+            request=request,
+        )
         db.commit()
     return MessageOut(message="Session signed out.")

@@ -24,10 +24,10 @@ from fastapi import (
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import (
-    AuditEvent,
     Document,
     DocumentCategory,
     DocumentFile,
@@ -239,14 +239,26 @@ def _slugify(name: str) -> str:
     return slug[:96]
 
 
-def _audit(db: Session, user_id: int, action: str) -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action[:100],
-            outcome="success",
-            occurred_at=utcnow(),
-        )
+def _audit(
+    db: Session,
+    user_id: int,
+    action: str,
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
@@ -384,6 +396,7 @@ def list_categories(
 )
 def create_category(
     payload: CategoryIn,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CategoryOut:
@@ -411,6 +424,15 @@ def create_category(
         is_active=True,
     )
     db.add(row)
+    _audit(
+        db,
+        uid,
+        "category.created",
+        request=request,
+        target_type="category",
+        target_id=str(row.id),
+        target_label=row.name,
+    )
     db.commit()
     db.refresh(row)
     return _category_out(row)
@@ -420,6 +442,7 @@ def create_category(
 def update_category(
     category_id: int,
     payload: CategoryUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> CategoryOut:
@@ -455,6 +478,15 @@ def update_category(
 
     row.name = payload.name
     row.slug = slug
+    _audit(
+        db,
+        uid,
+        "category.updated",
+        request=request,
+        target_type="category",
+        target_id=str(row.id),
+        target_label=row.name,
+    )
     db.commit()
     db.refresh(row)
     count = _category_counts(db, uid).get(category_id, 0)
@@ -464,6 +496,7 @@ def update_category(
 @router.delete("/categories/{category_id}")
 def delete_category(
     category_id: int,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -484,6 +517,15 @@ def delete_category(
         update(Document)
         .where(Document.owner_id == uid, Document.category_id == category_id)
         .values(category_id=None)
+    )
+    _audit(
+        db,
+        uid,
+        "category.deleted",
+        request=request,
+        target_type="category",
+        target_id=str(row.id),
+        target_label=row.name,
     )
     db.delete(row)
     db.commit()
@@ -622,6 +664,7 @@ def empty_trash(
 
 @router.post("", response_model=DocumentOut, status_code=status.HTTP_201_CREATED)
 def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     name: str = Form(default=""),
     category: str = Form(default=""),
@@ -866,7 +909,16 @@ def upload_document(
             created_at=utcnow(),
         )
     )
-    _audit(db, int(user.id), "document.upload")
+    _audit(
+        db,
+        int(user.id),
+        "document.upload",
+        request=request,
+        target_type="document",
+        target_id=doc.public_id,
+        target_label=doc.name,
+        metadata={"bytes": int(doc.file_size_bytes or 0)},
+    )
     _refresh_storage(db, int(user.id))
     try:
         db.commit()
@@ -881,6 +933,7 @@ def upload_document(
 @router.get("/{public_id}", response_model=DocumentOut)
 def get_document(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentOut:
@@ -899,12 +952,23 @@ def get_document(
             select(DocumentReminder.kind).where(DocumentReminder.document_id == int(doc.id))
         )
     )
+    _audit(
+        db,
+        user_id=int(user.id),
+        action="document.view",
+        request=request,
+        target_type="document",
+        target_id=public_id,
+        target_label=doc.name,
+    )
+    db.commit()
     return _out(doc, category.name if category else None, sent)
 
 
 @router.get("/{public_id}/download")
 def download_document(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -929,7 +993,15 @@ def download_document(
     except storage.StorageUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
-    _audit(db, int(user.id), "document.download")
+    _audit(
+        db,
+        int(user.id),
+        "document.download",
+        request=request,
+        target_type="document",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     db.commit()
 
     filename = doc.original_filename or f"{doc.name}.{doc.file_type or 'bin'}"
@@ -1106,6 +1178,7 @@ def document_text(
 @router.post("/{public_id}/restore", response_model=DocumentOut)
 def restore_document(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentOut:
@@ -1121,7 +1194,15 @@ def restore_document(
     doc.is_deleted = False
     doc.deleted_at = None
     doc.updated_at = utcnow()
-    _audit(db, int(user.id), "document.restore")
+    _audit(
+        db,
+        int(user.id),
+        "document.restore",
+        request=request,
+        target_type="document",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     _refresh_storage(db, int(user.id))
     db.commit()
     db.refresh(doc)
@@ -1132,6 +1213,7 @@ def restore_document(
 @router.delete("/{public_id}/purge")
 def purge_document(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -1144,8 +1226,17 @@ def purge_document(
     )
     if doc is None:
         raise HTTPException(status_code=404, detail="That document is not in the trash.")
+    purged_name = doc.name
     _purge_document(db, doc)
-    _audit(db, int(user.id), "document.purge")
+    _audit(
+        db,
+        int(user.id),
+        "document.purge",
+        request=request,
+        target_type="document",
+        target_id=public_id,
+        target_label=purged_name,
+    )
     _refresh_storage(db, int(user.id))
     db.commit()
     return {"message": "Document deleted permanently."}
@@ -1155,6 +1246,7 @@ def purge_document(
 def update_document(
     public_id: str,
     payload: DocumentUpdate,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentOut:
@@ -1204,6 +1296,22 @@ def update_document(
         current.original_filename = doc.original_filename
         current.file_type = doc.file_type
         current.mime_type = doc.mime_type
+    actions = []
+    if "name" in provided:
+        actions.append("document.rename")
+    if "category" in provided:
+        actions.append("document.move")
+    for audit_action in actions:
+        _audit(
+            db,
+            user_id=int(user.id),
+            action=audit_action,
+            request=request,
+            target_type="document",
+            target_id=public_id,
+            target_label=doc.name,
+            metadata={"category": category_row.name if category_row else None} if audit_action == "document.move" else None,
+        )
     db.commit()
     db.refresh(doc)
     category = db.get(DocumentCategory, int(doc.category_id)) if doc.category_id else None
@@ -1213,6 +1321,7 @@ def update_document(
 @router.delete("/{public_id}")
 def delete_document(
     public_id: str,
+    request: Request,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, str]:
@@ -1228,7 +1337,15 @@ def delete_document(
     doc.is_deleted = True
     doc.deleted_at = utcnow()
     doc.updated_at = utcnow()
-    _audit(db, int(user.id), "document.delete")
+    _audit(
+        db,
+        int(user.id),
+        "document.delete",
+        request=request,
+        target_type="document",
+        target_id=public_id,
+        target_label=doc.name,
+    )
     _refresh_storage(db, int(user.id))
     db.commit()
     return {"message": "Document moved to trash."}

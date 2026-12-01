@@ -462,6 +462,12 @@ class AuditEvent(Base):
     action = Column(String(100), nullable=False)
     outcome = Column(String(20), nullable=False, default="success")
     occurred_at = Column(DateTime)
+    target_type = Column(String(50))
+    target_id = Column(String(100))
+    target_label = Column(String(255))
+    ip = Column(String(64))
+    user_agent = Column(String(255))
+    metadata_json = Column("metadata", Text)
 
 
 class StorageClass(Base):

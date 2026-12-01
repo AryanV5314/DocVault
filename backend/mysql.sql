@@ -209,9 +209,17 @@ CREATE TABLE audit_events (
   action VARCHAR(100) NOT NULL,
   outcome ENUM('success','allowed','denied','flagged','logged','failed') NOT NULL DEFAULT 'success',
   occurred_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  target_type VARCHAR(50) NULL,
+  target_id VARCHAR(100) NULL,
+  target_label VARCHAR(255) NULL,
+  ip VARCHAR(64) NULL,
+  user_agent VARCHAR(255) NULL,
+  metadata TEXT NULL,
   CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_audit_user_time (user_id, occurred_at),
-  INDEX idx_audit_outcome_time (outcome, occurred_at)
+  INDEX idx_audit_action_time (action, occurred_at),
+  INDEX idx_audit_outcome_time (outcome, occurred_at),
+  INDEX idx_audit_time_id (occurred_at, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ---------------------------------------------------------------------------

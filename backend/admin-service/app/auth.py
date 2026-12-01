@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import (
@@ -91,14 +92,28 @@ def _login_locked(db: Session, email: str) -> bool:
     return int(failures or 0) >= settings.max_login_attempts
 
 
-def _audit(db: Session, action: str, outcome: str, user_id: int | None) -> None:
-    db.add(
-        AuditEvent(
-            user_id=user_id,
-            action=action,
-            outcome=outcome,
-            occurred_at=utcnow(),
-        )
+def _audit(
+    db: Session,
+    action: str,
+    outcome: str,
+    user_id: int | None,
+    request: Request | None = None,
+    target_type: str | None = None,
+    target_id: str | int | None = None,
+    target_label: str | None = None,
+    metadata: dict | None = None,
+) -> None:
+    log_audit(
+        db,
+        actor_id=user_id,
+        action=action,
+        status=outcome,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
+        target_type=target_type,
+        target_id=target_id,
+        target_label=target_label,
+        metadata=metadata,
     )
 
 
@@ -265,7 +280,7 @@ def login(
 ) -> AdminLoginOut:
     email = payload.email.strip().lower()
     if _login_locked(db, email):
-        _audit(db, "admin.login", "denied", None)
+        _audit(db, "admin.login", "denied", None, request=request)
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -288,7 +303,7 @@ def login(
                 attempted_at=utcnow(),
             )
         )
-        _audit(db, "admin.login", "failed", int(user.id) if user else None)
+        _audit(db, "admin.login", "failed", int(user.id) if user else None, request=request)
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -298,12 +313,12 @@ def login(
     try:
         context = _admin_identity(db, user)
     except HTTPException:
-        _audit(db, "admin.login", "denied", int(user.id))
+        _audit(db, "admin.login", "denied", int(user.id), request=request)
         db.commit()
         raise
 
     if context.permissions.isdisjoint(PERMISSION_KEYS):
-        _audit(db, "admin.login", "denied", int(user.id))
+        _audit(db, "admin.login", "denied", int(user.id), request=request)
         db.commit()
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -346,7 +361,7 @@ def login(
             attempted_at=now,
         )
     )
-    _audit(db, "admin.login", "success", int(user.id))
+    _audit(db, "admin.login", "success", int(user.id), request=request)
     db.commit()
     db.refresh(session_row)
 
@@ -364,12 +379,13 @@ def me(context: AdminContext = Depends(get_admin_context), db: Session = Depends
 
 @router.post("/logout")
 def logout(
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
     if context.session is not None:
         context.session.revoked_at = utcnow()
-        _audit(db, "admin.logout", "success", int(context.user.id) if context.user else None)
+        _audit(db, "admin.logout", "success", int(context.user.id) if context.user else None, request=request)
         db.commit()
     return {"ok": True}
 
@@ -377,6 +393,7 @@ def logout(
 @router.post("/password")
 def change_password(
     payload: AdminPasswordChangeIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> dict[str, bool]:
@@ -390,6 +407,6 @@ def change_password(
     context.user.password_hash = hash_password(payload.new_password)
     context.user.password_changed_at = utcnow()
     context.user.updated_at = utcnow()
-    _audit(db, "admin.password_changed", "success", int(context.user.id))
+    _audit(db, "admin.password_changed", "success", int(context.user.id), request=request)
     db.commit()
     return {"ok": True}

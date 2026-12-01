@@ -6,17 +6,17 @@ import csv
 import io
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import delete, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
     AdminRole,
     AdminRoleAssignment,
     AdminRolePermission,
-    AuditEvent,
     User,
 )
 from shared.schemas import (
@@ -43,14 +43,13 @@ router = APIRouter(
 SUPER_ROLE_NAME = "Super Admin"
 
 
-def _audit(db: Session, action: str, context: AdminContext) -> None:
-    db.add(
-        AuditEvent(
-            user_id=int(context.user.id) if context.user else None,
-            action=action,
-            outcome="success",
-            occurred_at=datetime.utcnow(),
-        )
+def _audit(db: Session, action: str, context: AdminContext, request: Request | None = None) -> None:
+    log_audit(
+        db,
+        actor_id=int(context.user.id) if context.user else None,
+        action=action,
+        ip=client_ip(request) if request is not None else None,
+        ua=user_agent(request) if request is not None else None,
     )
 
 
@@ -260,6 +259,7 @@ def export_access(db: Session = Depends(get_db)) -> Response:
 @router.post("/roles", response_model=AdminAccessOut, status_code=status.HTTP_201_CREATED)
 def create_role(
     payload: AdminRoleCreateIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminAccessOut:
@@ -289,7 +289,7 @@ def create_role(
                 role_id=role.id, permission_key=permission, is_allowed=True
             )
         )
-    _audit(db, "admin.role_created", context)
+    _audit(db, "admin.role_created", context, request=request)
     db.commit()
     return _access_payload(db)
 
@@ -298,6 +298,7 @@ def create_role(
 def update_role_permissions(
     role_id: int,
     payload: AdminRolePermissionIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminAccessOut:
@@ -322,7 +323,7 @@ def update_role_permissions(
                 role_id=role.id, permission_key=permission, is_allowed=True
             )
         )
-    _audit(db, "admin.role_permissions_updated", context)
+    _audit(db, "admin.role_permissions_updated", context, request=request)
     db.commit()
     return _access_payload(db)
 
@@ -330,6 +331,7 @@ def update_role_permissions(
 @router.post("", response_model=AdminAccessOut, status_code=status.HTTP_201_CREATED)
 def assign_admin(
     payload: AdminAssignIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminAccessOut:
@@ -347,7 +349,7 @@ def assign_admin(
         )
 
     db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
-    _audit(db, "admin.access_assigned", context)
+    _audit(db, "admin.access_assigned", context, request=request)
     db.commit()
     return _access_payload(db)
 
@@ -356,6 +358,7 @@ def assign_admin(
 def update_admin_role(
     user_id: int,
     payload: AdminRoleUpdateIn,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> AdminAccessOut:
@@ -375,7 +378,7 @@ def update_admin_role(
 
     _guard_last_super_admin(db, user_id)
     assignment.role_id = int(role.id)
-    _audit(db, "admin.access_role_updated", context)
+    _audit(db, "admin.access_role_updated", context, request=request)
     db.commit()
     return _access_payload(db)
 
@@ -383,6 +386,7 @@ def update_admin_role(
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_admin(
     user_id: int,
+    request: Request,
     context: AdminContext = Depends(get_admin_context),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -403,6 +407,6 @@ def remove_admin(
     _guard_last_super_admin(db, user_id)
     for assignment in assignments:
         db.delete(assignment)
-    _audit(db, "admin.access_removed", context)
+    _audit(db, "admin.access_removed", context, request=request)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
