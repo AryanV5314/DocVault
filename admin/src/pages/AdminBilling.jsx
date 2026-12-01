@@ -42,7 +42,7 @@ export default function AdminBilling() {
 
   return (
     <AdminLayout
-      title="Plans & billing"
+      title="Plans & Billing"
       subtitle="Live subscription tiers, invoices, renewals and payment collection from MySQL."
       actions={
         <button className="btn btn-white" onClick={load} disabled={loading}>

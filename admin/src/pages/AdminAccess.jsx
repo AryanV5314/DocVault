@@ -248,7 +248,7 @@ export default function AdminAccess() {
 
   if (!data && loading) {
     return (
-      <AdminLayout title="Access & roles" subtitle={subtitle}>
+      <AdminLayout title="Access & Roles" subtitle={subtitle}>
         <section className="panel">
           <p className="panel-empty">Reading administrator roles from MySQL…</p>
         </section>
@@ -258,7 +258,7 @@ export default function AdminAccess() {
 
   if (!data && error) {
     return (
-      <AdminLayout title="Access & roles" subtitle={subtitle}>
+      <AdminLayout title="Access & Roles" subtitle={subtitle}>
         <section className="panel">
           <div className="content-alert"><AlertCircle size={14} /> {error}</div>
           <button className="btn btn-white" onClick={load}>Retry</button>
@@ -272,7 +272,7 @@ export default function AdminAccess() {
 
   return (
     <AdminLayout
-      title="Access & roles"
+      title="Access & Roles"
       subtitle={subtitle}
       actions={
         <>

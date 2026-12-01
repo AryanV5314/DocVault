@@ -92,7 +92,7 @@ export default function AdminAudit() {
 
   return (
     <AdminLayout
-      title="Audit trail"
+      title="Audit Trail"
       subtitle="Append-only security, administrator and document activity read live from MySQL."
       actions={
         <>

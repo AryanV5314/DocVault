@@ -140,7 +140,7 @@ export default function AdminContact() {
 
   if (!data && loading) {
     return (
-      <AdminLayout title="Contact inbox" subtitle={subtitle}>
+      <AdminLayout title="Contact Inbox" subtitle={subtitle}>
         <section className="panel">
           <p className="panel-empty">Reading contact messages from MySQL…</p>
         </section>
@@ -150,7 +150,7 @@ export default function AdminContact() {
 
   if (!data && error) {
     return (
-      <AdminLayout title="Contact inbox" subtitle={subtitle}>
+      <AdminLayout title="Contact Inbox" subtitle={subtitle}>
         <section className="panel">
           <div className="content-alert">
             <AlertCircle size={14} /> {error}
@@ -165,7 +165,7 @@ export default function AdminContact() {
 
   return (
     <AdminLayout
-      title="Contact inbox"
+      title="Contact Inbox"
       subtitle={subtitle}
       actions={
         <button className="btn btn-white" onClick={load} disabled={loading}>

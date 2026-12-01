@@ -73,7 +73,7 @@ export default function AdminStorage() {
 
   return (
     <AdminLayout
-      title="Storage management"
+      title="Storage Management"
       subtitle="Live encrypted storage usage calculated from your users, documents, versions and trash."
       actions={
         <button className="btn btn-white" onClick={load} disabled={loading}>

@@ -243,7 +243,7 @@ export default function AdminUsers() {
 
   if (!data && loading) {
     return (
-      <AdminLayout title="Users & workspaces" subtitle={subtitle}>
+      <AdminLayout title="Users & Workspaces" subtitle={subtitle}>
         <section className="panel">
           <p className="panel-empty">Reading accounts from MySQL…</p>
         </section>
@@ -253,7 +253,7 @@ export default function AdminUsers() {
 
   if (!data && error) {
     return (
-      <AdminLayout title="Users & workspaces" subtitle={subtitle}>
+      <AdminLayout title="Users & Workspaces" subtitle={subtitle}>
         <section className="panel">
           <div className="content-alert"><AlertCircle size={14} /> {error}</div>
           <button className="btn btn-white" onClick={load}>Retry</button>
@@ -271,7 +271,7 @@ export default function AdminUsers() {
 
   return (
     <AdminLayout
-      title="Users & workspaces"
+      title="Users & Workspaces"
       subtitle={subtitle}
       actions={
         <>

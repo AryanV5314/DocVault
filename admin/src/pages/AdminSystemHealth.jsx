@@ -45,7 +45,7 @@ export default function AdminSystemHealth() {
 
   return (
     <AdminLayout
-      title="System health"
+      title="System Health"
       subtitle="Live service availability, queue depth, latency and background job status."
       actions={
         <button className="btn btn-white" onClick={load} disabled={loading}>

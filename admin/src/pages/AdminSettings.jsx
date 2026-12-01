@@ -105,7 +105,7 @@ export default function AdminSettings() {
 
   return (
     <AdminLayout
-      title="Platform settings"
+      title="Platform Settings"
       subtitle="Configure live admin policies, notifications and your administrator password."
       actions={
         <button className="btn btn-white" onClick={load} disabled={loading}>
