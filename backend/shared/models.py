@@ -509,6 +509,18 @@ class ServiceHealth(Base):
     last_checked_at = Column(DateTime)
 
 
+class HealthSample(Base):
+    """One recorded probe result, used to derive real rolling uptime."""
+
+    __tablename__ = "health_check_samples"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    service_key = Column(String(100), nullable=False, index=True)
+    status = Column(String(20), nullable=False)
+    latency_ms = Column(Integer)
+    checked_at = Column(DateTime, nullable=False, index=True)
+
+
 class AdminRole(Base):
     __tablename__ = "admin_roles"
 

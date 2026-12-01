@@ -1224,3 +1224,90 @@
   display: flex;
   gap: 6px;
 }
+
+/* System Health: live overall banner and first-load skeleton */
+.health-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.health-banner > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.health-banner-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.health-banner-text > span {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.health-banner--green { background: var(--green-soft); border-color: var(--green); }
+.health-banner--amber { background: var(--amber-soft); border-color: var(--amber); }
+.health-banner--red { background: var(--red-soft); border-color: var(--red); }
+.health-banner--gray { background: var(--line-soft); }
+.health-banner--green > svg { color: var(--green); }
+.health-banner--amber > svg { color: var(--amber); }
+.health-banner--red > svg { color: var(--red); }
+
+.admin-health-cols .pill svg {
+  margin-right: 4px;
+  vertical-align: -1px;
+}
+
+.health-service {
+  min-width: 0;
+}
+
+.health-service small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.health-skeleton {
+  display: inline-block;
+  height: 12px;
+  max-width: 100%;
+  border-radius: 4px;
+  background: linear-gradient(90deg, var(--line-soft), var(--line), var(--line-soft));
+  background-size: 200% 100%;
+  animation: health-shimmer 1.4s linear infinite;
+  vertical-align: middle;
+}
+
+.health-spin {
+  animation: health-spin 1s linear infinite;
+}
+
+@keyframes health-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+@keyframes health-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .health-skeleton,
+  .health-spin {
+    animation: none;
+  }
+}

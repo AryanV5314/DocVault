@@ -10,11 +10,12 @@ from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.orm import Session
 
 from shared.config import settings
 from shared.database import get_db
+from shared.health import THRESHOLDS, status_from_latency, worst_status
 from shared.models import (
     AdminSetting,
     AuditEvent,
@@ -22,9 +23,9 @@ from shared.models import (
     Document,
     DocumentFile,
     DocumentVersion,
+    HealthSample,
     Invoice,
     Plan,
-    ServiceHealth,
     Subscription,
     User,
     UserStorage,
@@ -51,6 +52,7 @@ from shared.schemas import (
 from shared.security import utcnow
 
 from ..auth import AdminContext, get_admin_context, require_permission
+from ..health_probe import run_remote_probes
 
 audit_router = APIRouter(
     prefix="/api/admin/audit",
@@ -70,6 +72,11 @@ storage_router = APIRouter(
 system_router = APIRouter(
     prefix="/api/admin/system-health",
     tags=["admin-system"],
+    dependencies=[Depends(require_permission("system.operate"))],
+)
+health_router = APIRouter(
+    prefix="/api/admin",
+    tags=["admin-health"],
     dependencies=[Depends(require_permission("system.operate"))],
 )
 settings_router = APIRouter(
@@ -759,71 +766,136 @@ def storage_overview(db: Session = Depends(get_db)) -> AdminStorageOut:
     )
 
 
-@system_router.get("", response_model=AdminSystemHealthOut)
-def system_health(db: Session = Depends(get_db)) -> AdminSystemHealthOut:
-    services = list(db.scalars(select(ServiceHealth).order_by(ServiceHealth.service_name)))
-    queues = list(db.scalars(select(BackgroundQueue).order_by(BackgroundQueue.id)))
+def _human_bytes(value: int) -> str:
+    size = float(value or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} TB"
+
+
+def _system_health_payload(db: Session) -> AdminSystemHealthOut:
+    """Build one live snapshot. Never raises: a failed probe becomes a row."""
+    started = clock.perf_counter()
     now = utcnow()
 
-    # Always report the two probes this service can perform itself: its own API
-    # and the database connection. Operational telemetry may add more rows.
-    measured: list[SystemServiceOut] = []
-    recorded_keys = {item.service_key for item in services}
-    if "admin-api" not in recorded_keys:
-        measured.append(
-            SystemServiceOut(
-                key="admin-api",
-                name="Admin API",
-                status="operational",
-                latency_ms=0,
-                uptime_percent=100.0,
-                checked_at=now,
+    # Database probe: round-trip timing plus the live connection count.
+    db_ok = True
+    db_started = clock.perf_counter()
+    try:
+        db.execute(text("SELECT 1"))
+    except Exception:
+        db_ok = False
+    db_latency = max(0, round((clock.perf_counter() - db_started) * 1000))
+    try:
+        row = db.execute(text("SHOW STATUS LIKE 'Threads_connected'")).first()
+        connections = int(row[1]) if row else None
+    except Exception:
+        connections = None
+
+    # Same totals the Storage Management page reports.
+    try:
+        used = int(
+            db.scalar(
+                select(func.coalesce(func.sum(Document.file_size_bytes), 0)).where(
+                    Document.is_deleted.is_(False)
+                )
             )
+            or 0
         )
-    if "mysql" not in recorded_keys:
-        started = clock.perf_counter()
-        try:
-            db.execute(select(1))
-            mysql_status = "operational"
-        except Exception:
-            mysql_status = "down"
-        latency = max(0, round((clock.perf_counter() - started) * 1000))
-        measured.append(
+        capacity = int(
+            db.scalar(
+                select(func.coalesce(func.sum(UserStorage.storage_limit_bytes), 0))
+                .join(User, User.id == UserStorage.user_id)
+                .where(User.deleted_at.is_(None))
+            )
+            or 0
+        )
+        used_pct = round(used / capacity * 100, 1) if capacity else None
+    except Exception:
+        used = capacity = 0
+        used_pct = None
+
+    queues = list(db.scalars(select(BackgroundQueue).order_by(BackgroundQueue.id)))
+    rows: list[SystemServiceOut] = []
+
+    def add(key: str, name: str, status: str, latency: int | None, detail: str | None = None):
+        rows.append(
             SystemServiceOut(
-                key="mysql",
-                name="MySQL database",
-                status=mysql_status,
+                key=key,
+                name=name,
+                status=status,
                 latency_ms=latency,
-                uptime_percent=100.0 if mysql_status == "operational" else 0.0,
+                uptime_percent=None,
                 checked_at=now,
+                detail=detail,
             )
         )
-    service_rows = [
-        SystemServiceOut(
-            key=item.service_key,
-            name=item.service_name,
-            status=item.status,
-            latency_ms=int(item.latency_ms) if item.latency_ms is not None else None,
-            uptime_percent=float(item.uptime_percent)
-            if item.uptime_percent is not None
-            else None,
-            checked_at=item.last_checked_at,
+
+    add(
+        "admin-api",
+        "Admin API",
+        "operational",
+        max(0, round((clock.perf_counter() - started) * 1000)),
+        "Serving this check",
+    )
+    add(
+        "mysql",
+        "MySQL database",
+        status_from_latency(db_latency, failed=not db_ok),
+        db_latency if db_ok else None,
+        f"{connections} connections" if connections is not None else "Connection count unavailable",
+    )
+    for probe in run_remote_probes():
+        detail = probe.detail
+        if probe.key == "file-storage" and used_pct is not None:
+            detail = f"{used_pct}% used · {_human_bytes(used)} of {_human_bytes(capacity)}"
+        add(probe.key, probe.name, probe.status, probe.latency_ms, detail)
+
+    # Record at most one sample per minute, then derive uptime from real history.
+    try:
+        # Keep only the rolling 24-hour window used for the uptime figure.
+        db.execute(
+            text("DELETE FROM health_check_samples WHERE checked_at < :cutoff"),
+            {"cutoff": now - timedelta(hours=24)},
         )
-        for item in services
-    ] + measured
-    uptimes = [
-        float(item.uptime_percent)
-        for item in service_rows
-        if item.uptime_percent is not None
-    ]
-    latencies = [
-        int(item.latency_ms)
-        for item in service_rows
-        if item.latency_ms is not None
-    ]
-    checked = [item.checked_at for item in service_rows if item.checked_at]
+        for row in rows:
+            recent = db.scalar(
+                select(func.count())
+                .select_from(HealthSample)
+                .where(
+                    HealthSample.service_key == row.key,
+                    HealthSample.checked_at >= now - timedelta(minutes=1),
+                )
+            )
+            if not recent:
+                db.add(
+                    HealthSample(
+                        service_key=row.key,
+                        status=row.status,
+                        latency_ms=row.latency_ms,
+                        checked_at=now,
+                    )
+                )
+        db.commit()
+        for row in rows:
+            samples = db.execute(
+                select(HealthSample.status).where(
+                    HealthSample.service_key == row.key,
+                    HealthSample.checked_at >= now - timedelta(hours=24),
+                )
+            ).scalars().all()
+            if samples:
+                up = sum(1 for value in samples if value != "down")
+                row.uptime_percent = round(up / len(samples) * 100, 2)
+    except Exception:
+        db.rollback()  # Uptime stays unknown; the rest of the snapshot still works.
+
+    uptimes = [float(row.uptime_percent) for row in rows if row.uptime_percent is not None]
+    latencies = [int(row.latency_ms) for row in rows if row.latency_ms is not None]
     return AdminSystemHealthOut(
-        services=service_rows,
+        services=rows,
         queues=[
             SystemQueueOut(
                 key=item.queue_key,
@@ -839,8 +911,21 @@ def system_health(db: Session = Depends(get_db)) -> AdminSystemHealthOut:
         average_latency_ms=round(sum(latencies) / len(latencies)) if latencies else None,
         queued_jobs=sum(int(item.queued_jobs) for item in queues),
         failed_jobs=sum(int(item.failed_jobs) for item in queues),
-        checked_at=max(checked) if checked else None,
+        checked_at=now,
+        overall_status=worst_status(row.status for row in rows),
+        thresholds=THRESHOLDS,
     )
+
+
+@system_router.get("", response_model=AdminSystemHealthOut)
+def system_health(db: Session = Depends(get_db)) -> AdminSystemHealthOut:
+    return _system_health_payload(db)
+
+
+@health_router.get("/health", response_model=AdminSystemHealthOut)
+def admin_health(db: Session = Depends(get_db)) -> AdminSystemHealthOut:
+    """Authenticated aggregate health endpoint used by the console."""
+    return _system_health_payload(db)
 
 
 def _settings_out(row: AdminSetting) -> AdminSettingOut:

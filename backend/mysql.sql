@@ -585,6 +585,16 @@ CREATE TABLE service_health (
   last_checked_at DATETIME NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Rolling probe history used to compute real uptime on the System Health page.
+CREATE TABLE health_check_samples (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  service_key VARCHAR(100) NOT NULL,
+  status VARCHAR(20) NOT NULL,
+  latency_ms INT UNSIGNED NULL,
+  checked_at DATETIME NOT NULL,
+  INDEX idx_health_sample_key_time (service_key, checked_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE storage_classes (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   class_key VARCHAR(100) NOT NULL UNIQUE,

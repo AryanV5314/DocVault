@@ -534,6 +534,7 @@ class SystemServiceOut(BaseModel):
     latency_ms: int | None = None
     uptime_percent: float | None = None
     checked_at: datetime | None = None
+    detail: str | None = None
 
 
 class SystemQueueOut(BaseModel):
@@ -553,6 +554,8 @@ class AdminSystemHealthOut(BaseModel):
     queued_jobs: int
     failed_jobs: int
     checked_at: datetime | None = None
+    overall_status: str = "operational"
+    thresholds: dict[str, float] = {}
 
 
 class AdminSettingOut(BaseModel):

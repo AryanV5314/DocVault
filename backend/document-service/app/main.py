@@ -30,6 +30,7 @@ from .routers.editing import public_router as public_editing_router
 from .routers.search import router as search_router
 from .routers.usage import router as usage_router
 from .routers.editing import router as editing_router
+from .routers.health import router as health_router
 from .routers.sharing import owner_router as shares_router
 from .routers.sharing import public_router as public_shares_router
 from .routers.teams import router as teams_router
@@ -126,6 +127,7 @@ async def security_headers(request: Request, call_next):
 
 
 app.include_router(account_deletion_router)
+app.include_router(health_router)
 app.include_router(versions_router)
 app.include_router(shares_router)
 app.include_router(public_shares_router)

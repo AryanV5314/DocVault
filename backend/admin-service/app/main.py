@@ -18,6 +18,7 @@ from .routers.admin_contact import router as contact_router
 from .routers.admin_ops import (
     audit_router,
     billing_router,
+    health_router,
     settings_router,
     storage_router,
     system_router,
@@ -48,6 +49,7 @@ app.include_router(audit_router)
 app.include_router(billing_router)
 app.include_router(storage_router)
 app.include_router(system_router)
+app.include_router(health_router)
 app.include_router(settings_router)
 
 
