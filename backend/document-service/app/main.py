@@ -30,6 +30,7 @@ from .routers.editing import public_router as public_editing_router
 from .routers.search import router as search_router
 from .routers.usage import router as usage_router
 from .routers.editing import router as editing_router
+from .routers.export import router as export_router
 from .routers.health import router as health_router
 from .routers.sharing import owner_router as shares_router
 from .routers.sharing import public_router as public_shares_router
@@ -140,6 +141,7 @@ app.include_router(comments_router)
 app.include_router(search_router)
 app.include_router(usage_router)
 app.include_router(documents_router)
+app.include_router(export_router)
 
 
 @app.get("/health", tags=["health"])

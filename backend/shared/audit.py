@@ -17,6 +17,9 @@ from shared.security import utcnow
 # Single retention rule. Cleanup is performed by a background job only.
 AUDIT_RETENTION_DAYS = 365
 
+# Hard cap for one export request so large exports cannot time out.
+EXPORT_MAX_DOCUMENTS = 500
+
 _ALLOWED_OUTCOMES = {"success", "allowed", "denied", "flagged", "logged", "failed"}
 _REDACTED_KEYS = re.compile(
     r"password|passwd|secret|token|authorization|api[-_]?key|otp|code|session|cookie|content|file_data",

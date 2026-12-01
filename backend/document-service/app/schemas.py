@@ -80,6 +80,11 @@ class DocumentListOut(BaseModel):
     offset: int
 
 
+class DocumentExportIn(BaseModel):
+    all: bool = False
+    ids: list[str] = Field(default_factory=list)
+
+
 class SearchResultOut(BaseModel):
     """One permission-scoped hit in the unified search palette."""
 

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import SettingsLayout from '../components/SettingsLayout'
 import DeleteAccountDialog from '../components/DeleteAccountDialog'
+import ExportDocumentsModal from '../components/ExportDocumentsModal'
 import { useUI } from '../ui'
 import { useSession } from '../lib/session'
 import { authApi, securityApi } from '../lib/authApi'
@@ -12,6 +13,7 @@ export default function SettingsData() {
   const { setUser } = useSession()
   const [exporting, setExporting] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [exportDocsOpen, setExportDocsOpen] = useState(false)
 
   async function exportCsv() {
     if (exporting) return
@@ -68,7 +70,7 @@ export default function SettingsData() {
             <strong>Full account export</strong>
             <p>Documents, folder structure, metadata and settings · ZIP archive</p>
           </div>
-          <button className="btn btn-primary btn-sm" onClick={() => notify('Export requested. Check your email.')}>
+          <button className="btn btn-primary btn-sm" onClick={() => setExportDocsOpen(true)}>
             Request export
           </button>
         </div>
@@ -114,6 +116,12 @@ export default function SettingsData() {
         <DeleteAccountDialog
           onClose={() => setDeleteOpen(false)}
           onDeleted={permanentlyDelete}
+          notify={notify}
+        />
+      )}
+      {exportDocsOpen && (
+        <ExportDocumentsModal
+          onClose={() => setExportDocsOpen(false)}
           notify={notify}
         />
       )}
