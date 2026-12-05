@@ -1,5 +1,5 @@
 terraform {
-  # S3 native state locking (`use_lockfile`) needs Terraform >= 1.10; CI pins 1.17.2.
+  # S3 native state locking (`use_lockfile`) needs Terraform >= 1.10; CI pins 1.10.5.
   required_version = ">= 1.10.0"
 
   required_providers {
@@ -13,12 +13,15 @@ terraform {
     }
   }
 
-  # Partial remote state: S3 (versioned + encrypted) with native S3 locking.
-  # bucket / key / region / use_lockfile are supplied by CI with
-  # `terraform init -backend-config=...`. The bucket itself is provisioned once
-  # by iac/backend/, and iac-validate.yml only ever runs `-backend=false`.
+  # Remote state: S3 (versioned + encrypted) with native S3 locking. The bucket
+  # is provisioned once by iac/backend/ and passed to every command with
+  # `terraform init -backend-config="bucket=<state bucket>"`; the CI validation
+  # job only ever runs `-backend=false`.
   backend "s3" {
-    encrypt = true
+    key          = "docvault/prod/terraform.tfstate"
+    region       = "ap-south-1"
+    encrypt      = true
+    use_lockfile = true
   }
 }
 
