@@ -1,254 +1,202 @@
-variable "project_name" {
-  description = "Project name used for resource naming and tags."
-  type        = string
-  default     = "docvault"
+variable "project" {
+  type    = string
+  default = "docvault"
 }
-
 variable "environment" {
-  description = "Deployment environment label (for example: prod, staging, shared)."
-  type        = string
-  default     = "prod"
+  type    = string
+  default = "prod"
+}
+variable "region" {
+  type    = string
+  default = "ap-south-1"
+}
+variable "dr_region" {
+  type    = string
+  default = "ap-southeast-1"
+}
+variable "enable_dr" {
+  type        = bool
+  default     = false
+  description = "Aurora Global Database secondary + S3 replication in dr_region. Needs db.r*/x* instance classes."
 }
 
-variable "aws_region" {
-  description = "AWS region where Amazon ECR repositories are provisioned."
+# ---- custom domain (OPTIONAL) -------------------------------------------------
+# Leave both empty until you own a domain. The site then runs on the Amplify branch
+# URL (https://main.<app id>.amplifyapp.com) and everything works. To add the domain
+# later: create a Route 53 public hosted zone, fill in the two values and
+# `terraform apply`; Amplify issues the certificate and writes the DNS records.
+# Set both or none. (The admin console has no public domain: it is private and
+# reached through the SSM tunnel, see setup.md.)
+variable "domain_name" {
   type        = string
-  default     = "ap-south-1"
+  default     = ""
+  description = "Public app domain, e.g. docvault.example.com (empty = use the Amplify URL)."
+}
+variable "hosted_zone_name" {
+  type        = string
+  default     = ""
+  description = "Existing Route 53 public hosted zone, e.g. example.com (empty = no custom domain). domain_name must be this zone or a subdomain of it."
+}
+variable "ses_from_email" {
+  type        = string
+  default     = ""
+  description = "Sender address when there is no domain (a single address that SES verifies by email). Defaults to admin_email. Ignored when a domain is set."
+}
+variable "alarm_email" { type = string }
+
+variable "vpc_cidr" {
+  type    = string
+  default = "10.20.0.0/16"
+}
+variable "availability_zones" {
+  type    = list(string)
+  default = ["ap-south-1a", "ap-south-1b"]
 }
 
-variable "ecr_repo_prefix" {
-  description = "Prefix for ECR repository names; must match ECR_REPO_PREFIX in GitHub Actions (default: docvault)."
+# --- data tier
+variable "aurora_engine_version" {
   type        = string
-  default     = "docvault"
+  default     = "8.0.mysql_aurora.3.08.2"
+  description = "Check: aws rds describe-db-engine-versions --engine aurora-mysql --query 'DBEngineVersions[].EngineVersion'"
+}
+variable "db_instance_class" {
+  type    = string
+  default = "db.r6g.large"
+}
+variable "db_instance_count" {
+  type    = number
+  default = 2
+}
+variable "db_name" {
+  type    = string
+  default = "docvault"
+}
+variable "redis_node_type" {
+  type    = string
+  default = "cache.t4g.small"
 }
 
+# --- compute
+variable "image_tag" {
+  type        = string
+  description = "Image tag for the FIRST deployment (git sha pushed by scripts/bootstrap-images.sh). CI manages it afterwards."
+}
 variable "services" {
-  description = "Application services whose Docker images are built and pushed by CI."
-  type        = list(string)
-  default = [
-    "content-api",
-    "admin-api",
-    "user-api",
-    "document-api",
-    "frontend",
-    "admin-frontend",
-  ]
+  type = map(object({
+    cpu         = number
+    memory      = number
+    min         = number
+    max         = number
+    spot_weight = number
+  }))
+  default = {
+    "user-service"     = { cpu = 512, memory = 1024, min = 2, max = 6, spot_weight = 1 }
+    "document-service" = { cpu = 1024, memory = 2048, min = 2, max = 8, spot_weight = 1 }
+    "content-service"  = { cpu = 256, memory = 512, min = 2, max = 4, spot_weight = 2 }
+    "admin-service"    = { cpu = 256, memory = 512, min = 1, max = 2, spot_weight = 0 }
+  }
 }
-
-variable "image_tag_mutability" {
-  description = "Tag mutability for ECR repositories (MUTABLE allows :latest updates alongside commit SHA tags)."
-  type        = string
-  default     = "MUTABLE"
-}
-
-variable "scan_on_push" {
-  description = "Enable Amazon ECR automatic image scanning on push."
-  type        = bool
-  default     = true
-}
-
-variable "encryption_type" {
-  description = "ECR image encryption type (AES256 or KMS)."
-  type        = string
-  default     = "AES256"
-}
-
-variable "kms_key_arn" {
-  description = "Optional KMS key ARN if encryption_type is KMS."
-  type        = string
-  default     = null
-}
-
-variable "keep_tagged_count" {
-  description = "Number of most recent images to retain per ECR repository."
+variable "max_upload_mb" {
   type        = number
-  default     = 20
+  default     = 9
+  description = "API Gateway HTTP APIs cap request/response payloads at 10 MB, so keep this at 9 or lower."
 }
-
-variable "untagged_expire_days" {
-  description = "Days before untagged image layers are expired by the ECR lifecycle policy."
-  type        = number
-  default     = 7
+variable "enable_ecs_exec" {
+  type    = bool
+  default = false
 }
-
-variable "force_delete_repositories" {
-  description = "Allow Terraform destroy to remove non-empty ECR repositories. Destroy is manual-only, so default is true to delete images inside repos before destroying them."
-  type        = bool
-  default     = true
-}
-
-variable "create_ci_iam_user" {
-  description = "Create a least-privilege IAM user for GitHub Actions AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY. Set to false if the user already exists manually."
+variable "enable_deletion_protection" {
   type        = bool
   default     = false
+  description = <<-EOT
+    false (default while testing) keeps `terraform destroy` clean: the ALB and Aurora cluster
+    have no deletion protection, Aurora takes no final snapshot, secrets are deleted
+    immediately instead of waiting out a recovery window, and S3/ECR wipe their contents.
+    Set true for a production account: protects the ALB and database from accidental deletion,
+    takes a final DB snapshot, and keeps deleted secrets recoverable for 7 days.
+  EOT
+}
+variable "log_retention_days" {
+  type    = number
+  default = 90
 }
 
-variable "ci_iam_user_name" {
-  description = "IAM user name for GitHub Actions CI."
-  type        = string
-  default     = "docvault-github-ci"
+# --- edge / ops
+variable "api_throttle_rate" {
+  type    = number
+  default = 200
+}
+variable "api_throttle_burst" {
+  type    = number
+  default = 400
 }
 
-variable "ci_policy_arn" {
-  description = "Reuse an existing CI policy ARN instead of creating `docvault-ci-ecr-push`. Set this when the policy already exists in the account (avoids EntityAlreadyExists)."
-  type        = string
-  default     = null
-}
-
-variable "create_ci_access_key" {
-  description = "Have Terraform generate an IAM access key (false is safer; create the key in IAM Console instead)."
-  type        = bool
-  default     = false
-}
-
-variable "enable_github_oidc" {
-  description = "Optionally create an IAM role for passwordless GitHub OIDC authentication."
-  type        = bool
-  default     = false
-}
-
-variable "create_oidc_provider" {
-  description = "Create the GitHub OIDC identity provider in AWS IAM when enable_github_oidc is true."
-  type        = bool
-  default     = true
-}
-
-variable "github_org" {
-  description = "GitHub repository owner or organization."
-  type        = string
-  default     = "AryanV5314"
-}
-
-variable "github_repo" {
-  description = "GitHub repository name."
-  type        = string
-  default     = "DocVault"
-}
-
-variable "github_branches" {
-  description = "Branches allowed to assume the OIDC role (when enable_github_oidc is true)."
-  type        = list(string)
-  default     = ["main"]
-}
-
-variable "enable_amplify_frontend" {
-  description = "Create the AWS Amplify app + production branch used for manual frontend CD deployments."
-  type        = bool
-  default     = true
-}
-
-variable "amplify_branch_name" {
-  description = "Amplify branch that receives CD deployments (the CD workflow deploys the built site here)."
-  type        = string
-  default     = "main"
-}
-
-variable "amplify_repository" {
-  description = "Optional Git repository for Amplify to build from. Leave null to deploy only via manual CD uploads."
-  type        = string
-  default     = null
-}
-
-variable "amplify_access_token" {
-  description = "GitHub token Amplify needs only when amplify_repository is set. Store in terraform.tfvars (never commit it)."
-  type        = string
-  default     = null
-  sensitive   = true
-}
-
-variable "amplify_environment_variables" {
-  description = "Environment variables for the Amplify app builds (for example VITE_API_BASE_URL)."
-  type        = map(string)
-  default     = {}
-}
-
-variable "extra_tags" {
-  description = "Additional tags to apply to all resources."
-  type        = map(string)
-  default     = {}
-}
-
-variable "database_name" {
-  type        = string
-  description = "MySQL database name for the DocVault schema."
-  default     = "docvault"
-}
-variable "database_user" {
-  type        = string
-  description = "MySQL user created as the RDS master and used by the application."
-  default     = "docvault_app"
-}
-variable "database_password" {
-  type        = string
-  description = "Database application password. Supply through an untracked terraform.tfvars file; Terraform state is encrypted in S3."
-  sensitive   = true
-}
-variable "database_deletion_protection" {
-  type        = bool
-  description = "Protect production RDS from accidental deletion. Set false only for an explicitly approved teardown."
-  default     = true
-}
-variable "frontend_url" {
-  type        = string
-  description = "Public frontend origin allowed by the APIs, e.g. https://main.xxxxx.amplifyapp.com."
-  default     = "https://main.d382tlwe2z5tt0.amplifyapp.com"
-}
-variable "jwt_secret" {
-  type        = string
-  description = "Random 32+ character JWT signing secret."
-  sensitive   = true
-}
-variable "admin_api_key" {
-  type        = string
-  description = "Long random break-glass admin API key."
-  sensitive   = true
+# --- email
+variable "ses_from_local_part" {
+  type    = string
+  default = "no-reply"
 }
 variable "admin_email" {
   type        = string
-  description = "Initial administrator email."
+  description = "Email of the first admin account created on first boot."
 }
-variable "admin_password" {
-  type        = string
-  description = "Initial administrator password, at least 12 characters."
-  sensitive   = true
-}
-variable "document_encryption_key" {
-  type        = string
-  description = "Stable random master material used to derive document AES-256-GCM keys. Back it up securely; changing it makes existing files unreadable."
-  sensitive   = true
-}
-variable "ses_smtp_username" {
-  type        = string
-  description = "SES SMTP credential username for verification and expiry emails."
-  sensitive   = true
-}
-variable "ses_smtp_password" {
-  type        = string
-  description = "SES SMTP credential password."
-  sensitive   = true
-}
-variable "document_bucket_name" {
-  type        = string
-  description = "Globally unique S3 bucket name for encrypted document objects."
-  default     = ""
-}
-variable "redis_node_type" {
-  description = "ElastiCache Redis node type for the application cache."
-  type        = string
-  default     = "cache.t4g.micro"
-}
-variable "redis_node_count" {
-  description = "ElastiCache node count; 2 enables Multi-AZ automatic failover."
+variable "trusted_proxy_hops" {
   type        = number
-  default     = 2
+  default     = 3
+  description = "Proxies appending to X-Forwarded-For: Amplify (CloudFront), API Gateway, ALB."
 }
-variable "min_tasks" {
-  type        = number
-  description = "Minimum ECS tasks per API service."
-  default     = 2
+
+variable "enable_bastion" {
+  type        = bool
+  default     = true
+  description = "Tiny private EC2 that hosts the SSM tunnel to the admin console and Grafana. Set false only if your account cannot launch EC2 instances; the website and APIs still deploy but the admin console is then unreachable."
 }
-variable "max_tasks" {
-  type        = number
-  description = "Maximum ECS tasks per API service."
-  default     = 4
+variable "bastion_instance_type" {
+  type        = string
+  default     = "t3.micro"
+  description = "Tiny private EC2 used only as the SSM tunnel endpoint. t3.micro is free-tier eligible; larger/ARM types need a paid account."
+}
+
+# ---- CI identity (GitHub Actions) --------------------------------------------
+variable "create_ci_iam_user" {
+  type        = bool
+  default     = false
+  description = "Create the least-privilege IAM user for GitHub Actions static credentials."
+}
+variable "ci_iam_user_name" {
+  type    = string
+  default = "docvault-github-ci"
+}
+variable "ci_policy_arn" {
+  type        = string
+  default     = null
+  description = "Reuse an existing CI policy ARN instead of creating one."
+}
+variable "create_ci_access_key" {
+  type    = bool
+  default = false
+}
+variable "enable_github_oidc" {
+  type    = bool
+  default = false
+}
+variable "create_oidc_provider" {
+  type    = bool
+  default = true
+}
+variable "github_org" {
+  type    = string
+  default = "AryanV5314"
+}
+variable "github_repo" {
+  type    = string
+  default = "DocVault"
+}
+variable "github_branches" {
+  type    = list(string)
+  default = ["main"]
+}
+variable "extra_tags" {
+  type    = map(string)
+  default = {}
 }

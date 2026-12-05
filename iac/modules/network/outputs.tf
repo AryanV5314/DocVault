@@ -1,27 +1,34 @@
 output "vpc_id" {
-  value = aws_vpc.main.id
+  description = "ID of the VPC."
+  value       = aws_vpc.main.id
 }
-output "private_subnet_ids" {
-  value = aws_subnet.private[*].id
+
+output "vpc_cidr" {
+  description = "CIDR block of the VPC (used for the DNS resolver and forwarded-IPs)."
+  value       = aws_vpc.main.cidr_block
 }
-output "database_subnet_ids" {
-  value = aws_subnet.database[*].id
+
+output "public_subnet_ids" {
+  description = "Public subnet IDs (NAT gateway only)."
+  value       = aws_subnet.public[*].id
 }
-output "database_security_group_id" {
-  value = aws_security_group.database.id
+
+output "app_subnet_ids" {
+  description = "Private subnet IDs for ECS tasks and the internal ALB."
+  value       = aws_subnet.app[*].id
 }
-output "task_security_group_id" {
-  value = aws_security_group.tasks.id
+
+output "data_subnet_ids" {
+  description = "Private subnet IDs for Aurora and ElastiCache."
+  value       = aws_subnet.data[*].id
 }
-output "alb_security_group_id" {
-  value = aws_security_group.alb.id
+
+output "nat_gateway_id" {
+  description = "ID of the single NAT gateway."
+  value       = aws_nat_gateway.main.id
 }
-output "vpc_link_security_group_id" {
-  value = aws_security_group.vpc_link.id
-}
-output "maintenance_instance_id" {
-  value = aws_instance.maintenance.id
-}
-output "maintenance_security_group_id" {
-  value = aws_security_group.maintenance.id
+
+output "flow_log_group_name" {
+  description = "Name of the VPC flow log group."
+  value       = aws_cloudwatch_log_group.flow.name
 }

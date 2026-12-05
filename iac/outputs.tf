@@ -1,91 +1,130 @@
-output "aws_region" {
-  description = "AWS region hosting the ECR repositories."
-  value       = var.aws_region
+output "app_url" {
+  description = "Public site URL: the custom domain when set, otherwise the Amplify branch URL."
+  value       = local.app_url
 }
 
-output "ecr_registry_id" {
-  description = "AWS account ID owning the ECR registry."
-  value       = values(module.ecr_repositories)[0].registry_id
+output "custom_domain_enabled" {
+  description = "True when a custom domain is configured for the site."
+  value       = local.use_domain
+}
+
+output "ecr_registry" {
+  description = "Registry that docker tag/push and CI use."
+  value       = "${local.acct}.dkr.ecr.${var.region}.amazonaws.com"
 }
 
 output "ecr_repository_urls" {
-  description = "Map of service name to Amazon ECR repository URI."
-  value       = { for service, repo in module.ecr_repositories : service => repo.repository_url }
+  description = "Map of image name (user-service, admin-web, gradana...) to repository URL."
+  value       = module.ecr.repository_urls
 }
 
-output "ecr_repository_arns" {
-  description = "Map of service name to Amazon ECR repository ARN."
-  value       = { for service, repo in module.ecr_repositories : service => repo.repository_arn }
+output "cluster_name" {
+  description = "ECS cluster name."
+  value       = module.ecs.cluster_name
+}
+
+output "private_subnet_ids" {
+  description = "Private app subnet IDs (tasks and the internal ALB)."
+  value       = module.network.app_subnet_ids
+}
+
+output "app_security_group_id" {
+  description = "Security group of the ECS tasks."
+  value       = module.security_groups.app_security_group_id
 }
 
 output "api_base_url" {
-  description = "Public API Gateway URL used by the frontend build."
+  description = "Public HTTP API URL used by the frontend build."
   value       = module.api_gateway.api_base_url
 }
 
-output "document_bucket_name" {
-  description = "Private S3 bucket storing encrypted document objects."
-  value       = module.s3.document_bucket
-}
-
-output "database_endpoint" {
-  description = "Private RDS MySQL endpoint."
-  value       = module.database.endpoint
-}
-
-output "redis_primary_endpoint" {
-  description = "Private ElastiCache Redis primary endpoint used as the application cache."
-  value       = module.redis.primary_endpoint
-}
-
-output "maintenance_instance_id" {
-  description = "Private SSM instance used for database maintenance and seed import."
-  value       = module.network.maintenance_instance_id
-}
-
-
-output "alb_dns_name" {
-  description = "Internal application load balancer DNS name."
-  value       = module.application.alb_dns_name
-}
-
-output "grafana_url" {
-  description = "Private Grafana URL. Open it through an SSM port-forward to the internal ALB on port 3001."
-  value       = "http://${module.application.alb_dns_name}:3001"
-}
-
-output "admin_console_url" {
-  description = "Private admin console URL. It only resolves inside the VPC; open it through an SSM port-forwarding session."
-  value       = "http://${module.application.alb_dns_name}:8080"
-}
-
 output "amplify_app_id" {
-  description = "AWS Amplify app ID for the frontend CD workflow (null if enable_amplify_frontend = false)."
-  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].app_id : null
+  description = "AWS Amplify app ID for the frontend CD workflow."
+  value       = module.amplify.app_id
 }
 
 output "amplify_app_arn" {
-  description = "ARN of the frontend Amplify app."
-  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].app_arn : null
+  description = "ARN of the Amplify app."
+  value       = module.amplify.app_arn
 }
 
 output "amplify_branch_name" {
   description = "Amplify branch that receives CD deployments."
-  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].branch_name : null
+  value       = module.amplify.branch_name
 }
 
 output "amplify_default_domain" {
-  description = "Default Amplify domain for the frontend."
-  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].default_domain : null
+  description = "Default Amplify domain of the frontend app."
+  value       = module.amplify.default_domain
 }
 
 output "amplify_branch_url" {
   description = "HTTPS URL of the deployed frontend branch."
-  value       = var.enable_amplify_frontend ? module.amplify_frontend[0].branch_url : null
+  value       = module.amplify.branch_url
+}
+
+output "frontend_artifacts_bucket" {
+  description = "Bucket that keeps frontend build artifacts for rollbacks."
+  value       = module.s3.artifacts_bucket
+}
+
+output "documents_bucket" {
+  description = "Private bucket that stores encrypted document objects."
+  value       = module.s3.documents_bucket
+}
+
+output "database_endpoint" {
+  description = "Private Aurora writer endpoint."
+  value       = module.database.endpoint
+}
+
+output "redis_primary_endpoint" {
+  description = "Private ElastiCache primary endpoint used as the application cache."
+  value       = module.redis.primary_endpoint
+}
+
+output "alb_dns_name" {
+  description = "Internal application load balancer DNS name."
+  value       = module.alb.alb_dns_name
+}
+
+output "admin_console_url" {
+  description = "Private admin console URL; open it through an SSM port-forward."
+  value       = "http://${module.alb.alb_dns_name}:8080"
+}
+
+output "grafana_url" {
+  description = "Private Grafana URL; open it through an SSM port-forward on port 3001."
+  value       = "http://${module.alb.alb_dns_name}:3001"
+}
+
+output "amp_workspace_id" {
+  description = "Amazon Managed Prometheus workspace that receives the metrics."
+  value       = module.monitoring.workspace_id
+}
+
+output "secrets_arn" {
+  description = "ARN of the runtime secret (JWT, document key, admin password, Redis token)."
+  value       = module.secrets.app_secret_arn
+}
+
+output "ses_identity" {
+  description = "Verified SES identity: the domain, or the single verified address."
+  value       = local.use_domain ? var.hosted_zone_name : local.ses_from
+}
+
+output "admin_bastion_instance_id" {
+  description = "SSM tunnel instance ID (null when enable_bastion = false)."
+  value       = module.admin_access.bastion_instance_id
+}
+
+output "admin_tunnel_policy_arn" {
+  description = "Attach to any IAM user/role that may open the admin tunnel."
+  value       = module.admin_access.admin_tunnel_policy_arn
 }
 
 output "ci_iam_policy_arn" {
-  description = "ARN of the least-privilege IAM policy scoped to DocVault ECR repositories."
+  description = "ARN of the least-privilege IAM policy scoped to the ECR repositories."
   value       = module.ci_ecr_iam.policy_arn
 }
 
@@ -95,12 +134,12 @@ output "ci_iam_user_name" {
 }
 
 output "ci_access_key_id" {
-  description = "Generated IAM Access Key ID (null if create_ci_access_key = false)."
+  description = "Generated IAM access key ID (null if create_ci_access_key = false)."
   value       = module.ci_ecr_iam.access_key_id
 }
 
 output "ci_secret_access_key" {
-  description = "Generated IAM Secret Access Key (null if create_ci_access_key = false)."
+  description = "Generated IAM secret access key (null if create_ci_access_key = false)."
   value       = module.ci_ecr_iam.secret_access_key
   sensitive   = true
 }

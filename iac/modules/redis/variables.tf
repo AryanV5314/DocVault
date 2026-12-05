@@ -1,42 +1,29 @@
-variable "name" {
-  description = "Resource name prefix (for example docvault-prod)."
-  type        = string
-}
-
-variable "vpc_id" {
-  description = "VPC that hosts the Redis cluster."
-  type        = string
-}
-
-variable "subnet_ids" {
-  description = "Private subnets for the Redis subnet group (different AZs)."
-  type        = list(string)
-}
-
-variable "task_security_group_id" {
-  description = "ECS task security group allowed to reach Redis on 6379."
+variable "name_prefix" {
+  description = "Prefix for the replication group, subnet group and parameter group names."
   type        = string
 }
 
 variable "node_type" {
   description = "ElastiCache node type."
   type        = string
-  default     = "cache.t4g.micro"
 }
 
-variable "node_count" {
-  description = "Number of cache nodes; 2 enables Multi-AZ automatic failover."
-  type        = number
-  default     = 2
-
-  validation {
-    condition     = var.node_count >= 1 && var.node_count <= 6
-    error_message = "node_count must be between 1 and 6."
-  }
+variable "subnet_ids" {
+  description = "Private data subnets for the cache subnet group."
+  type        = list(string)
 }
 
-variable "engine_version" {
-  description = "Redis engine version."
+variable "security_group_id" {
+  description = "Security group that accepts Redis only from the ECS tasks."
   type        = string
-  default     = "7.1"
+}
+
+variable "kms_key_arn" {
+  description = "ARN of the key that encrypts the cache at rest."
+  type        = string
+}
+
+variable "deletion_protection" {
+  description = "When true, changes are scheduled for the maintenance window instead of applied now."
+  type        = bool
 }
