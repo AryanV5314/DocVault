@@ -6,7 +6,7 @@ account can never be inspected or revoked (broken access control).
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -144,8 +144,14 @@ def delete_avatar(
 def get_avatar(
     filename: str,
     user: User = Depends(get_current_user),
-) -> FileResponse:
+) -> Response:
     """Serve a stored avatar to authenticated clients on the same origin."""
+    if avatar_store.is_s3():
+        stored = avatar_store.read(filename)
+        if stored is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found.")
+        data, media_type = stored
+        return Response(content=data, media_type=media_type)
     path = avatar_store.path_for(filename)
     if path is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Photo not found.")

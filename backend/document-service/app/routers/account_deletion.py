@@ -20,7 +20,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from shared import s3 as s3util
 from shared.audit import client_ip, log_audit, user_agent
+from shared.config import settings
 from shared.database import get_db
 from shared.models import (
     AdminRoleAssignment,
@@ -329,13 +331,19 @@ def delete_account(
 
     filename = (user.avatar_url or "").rsplit("/", 1)[-1]
     if AVATAR_NAME.fullmatch(filename):
-        avatar = AVATAR_DIR / filename
         for attempt in range(3):
             try:
-                if avatar.exists():
-                    avatar.unlink()
+                if settings.avatar_backend == "s3":
+                    # Production keeps avatars in the document bucket.
+                    s3util.client().delete_object(
+                        Bucket=settings.s3_bucket, Key=f"avatars/{filename}"
+                    )
+                else:
+                    avatar = AVATAR_DIR / filename
+                    if avatar.exists():
+                        avatar.unlink()
                 break
-            except OSError:
+            except Exception:
                 if attempt == 2:
                     failed += 1
                 else:

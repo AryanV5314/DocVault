@@ -1,17 +1,25 @@
-"""Local, permanent storage for profile avatars.
+"""Storage for profile avatars: S3 in production, a local volume in development.
 
-Images are written under AVATAR_DIR (a mounted, persistent volume in Docker) and
-served back through the user API on the same origin, so the browser's CSP
-`img-src 'self'` allows them without relaxing security headers.
+AVATAR_BACKEND=s3 keeps images under `avatars/` in the document bucket, because a
+container's own disk is ephemeral and not shared between ECS tasks. With the
+local backend images live under AVATAR_DIR. Either way they are served back
+through the user API on the same origin, so the browser's CSP `img-src 'self'`
+allows them without relaxing security headers.
 """
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 from pathlib import Path
 
 from fastapi import HTTPException, UploadFile, status
+
+from shared import s3 as s3util
+from shared.config import settings
+
+logger = logging.getLogger("docvault.avatars")
 
 BASE_DIR = Path(os.getenv("AVATAR_DIR", "/srv/avatars"))
 ALLOWED_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
@@ -62,15 +70,49 @@ def _looks_like_image(data: bytes, content_type: str) -> bool:
     return data[:3] == b"\xff\xd8\xff"
 
 
+_MEDIA = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+
+
+def is_s3() -> bool:
+    return settings.avatar_backend == "s3"
+
+
+def _object_key(filename: str) -> str:
+    return f"avatars/{filename}"
+
+
 def store(user_public_id: str, data: bytes, extension: str) -> tuple[str, str]:
     """Persist the image and return (stored filename, public URL)."""
-    ensure_dir()
     safe_owner = _SAFE.sub("", user_public_id)[:32] or "user"
     from secrets import token_hex
 
     filename = f"{safe_owner}_{token_hex(8)}{extension}"
-    (BASE_DIR / filename).write_bytes(data)
+    if is_s3():
+        s3util.client().put_object(
+            Bucket=settings.s3_bucket,
+            Key=_object_key(filename),
+            Body=data,
+            ContentType=_MEDIA[extension],
+            **s3util.put_params(),
+        )
+    else:
+        ensure_dir()
+        (BASE_DIR / filename).write_bytes(data)
     return filename, f"/api/auth/avatar/{filename}"
+
+
+def read(filename: str) -> tuple[bytes, str] | None:
+    """Return (bytes, media type) for a stored avatar, or None if it is absent."""
+    if not _FILENAME.fullmatch(filename):
+        return None
+    media = _MEDIA["." + filename.rsplit(".", 1)[-1]]
+    try:
+        body = s3util.client().get_object(
+            Bucket=settings.s3_bucket, Key=_object_key(filename)
+        )["Body"].read()
+    except Exception:
+        return None
+    return body, media
 
 
 def path_for(filename: str) -> Path | None:
@@ -86,9 +128,14 @@ def remove(url: str | None) -> None:
     if not url or "/api/auth/avatar/" not in url:
         return
     filename = url.rsplit("/", 1)[-1]
-    path = path_for(filename)
-    if path is not None:
-        try:
-            path.unlink()
-        except OSError:
-            pass
+    if not _FILENAME.fullmatch(filename):
+        return
+    try:
+        if is_s3():
+            s3util.client().delete_object(
+                Bucket=settings.s3_bucket, Key=_object_key(filename)
+            )
+        else:
+            (BASE_DIR / filename).unlink(missing_ok=True)
+    except Exception:  # best effort: an orphan is harmless
+        logger.warning("avatar cleanup failed for %s", filename, exc_info=True)
