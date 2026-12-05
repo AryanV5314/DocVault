@@ -42,6 +42,11 @@ Example values (replace with yours):
  You (admin) ── scripts/admin-tunnel.sh ── AWS Session Manager ── tiny private server ── admin-web
 ```
 
+**Scaling:** every service runs **one task** while the stack is quiet. ECS starts another task
+as soon as the average CPU passes **70%** (or memory passes 80%) and removes one after five quiet
+minutes, up to **4 tasks per service**. The API services take Spot capacity first and fall back
+to on-demand; `admin-service` stays on-demand so the console never loses its only task.
+
 | Part | Where it runs | How you reach it |
 |---|---|---|
 | **User website** | **Amplify** (the only Amplify app) | `https://main.dxxxx.amplifyapp.com` (or your domain later) |
@@ -447,6 +452,21 @@ sidecar.
 After a Terraform change that edits server settings, run **Deploy backend** once so the servers pick
 it up. Pull requests run **CI** (ruff, bandit, pip-audit, the backend tests, both frontend builds,
 `terraform validate`, shellcheck and a Trivy scan of every image).
+
+**One service, or one version, without a full pipeline.** These do exactly what the workflows do
+(the workflows call the same scripts), and they take a minute instead of a full build:
+
+```bash
+scripts/deploy-service.sh user-service $TAG                 # roll one service forward
+scripts/rollback-service.sh user-service previous           # its last known good version
+scripts/rollback-service.sh document-service a1b2c3d4e5f6   # one exact version
+scripts/rollback-service.sh all previous                    # every service
+scripts/rollback-frontend.sh previous                       # the website
+```
+
+Through CI instead: **Actions → Deploy backend → Run workflow** with
+`services = user-service document-service` (default: all), or **Actions → Rollback → Run workflow**
+with `component = user-service` and `target = previous` / an exact 12-character tag.
 
 ---
 
