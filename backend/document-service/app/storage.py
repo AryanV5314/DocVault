@@ -26,6 +26,7 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+from shared import s3 as s3util
 from shared.config import settings
 
 logger = logging.getLogger("docvault.storage")
@@ -91,6 +92,8 @@ def open_sealed(
 
 
 def _s3_client():
+    """The shared, cached S3 client (credentials come from the ECS task role)."""
+
     if settings.storage_backend != "s3":
         raise StorageNotConfigured("S3 is not the active storage backend.")
     if not settings.s3_bucket:
@@ -98,18 +101,9 @@ def _s3_client():
             "Document storage is not configured yet. Set S3_BUCKET and the AWS credentials."
         )
     try:
-        import boto3
-    except ImportError as exc:  # pragma: no cover - image installs boto3
-        raise StorageNotConfigured("The storage client is not installed.") from exc
-
-    kwargs: dict[str, object] = {
-        "service_name": "s3",
-        "region_name": settings.s3_region,
-    }
-    if settings.aws_access_key_id and settings.aws_secret_access_key:
-        kwargs["aws_access_key_id"] = settings.aws_access_key_id
-        kwargs["aws_secret_access_key"] = settings.aws_secret_access_key
-    return boto3.client(**kwargs)
+        return s3util.client()
+    except s3util.S3NotConfigured as exc:
+        raise StorageNotConfigured(str(exc)) from exc
 
 
 def _local_path(key: str) -> Path:
@@ -161,7 +155,7 @@ def put_object(key: str, payload: bytes) -> str | None:
             Key=key,
             Body=payload,
             ContentType="application/octet-stream",
-            ServerSideEncryption="AES256",
+            **s3util.put_params(),
         )
         return response.get("VersionId")
     except Exception as exc:  # pragma: no cover - network/credential errors

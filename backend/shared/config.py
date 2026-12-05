@@ -41,13 +41,21 @@ class Settings:
         f"{os.getenv('DATABASE_HOST', '127.0.0.1')}:{os.getenv('DATABASE_PORT', '3307')}/"
         f"{os.getenv('DATABASE_NAME', 'docvault')}?charset=utf8mb4"
     )
-    admin_api_key: str = os.getenv("ADMIN_API_KEY", "docvault-admin-dev-key")
+    # Empty (the default) disables the X-Admin-Key break-glass path entirely.
+    admin_api_key: str = os.getenv("ADMIN_API_KEY", "")
+    # Path to the RDS CA bundle. When set, the MySQL connection is TLS-verified.
+    database_ssl_ca: str = os.getenv("DATABASE_SSL_CA", "")
     admin_email: str = os.getenv("ADMIN_EMAIL", "admin@docvault.local").strip().lower()
     admin_password: str = os.getenv("ADMIN_PASSWORD", "ChangeMe123!")
     cors_origins: tuple[str, ...] = _csv(
         os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:8080")
     )
     environment: str = os.getenv("APP_ENV", "development")
+    # Set per service (content-service, user-service, document-service,
+    # admin-service). Production safety checks that only matter to one service
+    # (admin password, document encryption key) are skipped for the others, so a
+    # secret never has to be injected into a container that does not use it.
+    service_name: str = os.getenv("SERVICE_NAME", "").strip().lower()
     content_locale: str = os.getenv("CONTENT_LOCALE", "en")
     service_discovery_domain: str = os.getenv(
         "SERVICE_DISCOVERY_DOMAIN", "docvault-prod.internal"
@@ -98,6 +106,13 @@ class Settings:
     aws_access_key_id: str = os.getenv("AWS_ACCESS_KEY_ID", "")
     aws_secret_access_key: str = os.getenv("AWS_SECRET_ACCESS_KEY", "")
     document_encryption_key: str = os.getenv("DOCUMENT_ENCRYPTION_KEY", "")
+    # Optional customer-managed KMS key. When set, S3 objects use SSE-KMS (with a
+    # bucket key) on top of the application-level AES-256-GCM encryption. The
+    # production bucket policy rejects a PUT that is not SSE-KMS encrypted.
+    s3_kms_key_id: str = os.getenv("S3_KMS_KEY_ID", "")
+    # Profile photos: `local` (dev volume) or `s3` (every real environment).
+    avatar_backend: str = os.getenv("AVATAR_BACKEND", "local").strip().lower()
+    avatar_max_bytes: int = int(os.getenv("AVATAR_MAX_MB", "5")) * 1024 * 1024
     document_local_dir: str = os.getenv("DOCUMENT_LOCAL_DIR", "/srv/storage")
     max_upload_bytes: int = int(os.getenv("MAX_UPLOAD_MB", "25")) * 1024 * 1024
     # Bucket versioning is switched on at startup so every replacement keeps a
@@ -150,11 +165,17 @@ class Settings:
         if "localhost" in self.frontend_base_url or "127.0.0.1" in self.frontend_base_url:
             return []
         problems: list[str] = []
+        admin_service = self.service_name in {"", "admin-service"}
+        document_service = self.service_name in {"", "document-service"}
         if self.jwt_secret in _INSECURE_JWT_SECRETS or len(self.jwt_secret) < 32:
             problems.append("JWT_SECRET is missing, short or still the development default")
-        if self.admin_api_key in _INSECURE_ADMIN_KEYS:
+        # An empty ADMIN_API_KEY simply disables break-glass access, which is the
+        # recommended production posture. Only the published default is unsafe.
+        if self.admin_api_key == _PUBLIC_ADMIN_KEY:
             problems.append("ADMIN_API_KEY is still the public development default")
-        if self.admin_password in _INSECURE_ADMIN_PASSWORDS or len(self.admin_password) < 12:
+        if admin_service and (
+            self.admin_password in _INSECURE_ADMIN_PASSWORDS or len(self.admin_password) < 12
+        ):
             problems.append("ADMIN_PASSWORD is weak or still the seeded default")
         if not self.session_cookie_secure:
             problems.append("SESSION_COOKIE_SECURE must be true in production")
@@ -163,11 +184,24 @@ class Settings:
             for origin in self.cors_origins
         ):
             problems.append("CORS_ORIGINS still allows a local origin in production")
+        if self.storage_backend != "s3":
+            problems.append("STORAGE_BACKEND must be s3 in production (container disks are ephemeral)")
+        if document_service and (
+            self.document_encryption_key in _INSECURE_ENCRYPTION_KEYS
+            or len(self.document_encryption_key) < 32
+        ):
+            problems.append("DOCUMENT_ENCRYPTION_KEY is missing, short or still a placeholder")
         return problems
 
 
 _INSECURE_JWT_SECRETS = {"", "dev-insecure-jwt-secret-change-me"}
-_INSECURE_ADMIN_KEYS = {"", "docvault-admin-dev-key"}
+_PUBLIC_ADMIN_KEY = "docvault-admin-dev-key"
+_INSECURE_ADMIN_KEYS = {"", _PUBLIC_ADMIN_KEY}
+_INSECURE_ENCRYPTION_KEYS = {
+    "",
+    "dev-insecure-document-encryption-key-change-me",
+    "replace-with-openssl-rand-base64-32",
+}
 _INSECURE_ADMIN_PASSWORDS = {"", "ChangeMe123!"}
 
 

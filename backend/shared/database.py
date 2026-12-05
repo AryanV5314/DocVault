@@ -9,8 +9,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from .config import settings
 
+_connect_args: dict = {}
+if settings.database_ssl_ca:
+    # Verified TLS to Aurora (require_secure_transport is ON in the cluster).
+    _connect_args["ssl"] = {"ca": settings.database_ssl_ca}
+
 engine = create_engine(
     settings.database_url,
+    connect_args=_connect_args,
     pool_pre_ping=True,
     pool_recycle=1800,
     pool_size=5,
