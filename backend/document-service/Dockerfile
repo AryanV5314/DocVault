@@ -46,6 +46,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH=/srv/service:/srv \
     UVICORN_WORKERS=1 \
+    FORWARDED_ALLOW_IPS=127.0.0.1 \
     DOCUMENT_LOCAL_DIR=/srv/storage
 
 WORKDIR /srv/service
@@ -71,10 +72,16 @@ RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* \
 
 COPY --from=builder --chown=app:app /opt/venv /opt/venv
 COPY --chown=app:app shared /srv/shared
+# RDS/Aurora CA bundle for verified TLS (DATABASE_SSL_CA=/etc/ssl/rds/global-bundle.pem)
+ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/rds/global-bundle.pem
+# --chmod also lands on the /etc/ssl/rds directory ADD creates implicitly, which
+# then has no execute bit: the non-root user cannot traverse into it and PyMySQL
+# dies with PermissionError while loading the CA.
+RUN chmod 0755 /etc/ssl/rds && chmod 0644 /etc/ssl/rds/global-bundle.pem
 COPY --chown=app:app document-service/app ./app
 
 USER app
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS} --proxy-headers --forwarded-allow-ips='*'"]
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${UVICORN_WORKERS} --proxy-headers --forwarded-allow-ips=${FORWARDED_ALLOW_IPS}"]
