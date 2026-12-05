@@ -36,5 +36,8 @@ jobs:
     with:
       app: frontend
       image_name: frontend
+      # The public site ships through Amplify (cd-frontend-amplify.yml),
+      # not as an ECS service, so there is no ECR repository for it.
+      push_to_ecr: false
       build_args: |
         VITE_API_BASE_URL=

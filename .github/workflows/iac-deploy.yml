@@ -4,15 +4,15 @@ name: IaC Deploy (Terraform Apply)
 # Terraform — merges to main and infrastructure PRs never create or change
 # real AWS resources (they only run iac-validate.yml).
 #
-# It provisions / updates the service modules directly from iac/main.tf:
-#   - 6 Amazon ECR repositories and scoped CI IAM permissions
-#   - private multi-AZ networking, VPC endpoints, and SSM maintenance access
-#   - encrypted/versioned document storage, Secrets Manager, and SES identity
-#   - private multi-AZ MySQL, ECS Fargate APIs, internal ALB, and API Gateway
-#   - Amplify hosting, the Prometheus/Grafana monitoring service, and autoscaling
-#
-# There is no CloudWatch in this stack: no log groups, alarms, dashboard or SNS.
-# Monitoring is Prometheus + Grafana (see iac/modules/monitoring).
+# The root stack (iac/main.tf) only composes modules; every resource lives in
+# iac/modules/:
+#   - network, security_groups, kms        VPC, NAT, flow logs, security groups
+#   - ecr, database, redis, s3             images, Aurora MySQL, ElastiCache, buckets
+#   - secrets, ses, iam                    generated credentials, mail, task roles
+#   - alb, api_gateway, amplify            internal ALB, HTTP API, public hosting
+#   - ecs, admin_access                    Fargate services, private admin tier
+#   - monitoring, alarms, dr               Managed Prometheus + SNS, CloudWatch alarms, DR
+#   - ci_ecr_iam                           scoped GitHub Actions permissions
 #
 # State lives in S3 with native S3 locking (use_lockfile); the bucket is
 # bootstrapped idempotently below. No DynamoDB lock table is required.
@@ -40,16 +40,10 @@ env:
   IAC_DIR: iac
   TF_IN_AUTOMATION: "1"
   TF_INPUT: "0"
-  TF_VAR_frontend_url: ${{ vars.FRONTEND_URL || 'https://main.d382tlwe2z5tt0.amplifyapp.com' }}
-  FRONTEND_URL: ${{ vars.FRONTEND_URL || 'https://main.d382tlwe2z5tt0.amplifyapp.com' }}
-  TF_VAR_database_password: ${{ secrets.PROD_DB_PASSWORD }}
-  TF_VAR_jwt_secret: ${{ secrets.PROD_JWT_SECRET }}
-  TF_VAR_admin_api_key: ${{ secrets.PROD_ADMIN_API_KEY }}
-  TF_VAR_admin_email: ${{ secrets.PROD_ADMIN_EMAIL }}
-  TF_VAR_admin_password: ${{ secrets.PROD_ADMIN_PASSWORD }}
-  TF_VAR_document_encryption_key: ${{ secrets.PROD_DOCUMENT_ENCRYPTION_KEY }}
-  TF_VAR_ses_smtp_username: ${{ secrets.SES_SMTP_USERNAME }}
-  TF_VAR_ses_smtp_password: ${{ secrets.SES_SMTP_PASSWORD }}
+  # No secrets are passed to Terraform: every credential (JWT, document key,
+  # admin password, Redis token, SES SMTP user, Grafana password) is generated
+  # into Secrets Manager, and the public URL comes from the Amplify app itself.
+  # The non-secret settings live in terraform.tfvars.example.
 
 jobs:
   deploy:
@@ -137,12 +131,14 @@ jobs:
       # each live API revision without changing its currently deployed image.
       - name: Roll out current frontend origin to API services
         env:
-          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
-          FRONTEND_URL: ${{ env.FRONTEND_URL }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod-cluster' }}
         run: |
           set -euo pipefail
+          # Amplify's URL is only known after the apply, so read it back from the
+          # SSM parameter Terraform wrote.
+          FRONTEND_URL=$(aws ssm get-parameter             --name "/docvault/prod/urls/app" --query Parameter.Value --output text)
           FRONTEND_URL="${FRONTEND_URL%/}"
-          for service in user-api content-api document-api admin-api; do
+          for service in user-service content-service document-service admin-service; do
             current=$(aws ecs describe-services \
               --cluster "$ECS_CLUSTER" \
               --services "$service" \

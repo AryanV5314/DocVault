@@ -45,8 +45,8 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-  ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
-  ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ inputs.service }}
+  ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod-cluster' }}
+  ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}/${{ inputs.service }}
 
 jobs:
   rollback:

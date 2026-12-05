@@ -44,7 +44,7 @@ jobs:
     secrets: inherit
     with:
       service: admin-service
-      image_name: admin-api
+      image_name: admin-service
       test_paths: backend/tests/shared,backend/tests/admin_service
       lint_paths: backend/admin-service,backend/shared
       pythonpath: backend/admin-service:backend

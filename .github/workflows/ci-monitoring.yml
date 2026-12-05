@@ -74,7 +74,7 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ matrix.image }}
+          REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}/${{ matrix.image }}
           TAG: ${{ steps.image.outputs.tag }}
           LOCAL_IMAGE: docvault-${{ matrix.image }}:${{ steps.image.outputs.tag }}
         run: |
@@ -92,8 +92,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
-      ECS_SERVICE: monitoring
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod-cluster' }}
+      ECS_SERVICE: grafana
       ECR_PREFIX: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}
     steps:
       - name: Checkout repository

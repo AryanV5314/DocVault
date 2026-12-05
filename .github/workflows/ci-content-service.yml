@@ -44,7 +44,7 @@ jobs:
     secrets: inherit
     with:
       service: content-service
-      image_name: content-api
+      image_name: content-service
       test_paths: backend/tests/shared,backend/tests/content_service
       lint_paths: backend/content-service,backend/shared
       pythonpath: backend/content-service:backend

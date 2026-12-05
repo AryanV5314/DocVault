@@ -45,7 +45,7 @@ jobs:
     secrets: inherit
     with:
       service: document-service
-      image_name: document-api
+      image_name: document-service
       test_paths: backend/tests/shared,backend/tests/document_service
       lint_paths: backend/document-service,backend/shared
       pythonpath: backend/document-service:backend

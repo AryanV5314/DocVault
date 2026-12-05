@@ -38,7 +38,7 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-  AMPLIFY_APP_NAME: ${{ vars.AMPLIFY_APP_NAME || 'docvault-frontend' }}
+  AMPLIFY_APP_NAME: ${{ vars.AMPLIFY_APP_NAME || 'docvault-prod-web' }}
   AMPLIFY_BRANCH: ${{ vars.AMPLIFY_BRANCH || 'main' }}
 
 jobs:

@@ -44,7 +44,7 @@ jobs:
     secrets: inherit
     with:
       service: user-service
-      image_name: user-api
+      image_name: user-service
       test_paths: backend/tests/shared,backend/tests/user_service
       lint_paths: backend/user-service,backend/shared
       pythonpath: backend/user-service:backend

@@ -120,7 +120,7 @@ jobs:
     secrets: inherit
     with:
       service: user-service
-      image_name: user-api
+      image_name: user-service
       test_paths: backend/tests/shared,backend/tests/user_service
       lint_paths: backend/user-service,backend/shared
       pythonpath: backend/user-service:backend
@@ -135,7 +135,7 @@ jobs:
     secrets: inherit
     with:
       service: content-service
-      image_name: content-api
+      image_name: content-service
       test_paths: backend/tests/shared,backend/tests/content_service
       lint_paths: backend/content-service,backend/shared
       pythonpath: backend/content-service:backend
@@ -150,7 +150,7 @@ jobs:
     secrets: inherit
     with:
       service: document-service
-      image_name: document-api
+      image_name: document-service
       test_paths: backend/tests/shared,backend/tests/document_service
       lint_paths: backend/document-service,backend/shared
       pythonpath: backend/document-service:backend
@@ -165,7 +165,7 @@ jobs:
     secrets: inherit
     with:
       service: admin-service
-      image_name: admin-api
+      image_name: admin-service
       test_paths: backend/tests/shared,backend/tests/admin_service
       lint_paths: backend/admin-service,backend/shared
       pythonpath: backend/admin-service:backend
@@ -193,7 +193,7 @@ jobs:
     secrets: inherit
     with:
       app: admin
-      image_name: admin-frontend
+      image_name: admin-web
       build_args: |
         VITE_PUBLIC_APP_URL=http://localhost:8080
       version_override: ${{ needs.version.outputs.version }}

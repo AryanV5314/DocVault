@@ -35,7 +35,7 @@ jobs:
     secrets: inherit
     with:
       app: admin
-      image_name: admin-frontend
+      image_name: admin-web
       build_args: |
         VITE_PUBLIC_APP_URL=http://localhost:8080
 
@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 20
     env:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
-      ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+      ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod-cluster' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -71,8 +71,8 @@ jobs:
 
       - name: Deploy admin console (pinned revision)
         env:
-          ECS_SERVICE: admin-ui
-          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-admin-frontend
+          ECS_SERVICE: admin-web
+          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}/admin-web
           IMAGE_TAG: ${{ steps.image.outputs.tag }}
         run: |
           set -euo pipefail

@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       image_name:
-        description: Docker image / ECR repository suffix (for example user-api)
+        description: Docker image / ECR repository name (for example user-service)
         required: true
         type: string
       test_paths:
@@ -356,7 +356,7 @@ jobs:
         if: inputs.push_to_ecr && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ inputs.image_name }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}/${{ inputs.image_name }}
           VERSION_TAG: ${{ steps.version.outputs.image_tag }}
           SHA_TAG: ${{ steps.version.outputs.sha_tag }}
           IS_MAIN: ${{ github.ref == 'refs/heads/main' }}
@@ -376,9 +376,9 @@ jobs:
       - name: Deploy image to ECS (pinned revision)
         if: inputs.deploy && inputs.push_to_ecr && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
         env:
-          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod' }}
+          ECS_CLUSTER: ${{ vars.ECS_CLUSTER_NAME || 'docvault-prod-cluster' }}
           ECS_SERVICE: ${{ inputs.image_name }}
-          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}-${{ inputs.image_name }}
+          ECR_REPOSITORY: ${{ vars.ECR_REPO_PREFIX || 'docvault' }}/${{ inputs.image_name }}
           IMAGE_TAG: ${{ steps.version.outputs.sha_tag }}
           AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
         run: |
