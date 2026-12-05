@@ -9,12 +9,13 @@ handled **automatically** by Terraform and GitHub Actions.
 |------|---------------|
 | Create GitHub secrets (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`) | **Manual** — one-time, in GitHub repo settings |
 | Create IAM user & least-privilege policy (ECR push + Amplify deploy) | **Automatic** — Terraform (`iac/modules/ci_ecr_iam/`) |
-| Create 6 ECR repositories + lifecycle policies | **Automatic** — Terraform (`iac/modules/ecr_repository/`) |
+| Create the ECR repositories + lifecycle policies (4 APIs, `admin-web`, `grafana`, `prometheus`) | **Automatic** — Terraform (`iac/modules/ecr/`) |
 | Create S3 state bucket | **Automatic** — inside the manual IaC Deploy pipeline (`iac/backend/`) |
 | Validate Terraform on every `iac/` change | **Automatic** — `iac-validate.yml` (fmt + validate, never applies) |
 | Apply infrastructure changes | **Manual only** — `iac-deploy.yml` (`workflow_dispatch`, confirm = `apply`) |
 | Destroy infrastructure | **Manual only** — `iac-destroy.yml` (`workflow_dispatch`, safety-guarded) |
-| Create the Amplify app + `main` branch | **Automatic** — Terraform (`iac/modules/amplify_app/`), applied by `iac-deploy.yml` |
+| Create the Amplify app + `main` branch | **Automatic** — Terraform (`iac/modules/amplify/`), applied by `iac-deploy.yml` |
+| Generate every credential (JWT, document key, admin password, Redis token, SES SMTP user, Grafana) | **Automatic** — Terraform writes them to Secrets Manager; no `PROD_*` GitHub secret is needed |
 | Deploy the frontend to Amplify | **Manual only** — `cd-frontend-amplify.yml` |
 | CI build, scan, semver-tag and push images to ECR | **Automatic** — per-service pipelines in `.github/workflows/ci-*.yml` |
 | Create a semantic release tag (`vX.Y.Z`) and versioned images | **Manual only** — `release.yml` |
@@ -95,10 +96,27 @@ All infrastructure is version-controlled:
 
 | Path | Contents |
 |------|----------|
+| `iac/` | Root stack: composition, shared locals, data sources and the SSM URL parameters |
 | `iac/backend/` | One-time bootstrap: versioned, encrypted S3 state bucket |
-| `iac/modules/ecr_repository/` | 6 ECR repositories with scanning, encryption, lifecycle cleanup |
+| `iac/modules/network/` | VPC, public/app/data subnets, one NAT gateway, private routes, REJECT flow logs |
+| `iac/modules/security_groups/` | The six security groups (vpc link, ALB, tasks, Aurora, Redis, bastion) and their rules |
+| `iac/modules/kms/` | Two rotated keys: document objects (SSE-KMS) and data stores/secrets |
+| `iac/modules/ecr/` | Repositories with scanning, KMS encryption and a 40-image rollback window |
+| `iac/modules/database/` | Aurora MySQL cluster, parameter group, instances, managed master secret |
+| `iac/modules/redis/` | ElastiCache Redis (TLS + AUTH) and the generated auth token |
+| `iac/modules/s3/` | Encrypted, versioned document bucket and the frontend artifact bucket |
+| `iac/modules/secrets/` | Generated runtime, SMTP and Grafana secrets |
+| `iac/modules/ses/` | SES identity (domain or single address), DKIM, MAIL FROM, SMTP IAM user |
+| `iac/modules/iam/` | ECS trust policy, shared execution role and one task role per API |
+| `iac/modules/alb/` | Internal ALB, target groups, listener and path rules |
+| `iac/modules/api_gateway/` | HTTP API + VPC link + throttled default stage with access logs |
+| `iac/modules/amplify/` | AWS Amplify app, production branch and the `/api/*` rewrite to the HTTP API |
+| `iac/modules/ecs/` | ECS cluster, Cloud Map namespace, task definitions, services and autoscaling |
+| `iac/modules/admin_access/` | Private admin-web + Grafana, the SSM bastion and the tunnel policy |
+| `iac/modules/monitoring/` | Managed Prometheus workspace and the SNS alarm topic |
+| `iac/modules/alarms/` | The 5xx/unhealthy (deployment rollback), CPU, Aurora, Redis and API alarms |
+| `iac/modules/dr/` | Optional Aurora Global Database secondary and S3 cross-region replication |
 | `iac/modules/ci_ecr_iam/` | Least-privilege CI policy `docvault-ci-ecr-push` (+ optional IAM user / OIDC role) |
-| `iac/modules/amplify_app/` | AWS Amplify app + production branch for the public frontend |
 
 Remote state lives in S3 with native S3 locking (`use_lockfile`, Terraform
 >= 1.10) and is never stored locally.
