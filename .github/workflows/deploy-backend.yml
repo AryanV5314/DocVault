@@ -1,0 +1,131 @@
+name: Deploy backend
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", "admin/**", "scripts/**", ".github/workflows/deploy-backend.yml"]
+  workflow_dispatch:
+    inputs:
+      services:
+        description: "Space-separated services to deploy (default: all)"
+        default: "user-service document-service content-service admin-service admin-web grafana"
+permissions:
+  contents: read
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  SERVICES: ${{ github.event.inputs.services || 'user-service document-service content-service admin-service admin-web grafana' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: "backend/requirements*.txt" }
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt boto3==1.35.90
+      - run: |
+          set -e
+          PYTHONPATH=backend pytest backend/tests/shared
+          for svc in admin content user document; do
+            PYTHONPATH=backend/${svc}-service:backend pytest backend/tests/${svc}_service
+          done
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: production
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { name: user-service, file: backend/user-service/Dockerfile, ctx: backend }
+          - { name: document-service, file: backend/document-service/Dockerfile, ctx: backend }
+          - { name: content-service, file: backend/content-service/Dockerfile, ctx: backend }
+          - { name: admin-service, file: backend/admin-service/Dockerfile, ctx: backend }
+          - { name: admin-web, file: admin/Dockerfile, ctx: admin }
+          - { name: grafana, file: backend/grafana/Dockerfile, ctx: backend/grafana }
+          - { name: prometheus, file: backend/prometheus/Dockerfile, ctx: backend/prometheus }
+    steps:
+      - uses: actions/checkout@v4
+      - id: tag
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: Build (not pushed yet)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.ctx }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          load: true
+          tags: ${{ matrix.name }}:scan
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Vulnerability gate
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ matrix.name }}:scan
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Push immutable tag
+        run: |
+          IMG="${{ steps.ecr.outputs.registry }}/docvault/${{ matrix.name }}:${{ steps.tag.outputs.tag }}"
+          # Re-runs of the same commit reuse the existing immutable tag.
+          if aws ecr describe-images --repository-name "docvault/${{ matrix.name }}" --image-ids imageTag=${{ steps.tag.outputs.tag }} >/dev/null 2>&1; then
+            echo "tag already exists, skipping push"
+          else
+            docker tag "${{ matrix.name }}:scan" "$IMG" && docker push "$IMG"
+          fi
+
+  deploy:
+    needs: [build]
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Resolve the site URL (custom domain if configured, else Amplify)
+        id: urls
+        run: echo "app=$(aws ssm get-parameter --name /docvault/prod/urls/app --query Parameter.Value --output text)" >> "$GITHUB_OUTPUT"
+      - name: Rolling deploy, one service at a time
+        run: |
+          set -e
+          # API services first, then the private admin console and Grafana.
+          for svc in $SERVICES; do
+            scripts/deploy-service.sh "$svc" "${{ needs.build.outputs.tag }}"
+          done
+      - name: Smoke test through Amplify
+        run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"
+      - name: Roll everything back if the smoke test or a rollout failed
+        if: failure()
+        run: |
+          echo "::error::Deployment failed - restoring previous versions"
+          NEW_TAG="${{ needs.build.outputs.tag }}"
+          for svc in $SERVICES; do
+            # Only services that actually moved to the new tag need reverting;
+            # the rest (failed earlier, or never reached) already run the old one.
+            LAST=$(aws ssm get-parameter --name "/docvault/prod/last-good/$svc" --query Parameter.Value --output text 2>/dev/null || true)
+            if [ "$LAST" = "$NEW_TAG" ]; then
+              scripts/rollback-service.sh "$svc" previous || echo "::warning::could not roll back $svc automatically"
+            else
+              echo "$svc is not on $NEW_TAG - nothing to roll back"
+            fi
+          done

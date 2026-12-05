@@ -1,0 +1,43 @@
+name: Rollback
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: "What to roll back"
+        type: choice
+        options: [backend-all, user-service, document-service, content-service, admin-service, admin-web, grafana, frontend-public]
+        required: true
+      target:
+        description: "Image tag (git sha, 12 chars) / frontend version, or `previous` for the last known good"
+        default: previous
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+jobs:
+  rollback:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - name: Resolve the site URL
+        id: urls
+        run: echo "app=$(aws ssm get-parameter --name /docvault/prod/urls/app --query Parameter.Value --output text)" >> "$GITHUB_OUTPUT"
+      - name: Roll back
+        run: |
+          case "${{ inputs.component }}" in
+            backend-all)     scripts/rollback-service.sh all "${{ inputs.target }}" ;;
+            frontend-public) scripts/rollback-frontend.sh "${{ inputs.target }}" ;;
+            *)               scripts/rollback-service.sh "${{ inputs.component }}" "${{ inputs.target }}" ;;
+          esac
+      - name: Verify
+        run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"
