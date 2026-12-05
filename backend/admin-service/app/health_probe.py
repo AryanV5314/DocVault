@@ -9,13 +9,24 @@ from __future__ import annotations
 
 import json
 import time
-import urllib.error
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from http.client import HTTPConnection, HTTPSConnection
+from urllib.parse import urlsplit
 
 from shared.config import settings
 from shared.health import PROBE_TIMEOUT_SECONDS, status_from_latency
+
+# Probes only ever call our own services over http(s). The scheme is checked
+# before every request, so a probe URL can never be turned into a `file:` read.
+_ALLOWED_SCHEMES = {"http", "https"}
+
+
+def _checked_url(url: str) -> str:
+    scheme = url.split(":", 1)[0].strip().lower()
+    if scheme not in _ALLOWED_SCHEMES:
+        raise ValueError(f"probe URL must be http(s): {url!r}")
+    return url
 
 
 @dataclass(frozen=True)
@@ -36,19 +47,26 @@ def http_probe(
 ) -> tuple[bool, int | None]:
     """Return (alive, latency_ms) for a single HTTP probe."""
     started = time.perf_counter()
-    body = json.dumps(payload).encode() if payload is not None else None
     try:
-        request = urllib.request.Request(
-            url,
-            data=body,
-            method=method,
-            headers={"Accept": "application/json", **(headers or {})},
-        )
-        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
+        parts = urlsplit(_checked_url(url))
+        connect = HTTPSConnection if parts.scheme == "https" else HTTPConnection
+        connection = connect(parts.hostname, parts.port, timeout=PROBE_TIMEOUT_SECONDS)
+        path = parts.path or "/"
+        if parts.query:
+            path = f"{path}?{parts.query}"
+        body = json.dumps(payload) if payload is not None else None
+        try:
+            connection.request(
+                method,
+                path,
+                body=body,
+                headers={"Accept": "application/json", **(headers or {})},
+            )
+            response = connection.getresponse()
             response.read(1024)
             code = response.status
-    except urllib.error.HTTPError as exc:
-        code = exc.code
+        finally:
+            connection.close()
     except Exception:
         return False, None
     return code < 500, max(0, round((time.perf_counter() - started) * 1000))

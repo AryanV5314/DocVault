@@ -29,6 +29,7 @@ from ..auth_schemas import (
 from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
+    AuditEvent,
     AuthOtp,
     Session as UserSession,
     UserSecuritySettings,

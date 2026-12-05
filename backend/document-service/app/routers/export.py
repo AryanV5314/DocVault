@@ -5,20 +5,15 @@ from __future__ import annotations
 import csv
 import io
 import os
-import re
 import tempfile
 import zipfile
-from datetime import datetime
-from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from shared.audit import EXPORT_MAX_DOCUMENTS, client_ip, log_audit, user_agent
-from shared.config import settings
 from shared.database import get_db
 from shared.models import Document, DocumentCategory, DocumentFile, User
 from shared.ratelimit import hit

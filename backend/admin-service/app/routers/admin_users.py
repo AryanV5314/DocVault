@@ -13,10 +13,10 @@ from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
     AdminRoleAssignment,
-    AuditEvent,
     Plan,
     Subscription,
     User,
