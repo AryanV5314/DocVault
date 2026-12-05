@@ -31,6 +31,17 @@ app.add_middleware(
 app.include_router(router)
 
 
+@app.get("/healthz", include_in_schema=False)
+def healthz() -> dict[str, str]:
+    """Shallow liveness probe for ECS and the ALB: no database, no cache.
+
+    A database failover must not make the load balancer mark every task
+    unhealthy and have ECS kill them. Use /health for dependency status.
+    """
+
+    return {"status": "ok"}
+
+
 @app.get("/health", tags=["health"])
 def health(db: Session = Depends(get_db)) -> dict[str, str]:
     try:
