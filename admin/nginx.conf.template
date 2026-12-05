@@ -6,7 +6,8 @@ server {
     index index.html;
     server_tokens off;
 
-    resolver 127.0.0.11 valid=10s ipv6=off;
+    # Filled from the container environment (see Dockerfile defaults / ECS task).
+    resolver ${NGINX_RESOLVER} valid=10s ipv6=off;
 
     gzip on;
     gzip_comp_level 5;
@@ -35,7 +36,7 @@ server {
     }
 
     location /api/admin/ {
-        set $admin_upstream http://admin-api:8000;
+        set $admin_upstream ${ADMIN_UPSTREAM};
         proxy_pass $admin_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -43,6 +44,25 @@ server {
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 30s;
+    }
+
+    # Grafana (private) is served under /grafana/ through the same tunnel. It sets its own
+    # headers; the strict console CSP above would break its inline scripts, so this
+    # location re-declares only the safe ones (add_header in a location replaces the
+    # inherited set).
+    location /grafana/ {
+        set $grafana_upstream ${GRAFANA_UPSTREAM};
+        proxy_pass $grafana_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_read_timeout 60s;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        add_header X-Robots-Tag "noindex, nofollow" always;
     }
 
     location /assets/ {
