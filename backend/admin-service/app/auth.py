@@ -24,7 +24,6 @@ from shared.models import (
     AdminRole,
     AdminRoleAssignment,
     AdminRolePermission,
-    AuditEvent,
     LoginAttempt,
     Session as UserSession,
     User,
@@ -62,10 +61,7 @@ class AdminContext:
 
 
 def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()[:45]
-    return request.client.host[:45] if request.client else None
+    return client_ip(request)
 
 
 def _is_internal_ip(value: str | None) -> bool:

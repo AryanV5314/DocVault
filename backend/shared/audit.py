@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from shared.models import AuditEvent
+from shared.netutil import client_ip as netutil_client_ip
 from shared.security import utcnow
 
 # Single retention rule. Cleanup is performed by a background job only.
@@ -28,12 +29,9 @@ _REDACTED_KEYS = re.compile(
 
 
 def client_ip(request) -> str | None:
-    """Best-effort client IP, trusting only the first forwarded hop."""
+    """Client IP as the proxies in front of us report it (see shared.netutil)."""
     try:
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",", 1)[0].strip()[:64] or None
-        return request.client.host[:64] if request.client else None
+        return netutil_client_ip(request)[:64]
     except Exception:
         return None
 

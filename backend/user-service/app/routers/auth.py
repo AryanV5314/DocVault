@@ -79,10 +79,7 @@ DEFAULT_STORAGE_LIMIT = 10 * 1024**3
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-real-ip") or request.headers.get("x-forwarded-for", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:45]
-    return (request.client.host if request.client else "unknown")[:45]
+    return client_ip(request)
 
 
 def _client_meta(request: Request) -> tuple[str, str]:

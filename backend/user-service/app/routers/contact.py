@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from shared.database import get_db
 from shared.mailer import contact_received_email, send_email
 from shared.models import ContactMessage
+from shared.netutil import client_ip
 from shared.security import utcnow
 
 from ..ratelimit import hit
@@ -68,10 +69,7 @@ class ContactMessageIn(BaseModel):
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",", 1)[0].strip()[:45]
-    return request.client.host if request.client else "unknown"
+    return client_ip(request)
 
 
 def _retry_after(recent_created_at: list) -> int:

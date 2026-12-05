@@ -140,6 +140,11 @@ class Settings:
     # --- hardening --------------------------------------------------------
     require_csrf_header: bool = _bool(os.getenv("REQUIRE_CSRF_HEADER"), True)
     hsts_enabled: bool = _bool(os.getenv("HSTS_ENABLED"), False)
+    # Reverse proxies that append to X-Forwarded-For: 0 = no proxy (local
+    # uvicorn), 1 = the nginx gateway in docker compose, 3 = Amplify -> API
+    # Gateway -> internal ALB in production. The client address is counted
+    # from the right so a header the client sends cannot spoof it.
+    trusted_proxy_hops: int = int(os.getenv("TRUSTED_PROXY_HOPS", "0"))
 
     @property
     def admin_break_glass_enabled(self) -> bool:
