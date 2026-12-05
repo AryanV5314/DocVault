@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -11,9 +15,25 @@ from sqlalchemy.orm import Session
 from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import get_db
+from shared.schema import ensure_schema as ensure_database_schema
 from .routers.public import router
 
+logger = logging.getLogger("docvault.content")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Apply the shared schema so a first boot on Aurora needs no init script."""
+
+    try:
+        await asyncio.to_thread(ensure_database_schema)
+    except Exception:  # pragma: no cover - surfaced through /health
+        logger.exception("could not apply the database schema")
+    yield
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="DocVault Content API",
     version="1.0.0",
     description="Read-only landing and page content backed by MySQL.",

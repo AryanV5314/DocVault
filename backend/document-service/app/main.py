@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
+from shared.schema import ensure_schema as ensure_database_schema
 
 from . import storage
 from .migrations import ensure_schema
@@ -42,6 +43,11 @@ logger = logging.getLogger("docvault.documents")
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    try:
+        await asyncio.to_thread(ensure_database_schema)
+    except Exception:  # pragma: no cover - surfaced through /health
+        logger.exception("could not apply the database schema")
+
     try:
         await asyncio.to_thread(ensure_schema, engine)
     except Exception:  # pragma: no cover - surfaced by /health

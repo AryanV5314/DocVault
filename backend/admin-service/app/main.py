@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+import time
+
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
@@ -10,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from shared.config import settings
 from shared.database import get_db
+from shared.schema import ensure_schema as ensure_database_schema
 from .audit_retention import start_retention_job
 from .auth import router as auth_router
 from .bootstrap import bootstrap_admin
@@ -25,6 +30,10 @@ from .routers.admin_ops import (
     system_router,
 )
 from .routers.admin_users import router as users_router
+
+logger = logging.getLogger("docvault.admin")
+_BOOTSTRAP_ATTEMPTS = 30
+_BOOTSTRAP_RETRY_SECONDS = 10
 
 app = FastAPI(
     title="DocVault Admin Content API",
@@ -54,15 +63,41 @@ app.include_router(health_router)
 app.include_router(settings_router)
 
 
+def _bootstrap_with_retries() -> None:
+    """Create the schema and the first administrator, retrying a slow database."""
+
+    for attempt in range(1, _BOOTSTRAP_ATTEMPTS + 1):
+        try:
+            ensure_database_schema()
+            bootstrap_admin()
+        except Exception:
+            logger.exception(
+                "admin bootstrap failed (attempt %s/%s)", attempt, _BOOTSTRAP_ATTEMPTS
+            )
+            time.sleep(_BOOTSTRAP_RETRY_SECONDS)
+            continue
+        logger.info("admin bootstrap complete")
+        return
+    logger.error(
+        "admin bootstrap did not complete after %s attempts: check the database "
+        "connection (DATABASE_HOST, DATABASE_USER, DATABASE_PASSWORD, DATABASE_SSL_CA)",
+        _BOOTSTRAP_ATTEMPTS,
+    )
+
+
 @app.on_event("startup")
 def _bootstrap_admin() -> None:
     # CI's container smoke check runs with APP_ENV=test and no database. Keep
     # the API inspectable there; production/local startup still bootstraps the
-    # admin roles, settings, and first administrator against MySQL.
+    # schema, admin roles, settings, and first administrator against MySQL.
     if settings.environment == "test":
         return
-    bootstrap_admin()
     start_retention_job()
+    # A background thread keeps /healthz answering while a slow or briefly
+    # unavailable database is retried, so the task never sits in a restart loop.
+    threading.Thread(
+        target=_bootstrap_with_retries, name="admin-bootstrap", daemon=True
+    ).start()
 
 
 @app.get("/healthz", include_in_schema=False)

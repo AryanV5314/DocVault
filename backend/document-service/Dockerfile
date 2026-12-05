@@ -72,6 +72,9 @@ RUN rm -rf /usr/local/lib/python3.12/site-packages/pip* \
 
 COPY --from=builder --chown=app:app /opt/venv /opt/venv
 COPY --chown=app:app shared /srv/shared
+# The schema and its seed rows travel with the image: the first task that
+# reaches Aurora applies them (there is no init-script step there).
+COPY --chown=app:app mysql.sql /srv/schema.sql
 # RDS/Aurora CA bundle for verified TLS (DATABASE_SSL_CA=/etc/ssl/rds/global-bundle.pem)
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/rds/global-bundle.pem
 # --chmod also lands on the /etc/ssl/rds directory ADD creates implicitly, which

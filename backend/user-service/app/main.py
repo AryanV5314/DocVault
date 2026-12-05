@@ -7,6 +7,7 @@ the `shared` package. It is the only service that writes `users`, `sessions`,
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 
@@ -19,6 +20,7 @@ from sqlalchemy.orm import Session
 from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
+from shared.schema import ensure_schema as ensure_database_schema
 from shared.models import (
     AuthCaptcha,
     AuthOtp,
@@ -67,6 +69,11 @@ async def lifespan(_: FastAPI):
         NotificationPreference.__table__,
         RateLimit.__table__,
     ]
+    try:
+        await asyncio.to_thread(ensure_database_schema)
+    except Exception:  # pragma: no cover - surfaced through /health
+        logger.exception("could not apply the database schema")
+
     try:
         Base.metadata.create_all(bind=engine, tables=tables)
     except Exception:  # pragma: no cover - surfaced by /health
