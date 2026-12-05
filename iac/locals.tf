@@ -23,7 +23,10 @@ locals {
     "user-a"   = { service = "user-service", paths = ["/api/auth*", "/api/contact*", "/api/vaults*", "/api/onboarding*"] }
     "user-b"   = { service = "user-service", paths = ["/api/dashboard*", "/api/security*", "/api/notifications*"] }
     "document" = { service = "document-service", paths = ["/api/documents*", "/api/shares*", "/api/teams*", "/api/public*"] }
-    "content"  = { service = "content-service", paths = ["/api/content*"] }
+    # Account deletion and its password check are served by document-service;
+    # without this rule the browser reaches the ALB and gets 403.
+    "document-b" = { service = "document-service", paths = ["/api/account*"] }
+    "content"    = { service = "content-service", paths = ["/api/content*"] }
   }
   public_paths = flatten([for k, r in local.routes : r.paths])
 

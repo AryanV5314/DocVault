@@ -151,10 +151,10 @@ fi
 
 TG_COUNT=$(awsq elbv2 describe-target-groups --load-balancer-arn "$(echo "$ALB" | awk '{print $1}')" \
   --query 'length(TargetGroups)')
-if [[ "$TG_COUNT" =~ ^[0-9]+$ ]] && (( TG_COUNT == 4 )); then
-  ok "4 target groups (user x2 route chunks + document + content)"
+if [[ "$TG_COUNT" =~ ^[0-9]+$ ]] && (( TG_COUNT == 3 )); then
+  ok "3 target groups (user, document, content; admin-service is private by design)"
 else
-  bad "expected 4 target groups, found: ${TG_COUNT:-none}"
+  bad "expected 3 target groups, found: ${TG_COUNT:-none}"
 fi
 
 section "HTTP API in front of the ALB"
@@ -192,11 +192,11 @@ for service in user-service document-service content-service admin-service admin
 done
 
 NAMESPACE=$(awsq servicediscovery list-namespaces \
-  --query "Namespaces[?Name=='docvault-prod.internal'].Name | [0]")
+  --query "Namespaces[?Name=='${PREFIX}.internal'].Name | [0]")
 if [[ -n "$NAMESPACE" && "$NAMESPACE" != "None" ]]; then
   ok "Cloud Map namespace ${NAMESPACE}"
 else
-  bad "Cloud Map namespace docvault-prod.internal is missing"
+  bad "Cloud Map namespace ${PREFIX}.internal is missing"
 fi
 
 section "Data tier and storage"

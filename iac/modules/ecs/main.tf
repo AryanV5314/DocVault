@@ -313,8 +313,10 @@ resource "aws_appautoscaling_policy" "cpu" {
   scalable_dimension = aws_appautoscaling_target.svc[each.key].scalable_dimension
   resource_id        = aws_appautoscaling_target.svc[each.key].resource_id
 
+  # A new task starts once the average CPU passes 70%; scale-in waits 5 min so
+  # a short spike does not remove a task that is still needed.
   target_tracking_scaling_policy_configuration {
-    target_value       = 60
+    target_value       = 70
     scale_in_cooldown  = 300
     scale_out_cooldown = 60
 
@@ -334,7 +336,9 @@ resource "aws_appautoscaling_policy" "memory" {
   resource_id        = aws_appautoscaling_target.svc[each.key].resource_id
 
   target_tracking_scaling_policy_configuration {
-    target_value       = 75
+    # Memory is a second signal: a task that is short of memory is replaced
+    # even when the CPU is quiet.
+    target_value       = 80
     scale_in_cooldown  = 300
     scale_out_cooldown = 60
 

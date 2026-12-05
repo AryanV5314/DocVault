@@ -89,11 +89,15 @@ variable "services" {
     max         = number
     spot_weight = number
   }))
+  # One task per service is enough while the stack is idle, and ECS adds another
+  # task as soon as the average CPU passes 70% (see modules/ecs), up to 4 per
+  # service. Spot capacity comes first for the API services; admin-service is
+  # on-demand only because its single task must not be reclaimed.
   default = {
-    "user-service"     = { cpu = 512, memory = 1024, min = 2, max = 6, spot_weight = 1 }
-    "document-service" = { cpu = 1024, memory = 2048, min = 2, max = 8, spot_weight = 1 }
-    "content-service"  = { cpu = 256, memory = 512, min = 2, max = 4, spot_weight = 2 }
-    "admin-service"    = { cpu = 256, memory = 512, min = 1, max = 2, spot_weight = 0 }
+    "user-service"     = { cpu = 512, memory = 1024, min = 1, max = 4, spot_weight = 1 }
+    "document-service" = { cpu = 1024, memory = 2048, min = 1, max = 4, spot_weight = 1 }
+    "content-service"  = { cpu = 256, memory = 512, min = 1, max = 4, spot_weight = 2 }
+    "admin-service"    = { cpu = 256, memory = 512, min = 1, max = 4, spot_weight = 0 }
   }
 }
 variable "max_upload_mb" {
