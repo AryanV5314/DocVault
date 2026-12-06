@@ -10,6 +10,7 @@ import {
   MoreVertical,
   Eye,
   FolderPlus,
+  PencilLine,
   Search,
   Upload,
   ShieldCheck,
@@ -21,6 +22,7 @@ import FileTypeIcon from '../components/FileTypeIcon'
 import { useUI } from '../ui'
 import { dashboardApi } from '../lib/authApi'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { isEditable } from '../lib/fileFormats'
 import { formatDate } from '../lib/format'
 
 const statusOptions = [
@@ -119,14 +121,15 @@ export default function Documents({ category }) {
     }
   }, [openMenu])
 
-  function toggleMenu(button, id) {
-    if (openMenu === id) {
+  function toggleMenu(button, doc) {
+    if (openMenu === doc.public_id) {
       setOpenMenu(null)
       return
     }
     const rect = button.getBoundingClientRect()
     const width = 218
-    const height = 118
+    // Three actions by default, four when the file can be edited.
+    const height = isEditable(doc) ? 150 : 118
     const gap = 6
     const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8))
     const below = rect.bottom + gap
@@ -135,7 +138,7 @@ export default function Documents({ category }) {
         ? Math.max(8, rect.top - height - gap)
         : below
     setMenuPos({ top, left })
-    setOpenMenu(id)
+    setOpenMenu(doc.public_id)
   }
 
   const loadCategories = useCallback(async () => {
@@ -487,7 +490,7 @@ export default function Documents({ category }) {
                   <span className="row-menu-cell" ref={openMenu === doc.public_id ? menuRef : null}>
                     <button
                       className="icon-btn bare row-more"
-                      onClick={(e) => toggleMenu(e.currentTarget, doc.public_id)}
+                      onClick={(e) => toggleMenu(e.currentTarget, doc)}
                       aria-label={`Actions for ${doc.name}`}
                       aria-expanded={openMenu === doc.public_id}
                     >
@@ -501,6 +504,16 @@ export default function Documents({ category }) {
                         <button onClick={() => navigate(`/app/documents/${doc.public_id}`)}>
                           <Eye size={13} /> Open
                         </button>
+                        {isEditable(doc) && (
+                          <button
+                            onClick={() => {
+                              setOpenMenu(null)
+                              navigate(`/app/documents/${doc.public_id}/edit`)
+                            }}
+                          >
+                            <PencilLine size={13} /> Edit content
+                          </button>
+                        )}
                         <button onClick={() => { setOpenMenu(null); download(doc) }}>
                           <Download size={13} /> Download
                         </button>

@@ -228,6 +228,28 @@
   color: var(--muted);
 }
 
+.editor-state-error {
+  flex-direction: column;
+  text-align: center;
+  gap: 10px;
+}
+
+.editor-state-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.editor-state-copy strong {
+  font-size: 12.5px;
+  color: var(--ink);
+}
+
+.editor-state-copy span {
+  font-size: 11px;
+  color: var(--muted);
+}
+
 .editor-textarea {
   width: 100%;
   min-height: 58vh;
@@ -403,6 +425,78 @@
 
 .editor-back {
   margin-top: 12px;
+}
+
+/* ---------- Save-mode prompt ---------- */
+.editor-save-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(20, 24, 22, 0.38);
+}
+
+.editor-save-card {
+  width: 100%;
+  max-width: 450px;
+  padding: 20px;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.editor-save-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editor-save-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--ink);
+}
+
+.editor-save-head p {
+  margin: 3px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.editor-save-option {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.editor-save-option:hover {
+  border-color: #9aa8a0;
+  background: #f7f9f7;
+}
+
+.editor-save-option strong {
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.editor-save-option span {
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 .public-editor {

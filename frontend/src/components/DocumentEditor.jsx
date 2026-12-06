@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Check, Loader2, Plus, Save, Trash2, X } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Check, Loader2, Plus, Save, Trash2, X } from 'lucide-react'
 
 /**
  * Shared editor for text, Word and Excel documents.
@@ -22,6 +22,7 @@ export default function DocumentEditor({
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState('')
+  const [saveChoiceOpen, setSaveChoiceOpen] = useState(false)
   const [text, setText] = useState('')
   const [paragraphs, setParagraphs] = useState([])
   const [sheets, setSheets] = useState([])
@@ -56,6 +57,22 @@ export default function DocumentEditor({
     if (kind === 'xlsx') return JSON.stringify(sheets) !== JSON.stringify(state.sheets || [])
     return false
   }, [state, editable, kind, text, paragraphs, sheets])
+
+  useEffect(() => {
+    if (!dirty) return undefined
+    function warn(event) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  function requestClose() {
+    if (!onClose || saving) return
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return
+    onClose()
+  }
 
   function updateCell(rowIndex, columnIndex, value) {
     setSheets((current) =>
@@ -97,21 +114,22 @@ export default function DocumentEditor({
     setParagraphs((current) => [...current, ''])
   }
 
-  async function save() {
+  async function save(mode) {
     if (!editable) return
+    setSaveChoiceOpen(false)
     setSaving(true)
     setError('')
     setSaved('')
     try {
-      const payload =
+      const content =
         kind === 'docx'
           ? { paragraphs }
           : kind === 'xlsx'
             ? { sheets }
             : { text }
-      const result = await saver(payload)
-      setState((current) => ({ ...current, ...payload }))
-      setSaved(result?.message || 'Saved as a new version.')
+      const result = await saver({ ...content, mode })
+      setState((current) => ({ ...current, ...content }))
+      setSaved(result?.message || 'Saved changes.')
       onSaved?.(result)
     } catch (err) {
       setError(err.message || 'Could not save your changes.')
@@ -133,7 +151,12 @@ export default function DocumentEditor({
           <p>{subtitle || 'Changes are saved as a new version — earlier versions stay restorable.'}</p>
         </div>
         {onClose && (
-          <button className="icon-btn bare close-btn" onClick={onClose} aria-label="Close editor">
+          <button
+            className="icon-btn bare close-btn"
+            onClick={requestClose}
+            disabled={saving}
+            aria-label="Close editor"
+          >
             <X size={17} />
           </button>
         )}
@@ -145,10 +168,33 @@ export default function DocumentEditor({
         </div>
       )}
 
-      {!loading && state && !editable && (
-        <div className="editor-state">
+      {!loading && !state && (
+        <div className="editor-state editor-state-error">
           <AlertCircle size={17} />
-          {state.message || 'This document cannot be edited in the browser.'}
+          <div className="editor-state-copy">
+            <strong>Could not open the editor</strong>
+            <span>{error || 'The document could not be loaded.'}</span>
+          </div>
+          {onClose && (
+            <button className="btn btn-white btn-sm" type="button" onClick={requestClose}>
+              <ArrowLeft size={13} /> Back to document
+            </button>
+          )}
+        </div>
+      )}
+
+      {!loading && state && !editable && (
+        <div className="editor-state editor-state-error">
+          <AlertCircle size={17} />
+          <div className="editor-state-copy">
+            <strong>This format cannot be edited here</strong>
+            <span>{state.message || 'This document cannot be edited in the browser.'}</span>
+          </div>
+          {onClose && (
+            <button className="btn btn-white btn-sm" type="button" onClick={requestClose}>
+              <ArrowLeft size={13} /> Back to document
+            </button>
+          )}
         </div>
       )}
 
@@ -271,21 +317,72 @@ export default function DocumentEditor({
             </span>
             <div className="editor-foot-actions">
               {onClose && (
-                <button className="btn btn-white" type="button" onClick={onClose} disabled={saving}>
+                <button className="btn btn-white" type="button" onClick={requestClose} disabled={saving}>
                   Cancel
                 </button>
               )}
               <button
                 className="btn btn-primary"
                 type="button"
-                onClick={save}
+                onClick={() => setSaveChoiceOpen(true)}
                 disabled={saving || !dirty}
               >
                 {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />}
-                {saving ? 'Saving…' : 'Save as new version'}
+                {saving ? 'Saving…' : 'Save changes'}
               </button>
             </div>
           </div>
+
+          {saveChoiceOpen && (
+            <div
+              className="editor-save-overlay"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="editor-save-title"
+              onMouseDown={(event) => {
+                event.stopPropagation()
+                if (event.target === event.currentTarget) setSaveChoiceOpen(false)
+              }}
+            >
+              <div className="editor-save-card">
+                <div className="editor-save-head">
+                  <div>
+                    <h3 id="editor-save-title">Save your edits</h3>
+                    <p>Choose how these changes should be stored.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-btn bare close-btn"
+                    onClick={() => setSaveChoiceOpen(false)}
+                    aria-label="Cancel save"
+                  >
+                    <X size={16} />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="editor-save-option"
+                  onClick={() => save('overwrite')}
+                >
+                  <strong>Save to the existing file</strong>
+                  <span>
+                    Replaces the current version’s content. Older versions stay
+                    restorable.
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  className="editor-save-option"
+                  onClick={() => save('new_version')}
+                >
+                  <strong>Save as a new version</strong>
+                  <span>Keeps the current version unchanged and adds a new one.</span>
+                </button>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

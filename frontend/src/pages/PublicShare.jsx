@@ -24,7 +24,7 @@ import TextPreview from '../components/preview/TextPreview'
 import ImagePreview from '../components/preview/ImagePreview'
 import MediaPreview from '../components/preview/MediaPreview'
 import { publicShareApi } from '../lib/sharingApi'
-import { describeFile, formatDescription, UNSUPPORTED_HELP } from '../lib/fileFormats'
+import { describeFile, formatDescription, isEditableFormat, UNSUPPORTED_HELP } from '../lib/fileFormats'
 import { formatFileSize } from '../lib/documentsApi'
 import { formatDate } from '../lib/format'
 
@@ -82,11 +82,7 @@ export default function PublicShare() {
   const canPrint = Boolean(meta?.allow_print)
   const needsPassword = Boolean(meta?.requires_password)
   const canEdit = Boolean(meta?.access_type === 'edit')
-  const canEditContent = Boolean(
-    canEdit &&
-      format &&
-      (format.kind === 'text' || format.family === 'docx' || format.family === 'xlsx'),
-  )
+  const canEditContent = Boolean(canEdit && format && isEditableFormat(format))
 
   useEffect(() => {
     let active = true

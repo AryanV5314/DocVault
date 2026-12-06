@@ -366,3 +366,18 @@ export function formatDescription(document) {
 export function isPreviewable(doc) {
   return describeFile(doc).kind !== 'unsupported'
 }
+
+// Formats the document service can rebuild from edited content. Legacy .doc and
+// .xls files are previewable but not editable, so the editor entry point stays
+// hidden for them instead of opening an editor that immediately refuses.
+const EDITABLE_EXTENSIONS = new Set(['docx', 'docm', 'xlsx', 'xlsm'])
+
+export function isEditableFormat(format) {
+  return Boolean(
+    format && (format.kind === 'text' || EDITABLE_EXTENSIONS.has(format.ext)),
+  )
+}
+
+export function isEditable(doc) {
+  return isEditableFormat(describeFile(doc))
+}

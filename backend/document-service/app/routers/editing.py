@@ -1,8 +1,12 @@
 """In-browser content editing for text, Word and Excel documents.
 
-Editing never mutates a stored version in place. Every save rebuilds the file
-from the submitted content, encrypts it and appends a new ``document_versions``
-row, so the original and all earlier edits remain restorable.
+A save rebuilds the file from the submitted content and encrypts it. The caller
+chooses how it is stored:
+
+* ``mode="overwrite"`` replaces the current version's stored content and keeps
+older versions restorable;
+* ``mode="new_version"`` keeps the current version untouched and appends a new
+``document_versions`` row.
 
 Layout fidelity is intentionally best effort:
 
@@ -19,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import io
 import re
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
@@ -57,6 +62,9 @@ class EditorSaveIn(BaseModel):
     text: str | None = None
     paragraphs: list[str] | None = None
     sheets: list[SheetIn] | None = None
+    # "overwrite" replaces the current file; "new_version" keeps it and
+    # appends a version. New version is the safe default for API callers.
+    mode: Literal["overwrite", "new_version"] = "new_version"
 
 
 def _kind(doc: Document) -> str:
@@ -315,6 +323,60 @@ def _refresh_version(
     return version
 
 
+def _overwrite_version(
+    db: Session,
+    owner: User,
+    doc: Document,
+    stored: DocumentFile,
+    plaintext: bytes,
+    note: str,
+    editor_id: int | None,
+) -> DocumentVersion:
+    """Replace the content of the current version, keeping older rows intact."""
+
+    current = db.scalar(
+        select(DocumentVersion)
+        .where(
+            DocumentVersion.document_id == int(doc.id),
+            DocumentVersion.is_current.is_(True),
+        )
+        .order_by(DocumentVersion.version_number.desc())
+    )
+    if current is None:
+        # A document from before version tracking: create its first version row
+        # instead of silently failing to overwrite anything.
+        return _refresh_version(db, owner, doc, stored, plaintext, note, editor_id)
+
+    try:
+        ciphertext, iv = storage.seal(owner.public_id, doc.public_id, plaintext)
+        version_id = storage.put_object(stored.object_key, ciphertext)
+    except storage.StorageNotConfigured as exc:
+        db.rollback()
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except storage.StorageUnavailable as exc:
+        db.rollback()
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    digest = hashlib.sha256(plaintext).hexdigest()
+    # The row keeps its version number; only its stored content changes.
+    current.storage_version_id = version_id
+    current.iv = iv
+    current.content_length = len(ciphertext)
+    current.checksum_sha256 = digest
+    current.note = note[:255]
+    current.created_by = editor_id
+    current.created_at = utcnow()
+    stored.iv = iv
+    stored.content_length = len(ciphertext)
+    doc.file_size_bytes = len(plaintext)
+    doc.checksum_sha256 = digest
+    doc.updated_at = utcnow()
+    _refresh_storage(db, int(owner.id))
+    db.commit()
+    db.refresh(current)
+    return current
+
+
 def _save_content(
     db: Session,
     owner: User,
@@ -322,6 +384,7 @@ def _save_content(
     stored: DocumentFile,
     payload: EditorSaveIn,
     note: str,
+    editor_id: int | None = None,
 ) -> dict[str, object]:
     kind = _kind(doc)
     if kind == "unsupported":
@@ -354,14 +417,26 @@ def _save_content(
             detail=f"Edited files must be {settings.max_upload_bytes // (1024 * 1024)} MB or smaller.",
         )
 
-    version = _refresh_version(
-        db, owner, doc, stored, updated, note, editor_id=int(owner.id)
-    )
+    actor_id = int(owner.id) if editor_id is None else int(editor_id)
+    if payload.mode == "overwrite":
+        version = _overwrite_version(
+            db, owner, doc, stored, updated, note, editor_id=actor_id
+        )
+        message = (
+            "Saved changes to the existing file "
+            f"(version {int(version.version_number)})."
+        )
+    else:
+        version = _refresh_version(
+            db, owner, doc, stored, updated, note, editor_id=actor_id
+        )
+        message = f"Saved as version {int(version.version_number)}."
     return {
         "saved": True,
+        "mode": payload.mode,
         "version_number": int(version.version_number),
         "size_bytes": len(updated),
-        "message": f"Saved as version {int(version.version_number)}.",
+        "message": message,
     }
 
 
