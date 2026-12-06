@@ -48,6 +48,12 @@ export const teamsApi = {
     request(teamPath(teamId), { method: 'PATCH', body: JSON.stringify({ name }) }),
   remove: (teamId) => request(teamPath(teamId), { method: 'DELETE' }),
 
+  invitations: () => request('/api/teams/invitations'),
+  acceptInvitation: (invitationId) =>
+    request(`/api/teams/invitations/${invitationId}/accept`, { method: 'POST' }),
+  declineInvitation: (invitationId) =>
+    request(`/api/teams/invitations/${invitationId}/decline`, { method: 'POST' }),
+
   invite: (teamId, payload) =>
     request(`${teamPath(teamId)}/members`, {
       method: 'POST',

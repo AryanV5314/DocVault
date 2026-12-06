@@ -317,9 +317,9 @@ class Team(Base):
 class TeamMember(Base):
     """A member or a pending invitation.
 
-    `user_id` is NULL until the invited email belongs to a DocVault account;
-    the first time that account opens the team list the pending row is claimed
-    by matching its email.
+    Every invitation starts as `pending`, even when the invited email already
+    has a DocVault account. The person accepts or declines it from Team or
+    Notifications before the membership becomes active.
     """
 
     __tablename__ = "team_members"
