@@ -141,18 +141,29 @@
 }
 
 .side-count {
-  font-size: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #f1f2f1;
   color: var(--muted);
-  font-weight: 400;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
+  flex: none;
+}
+
+.side-item.active .side-count {
+  background: #e6e8e6;
+  color: var(--ink-soft);
 }
 
 .side-count.warn {
-  color: var(--amber);
   background: var(--amber-soft);
-  padding: 1px 5px;
-  border-radius: 999px;
-  font-size: 9.5px;
-  line-height: 1.4;
+  color: var(--amber);
 }
 
 .side-section {

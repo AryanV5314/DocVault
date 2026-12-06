@@ -170,6 +170,47 @@
   text-underline-offset: 2px;
 }
 
+.notif-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.notif-invite-actions {
+  align-items: center;
+  gap: 8px;
+}
+
+.notif-invite-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.notif-invite-actions button.accent {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.notif-invite-actions button:hover {
+  text-decoration: none;
+}
+
+.notif-invite-actions .notif-decline:hover {
+  border-color: #eccfcb;
+  background: #fff8f7;
+  color: var(--red);
+}
+
+.notif-invite-actions button.accent:hover {
+  filter: brightness(0.94);
+}
+
 .notif-empty {
   padding: 60px 20px;
   text-align: center;

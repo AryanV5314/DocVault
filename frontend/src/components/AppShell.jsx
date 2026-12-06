@@ -82,9 +82,11 @@ export function Sidebar() {
     }
     load()
     window.addEventListener('docvault:shares-changed', load)
+    window.addEventListener('docvault:nav-changed', load)
     return () => {
       active = false
       window.removeEventListener('docvault:shares-changed', load)
+      window.removeEventListener('docvault:nav-changed', load)
     }
   }, [])
 
@@ -109,6 +111,18 @@ export function Sidebar() {
     }
     if (item.label === 'Shared links') {
       return { ...item, count: counts.active_share_links ? formatCount(counts.active_share_links) : undefined }
+    }
+    if (item.label === 'Categories') {
+      return { ...item, count: counts.categories_total ? formatCount(counts.categories_total) : undefined }
+    }
+    if (item.label === 'Versions') {
+      return { ...item, count: counts.versions_total ? formatCount(counts.versions_total) : undefined }
+    }
+    if (item.label === 'Team') {
+      return { ...item, count: counts.teams_total ? formatCount(counts.teams_total) : undefined }
+    }
+    if (item.label === 'Trash') {
+      return { ...item, count: counts.trash_total ? formatCount(counts.trash_total) : undefined }
     }
     return item
   })

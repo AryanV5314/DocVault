@@ -51,6 +51,7 @@ from ..schemas import (
     TeamDocumentOut,
     TeamDocumentUpdate,
     TeamDocumentsBulkIn,
+    TeamInviteOut,
     TeamMemberOut,
     TeamSummary,
     TeamUpdate,
@@ -173,8 +174,29 @@ def _notify(
     )
 
 
-def _claim_invites(db: Session, user: User) -> None:
-    """Turn pending invitations for this email into active memberships."""
+def _invite_notification(
+    db: Session, row: TeamMember, team: Team | None, inviter: User | None
+) -> None:
+    """Tell an account holder that an invitation is waiting for a decision."""
+
+    if not row.user_id:
+        return
+    _notify(
+        db,
+        int(row.user_id),
+        kind="team_invite",
+        title=f"Invitation to join {team.name if team else 'a team'}",
+        body=(
+            f"{_display_name(inviter)} invited you as "
+            f"{_ROLE_LABEL.get(row.role, row.role)}. "
+            "Accept or decline before you join the team."
+        ),
+        link_url=f"/app/team?invite={int(row.id)}",
+    )
+
+
+def _link_pending_invites(db: Session, user: User) -> None:
+    """Attach this account to invitations for its email; never auto-join."""
 
     email = (user.email or "").strip().lower()
     if not email:
@@ -183,14 +205,16 @@ def _claim_invites(db: Session, user: User) -> None:
         select(TeamMember).where(
             func.lower(TeamMember.email) == email,
             TeamMember.status == "pending",
+            TeamMember.user_id.is_(None),
         )
     ).all()
     if not rows:
         return
-    now = utcnow()
     teams = {
         int(team.id): team
-        for team in db.scalars(select(Team).where(Team.id.in_({int(row.team_id) for row in rows})))
+        for team in db.scalars(
+            select(Team).where(Team.id.in_({int(row.team_id) for row in rows}))
+        )
     }
     inviter_ids = {int(row.invited_by) for row in rows if row.invited_by}
     inviters = {
@@ -199,21 +223,12 @@ def _claim_invites(db: Session, user: User) -> None:
     } if inviter_ids else {}
     for row in rows:
         row.user_id = int(user.id)
-        row.status = "active"
-        row.name = user.display_name or user.name
-        row.joined_at = now
-        team = teams.get(int(row.team_id))
-        inviter = inviters.get(int(row.invited_by)) if row.invited_by else None
-        _notify(
+        row.name = row.name or user.display_name or user.name
+        _invite_notification(
             db,
-            int(user.id),
-            kind="team_invite",
-            title=f"You joined {team.name if team else 'a team'}",
-            body=(
-                f"{_display_name(inviter)} invited you as "
-                f"{_ROLE_LABEL.get(row.role, row.role)}. "
-                "Open Team to see the documents shared with you."
-            ),
+            row,
+            teams.get(int(row.team_id)),
+            inviters.get(int(row.invited_by)) if row.invited_by else None,
         )
     db.commit()
 
@@ -308,6 +323,41 @@ def _member_out(row: TeamMember, user: User) -> TeamMemberOut:
         is_me=bool(row.user_id) and int(row.user_id) == int(user.id),
         joined_at=row.joined_at,
     )
+
+
+def _invite_out(row: TeamMember, team: Team, inviter: User | None) -> TeamInviteOut:
+    return TeamInviteOut(
+        id=int(row.id),
+        team_public_id=team.public_id,
+        team_name=team.name,
+        inviter_name=_display_name(inviter),
+        role=row.role,
+        status=row.status,
+        created_at=row.created_at,
+    )
+
+
+def _find_invitation(
+    db: Session, user: User, invitation_id: int
+) -> tuple[TeamMember, Team]:
+    """The pending invitation for this exact account email, or a 404."""
+
+    email = (user.email or "").strip().lower()
+    row = db.scalar(
+        select(TeamMember).where(
+            TeamMember.id == invitation_id,
+            func.lower(TeamMember.email) == email,
+            TeamMember.status == "pending",
+        )
+    ) if email else None
+    if row is None:
+        raise HTTPException(
+            status_code=404, detail="Invitation not found or already handled."
+        )
+    team = db.get(Team, int(row.team_id))
+    if team is None:
+        raise HTTPException(status_code=404, detail="That team no longer exists.")
+    return row, team
 
 
 def _share_rows(
@@ -433,7 +483,7 @@ def _document_rows(
 def list_teams(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> list[TeamSummary]:
-    _claim_invites(db, user)
+    _link_pending_invites(db, user)
     rows = db.execute(
         select(Team, TeamMember.role)
         .join(TeamMember, TeamMember.team_id == Team.id)
@@ -490,13 +540,146 @@ def create_team(
     return _summary(db, team, "owner")
 
 
+@router.get("/invitations", response_model=list[TeamInviteOut])
+def list_invitations(
+    user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> list[TeamInviteOut]:
+    """Invitations waiting for this account's decision."""
+
+    _link_pending_invites(db, user)
+    email = (user.email or "").strip().lower()
+    if not email:
+        return []
+    rows = db.scalars(
+        select(TeamMember)
+        .where(
+            func.lower(TeamMember.email) == email,
+            TeamMember.status == "pending",
+        )
+        .order_by(TeamMember.created_at.desc(), TeamMember.id.desc())
+    ).all()
+    if not rows:
+        return []
+    teams = {
+        int(team.id): team
+        for team in db.scalars(
+            select(Team).where(Team.id.in_({int(row.team_id) for row in rows}))
+        )
+    }
+    inviter_ids = {int(row.invited_by) for row in rows if row.invited_by}
+    inviters = {
+        int(account.id): account
+        for account in db.scalars(select(User).where(User.id.in_(inviter_ids)))
+    } if inviter_ids else {}
+    return [
+        _invite_out(
+            row,
+            teams[int(row.team_id)],
+            inviters.get(int(row.invited_by)) if row.invited_by else None,
+        )
+        for row in rows
+        if int(row.team_id) in teams
+    ]
+
+
+@router.post("/invitations/{invitation_id}/accept", response_model=TeamInviteOut)
+def accept_invitation(
+    invitation_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> TeamInviteOut:
+    """Accept an invitation; only now does the membership become active."""
+
+    row, team = _find_invitation(db, user, invitation_id)
+    inviter = db.get(User, int(row.invited_by)) if row.invited_by else None
+    now = utcnow()
+    row.user_id = int(user.id)
+    row.status = "active"
+    row.name = user.display_name or user.name
+    row.joined_at = now
+    _notify(
+        db,
+        int(user.id),
+        kind="team_invite",
+        title=f"You joined {team.name}",
+        body=(
+            f"You accepted the invitation as {_ROLE_LABEL.get(row.role, row.role)}. "
+            "Open Team to see the documents shared with you."
+        ),
+    )
+    if inviter is not None:
+        _notify(
+            db,
+            int(inviter.id),
+            kind="team_invite",
+            title=f"{_display_name(user)} accepted your invitation",
+            body=(
+                f"Your invitation to join {team.name} was accepted. "
+                f"They are now {_ROLE_LABEL.get(row.role, row.role)}."
+            ),
+        )
+    _audit(
+        db,
+        int(user.id),
+        "team.member_joined",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+        metadata={"role": row.role},
+    )
+    db.commit()
+    db.refresh(row)
+    return _invite_out(row, team, inviter)
+
+
+@router.post("/invitations/{invitation_id}/decline")
+def decline_invitation(
+    invitation_id: int,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """Decline an invitation and tell the person who sent it."""
+
+    row, team = _find_invitation(db, user, invitation_id)
+    inviter = db.get(User, int(row.invited_by)) if row.invited_by else None
+    role = row.role
+    member_name = _display_name(user)
+    db.delete(row)
+    if inviter is not None:
+        _notify(
+            db,
+            int(inviter.id),
+            kind="team_invite",
+            title=f"{member_name} declined your invitation",
+            body=(
+                f"{member_name} declined to join {team.name} as "
+                f"{_ROLE_LABEL.get(role, role)}."
+            ),
+        )
+    _audit(
+        db,
+        int(user.id),
+        "team.member_invite_declined",
+        request=request,
+        target_type="team",
+        target_id=team.public_id,
+        target_label=team.name,
+        metadata={"role": role},
+    )
+    db.commit()
+    return {"message": "Invitation declined."}
+
+
 @router.get("/{team_public_id}", response_model=TeamDetailOut)
 def get_team(
     team_public_id: str,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> TeamDetailOut:
-    _claim_invites(db, user)
+    _link_pending_invites(db, user)
     team, member = _team_access(db, user, team_public_id)
     members = db.scalars(
         select(TeamMember)
@@ -631,24 +814,14 @@ def invite_member(
         email=payload.email,
         name=(account.display_name or account.name) if account else None,
         role=payload.role,
-        status="active" if account else "pending",
+        status="pending",
         invited_by=int(user.id),
         created_at=now,
-        joined_at=now if account else None,
+        joined_at=None,
     )
     db.add(row)
-    if account is not None:
-        _notify(
-            db,
-            int(account.id),
-            kind="team_invite",
-            title=f"You were added to {team.name}",
-            body=(
-                f"{_display_name(user)} added you as "
-                f"{_ROLE_LABEL.get(payload.role, payload.role)}. "
-                "Open Team to see the documents shared with you."
-            ),
-        )
+    db.flush()
+    _invite_notification(db, row, team, user)
     db.commit()
     _audit(
         db,

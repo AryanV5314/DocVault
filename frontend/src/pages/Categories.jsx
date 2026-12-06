@@ -115,6 +115,7 @@ export default function Categories() {
         notify(`Category “${label}” created`)
       }
       setModal(null)
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       await load()
     } catch (err) {
       setFormError(err.message || 'Could not save that category.')
@@ -134,6 +135,7 @@ export default function Categories() {
         return next
       })
       if (openSlug === category.slug) setOpenSlug('')
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       notify(`Category “${category.name}” deleted — its documents are now unfiled`)
       await load()
     } catch (err) {

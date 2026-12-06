@@ -44,6 +44,7 @@ export default function Trash() {
     try {
       await documentsApi.restore(item.public_id)
       setItems((list) => list.filter((row) => row.public_id !== item.public_id))
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       notify(`${item.name} restored to your vault`)
     } catch (err) {
       notify(err.message || 'That document could not be restored.')
@@ -61,6 +62,7 @@ export default function Trash() {
     try {
       await documentsApi.purge(item.public_id)
       setItems((list) => list.filter((row) => row.public_id !== item.public_id))
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       notify('Document deleted permanently')
     } catch (err) {
       notify(err.message || 'That document could not be deleted.')
@@ -80,6 +82,7 @@ export default function Trash() {
     try {
       const result = await documentsApi.emptyTrash()
       setItems([])
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       notify(`${result?.purged ?? 0} document${result?.purged === 1 ? '' : 's'} deleted permanently`)
     } catch (err) {
       notify(err.message || 'Could not empty the trash.')

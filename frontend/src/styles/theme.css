@@ -89,6 +89,21 @@
   background: var(--s-2);
 }
 
+[data-theme='dark'] .side-count {
+  background: var(--s-2);
+  color: var(--muted);
+}
+
+[data-theme='dark'] .side-item.active .side-count {
+  background: var(--s-3);
+  color: var(--ink-soft);
+}
+
+[data-theme='dark'] .side-count.warn {
+  background: var(--amber-soft);
+  color: var(--amber);
+}
+
 [data-theme='dark'] .storage-card {
   background: var(--s-1);
 }

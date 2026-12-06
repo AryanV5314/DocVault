@@ -8,9 +8,11 @@ import {
   Shield,
   SlidersHorizontal,
   Users,
+  X,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
 import { notificationsApi } from '../lib/notificationsApi'
+import { teamsApi } from '../lib/teamsApi'
 import { relativeTime } from '../lib/format'
 import { useUI } from '../ui'
 
@@ -65,17 +67,21 @@ export default function Notifications() {
   const [savedPrefs, setSavedPrefs] = useState(defaultPrefs)
   const [savingPrefs, setSavingPrefs] = useState(false)
   const [prefsError, setPrefsError] = useState('')
+  const [invitations, setInvitations] = useState([])
+  const [inviteBusy, setInviteBusy] = useState('')
 
   useEffect(() => {
     let active = true
     Promise.all([
       notificationsApi.list(),
       notificationsApi.preferences().catch(() => ({ channels: defaultPrefs() })),
+      teamsApi.invitations().catch(() => []),
     ])
-      .then(([data, preferenceData]) => {
+      .then(([data, preferenceData, pending]) => {
         if (!active) return
         setItems(Array.isArray(data?.items) ? data.items : [])
         setUnread(Number(data?.unread) || 0)
+        setInvitations(Array.isArray(pending) ? pending : [])
         if (preferenceData?.channels) {
           setPrefs(preferenceData.channels)
           setSavedPrefs(preferenceData.channels)
@@ -152,6 +158,44 @@ export default function Notifications() {
       notify('All notifications marked read')
     } catch (err) {
       notify(err.message || 'Could not mark notifications read.')
+    }
+  }
+
+  const inviteById = useMemo(
+    () => new Map(invitations.map((invitation) => [invitation.id, invitation])),
+    [invitations],
+  )
+
+  function inviteFor(item) {
+    const match = /[?&]invite=(\d+)/.exec(item.link_url || '')
+    if (!match) return null
+    return inviteById.get(Number(match[1])) || null
+  }
+
+  async function respondInvitation(item, decision) {
+    const invitation = inviteFor(item)
+    if (!invitation || inviteBusy) return
+    setInviteBusy(`${decision}-${invitation.id}`)
+    try {
+      if (decision === 'accept') {
+        await teamsApi.acceptInvitation(invitation.id)
+        notify(`You joined ${invitation.team_name}`)
+      } else {
+        await teamsApi.declineInvitation(invitation.id)
+        notify(`Invitation to ${invitation.team_name} declined`)
+      }
+      setInvitations((rows) => rows.filter((row) => row.id !== invitation.id))
+      if (!item.is_read) {
+        setItems((rows) =>
+          rows.map((row) => (row.id === item.id ? { ...row, is_read: true } : row)),
+        )
+        setUnread((value) => Math.max(0, value - 1))
+        notificationsApi.markRead(item.id).catch(() => {})
+      }
+    } catch (err) {
+      notify(err.message || 'That invitation could not be handled.')
+    } finally {
+      setInviteBusy('')
     }
   }
 
@@ -254,12 +298,31 @@ export default function Notifications() {
                         <span className="notif-time">{relativeTime(item.created_at)}</span>
                       </div>
                       {item.body && <p>{item.body}</p>}
-                      {item.link_url && (
-                        <div className="notif-actions">
-                          <button className="accent" onClick={() => openItem(item)}>
-                            Open
+                      {item.kind === 'team_invite' && inviteFor(item) ? (
+                        <div className="notif-actions notif-invite-actions">
+                          <button
+                            className="notif-decline"
+                            disabled={Boolean(inviteBusy)}
+                            onClick={() => respondInvitation(item, 'decline')}
+                          >
+                            <X size={12} /> Decline
+                          </button>
+                          <button
+                            className="accent"
+                            disabled={Boolean(inviteBusy)}
+                            onClick={() => respondInvitation(item, 'accept')}
+                          >
+                            <Check size={12} /> Accept
                           </button>
                         </div>
+                      ) : (
+                        item.link_url && (
+                          <div className="notif-actions">
+                            <button className="accent" onClick={() => openItem(item)}>
+                              Open
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                   </article>

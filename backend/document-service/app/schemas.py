@@ -440,6 +440,16 @@ class TeamMemberOut(BaseModel):
     joined_at: datetime | None = None
 
 
+class TeamInviteOut(BaseModel):
+    id: int
+    team_public_id: str
+    team_name: str
+    inviter_name: str
+    role: str
+    status: str
+    created_at: datetime | None = None
+
+
 class TeamDocumentMemberOut(BaseModel):
     member_id: int
     name: str

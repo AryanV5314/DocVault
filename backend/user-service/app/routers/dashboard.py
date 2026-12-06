@@ -18,10 +18,13 @@ from shared.database import get_db
 from shared.models import (
     AuditEvent,
     Document,
+    DocumentCategory,
     DocumentReminder,
+    DocumentVersion,
     Plan,
     SharedLink,
     Subscription,
+    TeamMember,
     User,
     UserStorage,
     UserVault,
@@ -121,6 +124,38 @@ def summary(
         )
         or 0
     )
+    trash_total = _count(db, Document.owner_id == uid, Document.is_deleted.is_(True))
+    categories_total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(DocumentCategory)
+            .where(
+                DocumentCategory.is_active.is_(True),
+                or_(DocumentCategory.user_id == uid, DocumentCategory.user_id.is_(None)),
+            )
+        )
+        or 0
+    )
+    versions_total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(DocumentVersion)
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(*live_docs)
+        )
+        or 0
+    )
+    teams_total = int(
+        db.scalar(
+            select(func.count())
+            .select_from(TeamMember)
+            .where(
+                TeamMember.user_id == uid,
+                TeamMember.status == "active",
+            )
+        )
+        or 0
+    )
     shares_expiring_24h = int(
         db.scalar(
             select(func.count())
@@ -150,6 +185,10 @@ def summary(
         documents_expired=expired,
         active_share_links=active_shares,
         shares_expiring_24h=shares_expiring_24h,
+        categories_total=categories_total,
+        versions_total=versions_total,
+        teams_total=teams_total,
+        trash_total=trash_total,
         storage_used_bytes=storage_used,
         storage_limit_bytes=storage_limit,
         storage_document_count=total,

@@ -69,6 +69,8 @@ export default function Team() {
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState('editor')
   const [inviteError, setInviteError] = useState('')
+  const [invitations, setInvitations] = useState([])
+  const [inviteBusy, setInviteBusy] = useState('')
 
   const [creating, setCreating] = useState(false)
   const [newTeamName, setNewTeamName] = useState('')
@@ -120,9 +122,13 @@ export default function Team() {
       setLoading(true)
       setError('')
       try {
-        const rows = await teamsApi.list()
+        const [rows, pending] = await Promise.all([
+          teamsApi.list(),
+          teamsApi.invitations().catch(() => []),
+        ])
         const list = Array.isArray(rows) ? rows : []
         setTeams(list)
+        setInvitations(Array.isArray(pending) ? pending : [])
         const next =
           preferId && list.some((team) => team.public_id === preferId)
             ? preferId
@@ -279,24 +285,37 @@ export default function Team() {
       const member = await teamsApi.invite(detail.team.public_id, { email, role: inviteRole })
       setDetail((current) => ({
         ...current,
-        team: {
-          ...current.team,
-          member_count: current.team.member_count + (member.status === 'active' ? 1 : 0),
-        },
         members: [...current.members, member],
       }))
       setInvite(false)
       setInviteEmail('')
       setInviteRole('editor')
-      notify(
-        member.status === 'active'
-          ? `${member.name} added to the team and notified in DocVault`
-          : `Invite saved for ${email}. They can join once they have a DocVault account with that email.`,
-      )
+      notify(`Invitation sent to ${email}. They must accept before joining.`)
     } catch (err) {
       setInviteError(err.message || 'The invite could not be sent.')
     } finally {
       setBusy('')
+    }
+  }
+
+  async function respondInvite(invitation, decision) {
+    if (inviteBusy) return
+    setInviteBusy(`${decision}-${invitation.id}`)
+    try {
+      if (decision === 'accept') {
+        await teamsApi.acceptInvitation(invitation.id)
+        notify(`You joined ${invitation.team_name}`)
+      } else {
+        await teamsApi.declineInvitation(invitation.id)
+        notify(`Invitation to ${invitation.team_name} declined`)
+      }
+      setInvitations((rows) => rows.filter((row) => row.id !== invitation.id))
+      window.dispatchEvent(new Event('docvault:nav-changed'))
+      if (decision === 'accept') await loadTeams(invitation.team_public_id)
+    } catch (err) {
+      notify(err.message || 'That invitation could not be handled.')
+    } finally {
+      setInviteBusy('')
     }
   }
 
@@ -313,6 +332,7 @@ export default function Team() {
       setCreating(false)
       setNewTeamName('')
       notify(`${team.name} created`)
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       await loadTeams(team.public_id)
     } catch (err) {
       setCreateError(err.message || 'The team could not be created.')
@@ -332,6 +352,7 @@ export default function Team() {
       setShareOpen(false)
       setDetail(null)
       notify(`${name} deleted. Shared documents stay in their owners’ vaults.`)
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       await loadTeams()
     } catch (err) {
       setDeleteError(err.message || 'The team could not be deleted.')
@@ -681,6 +702,49 @@ export default function Team() {
           )}
         </div>
       </div>
+
+      {invitations.length > 0 && (
+        <section className="panel invitations-panel">
+          <div className="panel-head">
+            <span className="panel-title">Invitations · {invitations.length}</span>
+            <span className="team-role-note">Accept before you join</span>
+          </div>
+          <div className="invitation-list">
+            {invitations.map((invitation) => (
+              <div className="invitation-row" key={invitation.id}>
+                <span className="invitation-icon">
+                  <UserPlus size={15} />
+                </span>
+                <div className="invitation-copy">
+                  <strong>{invitation.team_name}</strong>
+                  <small>
+                    {invitation.inviter_name} invited you as {roleLabel(invitation.role)}
+                    {invitation.created_at ? ` · ${relativeTime(invitation.created_at)}` : ''}
+                  </small>
+                </div>
+                <div className="invitation-actions">
+                  <button
+                    type="button"
+                    className="btn btn-white btn-sm"
+                    disabled={Boolean(inviteBusy)}
+                    onClick={() => respondInvite(invitation, 'decline')}
+                  >
+                    <X size={12} /> Decline
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={Boolean(inviteBusy)}
+                    onClick={() => respondInvite(invitation, 'accept')}
+                  >
+                    <Check size={12} /> Accept
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {loading && (
         <section className="panel team-loading">
@@ -1043,21 +1107,24 @@ export default function Team() {
                 {capabilities.manage_team && (
                   <section className="panel danger-panel">
                     <div className="panel-head">
-                      <span className="panel-title">Danger zone</span>
+                      <span className="panel-title red-text">Danger zone</span>
                     </div>
-                    <p className="empty-note">
-                      Deleting this team removes every member and the document access it
-                      grants. The documents stay in their owners’ vaults.
-                    </p>
-                    <button
-                      className="btn btn-white danger-outline team-delete-btn"
-                      onClick={() => {
-                        setDeleteError('')
-                        setDeleting(true)
-                      }}
-                    >
-                      <Trash2 size={13} /> Delete team
-                    </button>
+                    <div className="danger-body">
+                      <strong className="danger-title">Delete this team</strong>
+                      <p className="danger-copy">
+                        Deleting this team removes every member and the document access it
+                        grants. The documents stay in their owners’ vaults.
+                      </p>
+                      <button
+                        className="btn btn-white danger-outline team-delete-btn"
+                        onClick={() => {
+                          setDeleteError('')
+                          setDeleting(true)
+                        }}
+                      >
+                        <Trash2 size={13} /> Delete team
+                      </button>
+                    </div>
                   </section>
                 )}
               </aside>
@@ -1076,9 +1143,8 @@ export default function Team() {
               </button>
             </div>
             <p className="muted">
-              Invites appear in the person’s DocVault notifications. They need a DocVault
-              account with this email to join — otherwise the invite waits until they sign up
-              with it.
+              They get a DocVault notification and must accept before joining. If they do not
+              have an account yet, the invitation waits for this email to sign up.
             </p>
             <label className="select-field" style={{ marginTop: 18 }}>
               <span className="field-label">EMAIL ADDRESS</span>
