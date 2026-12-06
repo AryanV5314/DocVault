@@ -47,7 +47,7 @@ CREATE TABLE users (
 CREATE TABLE user_storage (
   user_id BIGINT UNSIGNED PRIMARY KEY,
   storage_used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  storage_limit_bytes BIGINT UNSIGNED NOT NULL DEFAULT 10737418240,
+  storage_limit_bytes BIGINT UNSIGNED NOT NULL DEFAULT 32212254720,
   document_count INT UNSIGNED NOT NULL DEFAULT 0,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_storage_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -671,8 +671,8 @@ INSERT INTO plans
    sort_order, is_featured, is_active)
 VALUES
   ('free', 'Free', 'Secure essentials for personal documents', 0, 0, 'INR',
-   10737418240, 1, 'Your plan', '/signup', NULL,
-   JSON_ARRAY('10 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'),
+   32212254720, 1, 'Your plan', '/signup', NULL,
+   JSON_ARRAY('30 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'),
    1, FALSE, TRUE),
   ('plus', 'Plus', 'More space and protection for power users', 199, 1990, 'INR',
    107374182400, 1, 'Upgrade to Plus', '/signup', NULL,
@@ -974,7 +974,7 @@ INSERT INTO landing_features (icon, eyebrow, title, description, sort_order, is_
 
 INSERT INTO landing_faqs (question, answer, sort_order, is_active) VALUES
   ('Is DocVault secure?', 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', 1, TRUE),
-  ('How much storage is included?', 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', 2, TRUE),
+  ('How much storage is included?', 'The Free plan includes 30 GB. Paid plans provide additional storage and team features.', 2, TRUE),
   ('Can I share documents securely?', 'Yes. Create password-protected links or access codes with expiry and view limits.', 3, TRUE),
   ('Does DocVault read documents?', 'Not yet. OCR and automatic field extraction are in development and labelled as coming soon; today DocVault previews text-based files and lets you edit supported documents.', 4, TRUE);
 

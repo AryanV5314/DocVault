@@ -25,7 +25,7 @@ from shared.security import hash_password, utcnow
 
 from .permissions import PERMISSION_CATALOG, ROLE_DEFAULTS
 
-DEFAULT_STORAGE_LIMIT = 10 * 1024**3
+DEFAULT_STORAGE_LIMIT = 30 * 1024**3
 
 DEFAULT_SETTINGS: tuple[tuple[str, str, str, str, str], ...] = (
     ("default_region", "Default region", "Primary storage region for new vaults", "ap-south-1", "policy"),

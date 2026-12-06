@@ -232,12 +232,12 @@ export const fallbackLanding = {
   ],
   faqs: [
     { id: 1, question: 'Is DocVault secure?', answer: 'DocVault uses encrypted storage, controlled sharing, audit logs, and account security features.', sort_order: 1, is_active: true },
-    { id: 2, question: 'How much storage is included?', answer: 'The Free plan includes 10 GB. Paid plans provide additional storage and team features.', sort_order: 2, is_active: true },
+    { id: 2, question: 'How much storage is included?', answer: 'The Free plan includes 30 GB. Paid plans provide additional storage and team features.', sort_order: 2, is_active: true },
     { id: 3, question: 'Can I share documents securely?', answer: 'Yes. Create password-protected links or access codes with expiry and view limits.', sort_order: 3, is_active: true },
     { id: 4, question: 'Does DocVault read documents?', answer: 'Not yet. OCR and automatic field extraction are in development and labelled as coming soon; today DocVault previews text-based files and lets you edit supported documents.', sort_order: 4, is_active: true },
   ],
   plans: [
-    { id: 1, plan_key: 'free', name: 'Free', description: 'Secure essentials for personal documents', monthly_price: 0, yearly_price: 0, cta_label: 'Your plan', cta_url: '/signup', badge: null, features: ['10 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'], sort_order: 1, is_featured: false, is_active: true },
+    { id: 1, plan_key: 'free', name: 'Free', description: 'Secure essentials for personal documents', monthly_price: 0, yearly_price: 0, cta_label: 'Your plan', cta_url: '/signup', badge: null, features: ['30 GB encrypted storage', 'Categories and version history', '10 active share links', 'Expiry reminders by email'], sort_order: 1, is_featured: false, is_active: true },
     { id: 2, plan_key: 'plus', name: 'Plus', description: 'More space and protection for power users', monthly_price: 199, yearly_price: 1990, cta_label: 'Upgrade to Plus', cta_url: '/signup', badge: null, features: ['100 GB storage', 'Password and view-limit links', 'In-browser document editing', 'OCR when it launches'], sort_order: 2, is_featured: true, is_active: true },
     { id: 3, plan_key: 'team', name: 'Team', description: 'Shared workflows and controls for teams', monthly_price: 799, yearly_price: 7990, cta_label: 'Upgrade to Team', cta_url: '/signup', badge: null, features: ['500 GB shared storage', 'Roles and approvals', 'Audit log export', 'API keys and webhooks'], sort_order: 3, is_featured: false, is_active: true },
     { id: 4, plan_key: 'enterprise', name: 'Enterprise', description: 'Custom storage, security, and support', monthly_price: 0, yearly_price: null, cta_label: 'Contact sales', cta_url: '/signup', badge: 'CUSTOM', features: ['Custom storage', 'Unlimited members', 'Dedicated support', 'Enterprise controls'], sort_order: 4, is_featured: false, is_active: true },

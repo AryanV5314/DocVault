@@ -30,7 +30,7 @@ from shared.security import get_current_user, utcnow
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
-DEFAULT_STORAGE_LIMIT = 10 * 1024 * 1024 * 1024
+DEFAULT_STORAGE_LIMIT = 30 * 1024 * 1024 * 1024
 
 
 def _count(db: Session, *conditions) -> int:

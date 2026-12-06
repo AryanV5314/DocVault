@@ -70,7 +70,7 @@ from shared.security import (
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 _DUMMY_HASH = hash_password("not-a-real-password-4f9c1d27")
-DEFAULT_STORAGE_LIMIT = 10 * 1024**3
+DEFAULT_STORAGE_LIMIT = 30 * 1024**3
 
 
 # ---------------------------------------------------------------------------

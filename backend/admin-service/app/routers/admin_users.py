@@ -41,7 +41,7 @@ router = APIRouter(
 UserCategory = Literal["all", "active", "pending", "suspended", "at_risk"]
 UserSort = Literal["recent", "name", "storage", "documents"]
 
-DEFAULT_STORAGE_LIMIT = 10 * 1024**3
+DEFAULT_STORAGE_LIMIT = 30 * 1024**3
 ACTIVE_SUBSCRIPTION_STATUSES = ("active", "trialing")
 
 

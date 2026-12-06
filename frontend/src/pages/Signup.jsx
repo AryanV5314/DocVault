@@ -105,7 +105,7 @@ export default function Signup() {
     >
       <form onSubmit={submit} noValidate>
         <h1 className="serif">Create your vault.</h1>
-        <p className="auth-sub">Free for 10 GB. No card needed.</p>
+        <p className="auth-sub">Free for 30 GB. No card needed.</p>
 
         {error && (
           <div className="auth-alert" role="alert">

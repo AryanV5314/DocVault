@@ -16,7 +16,7 @@ const plans = [
     name: 'Free',
     price: '₹0',
     sub: '/month',
-    features: ['10 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'],
+    features: ['30 GB storage', '200 OCR pages a month', '10 active share links', 'Expiry reminders by email'],
     cta: 'Your plan',
     kind: 'current',
   },

@@ -138,7 +138,7 @@ export default function SystemStates() {
             </div>
             <div className="state-toast">
               <AlertTriangle size={14} className="amber" />
-              <div><strong>Storage almost full</strong><span>9.4 of 10 GB used</span></div>
+              <div><strong>Storage almost full</strong><span>28.4 of 30 GB used</span></div>
               <button>Upgrade</button>
             </div>
           </div>

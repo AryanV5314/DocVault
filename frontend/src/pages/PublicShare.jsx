@@ -824,7 +824,7 @@ export default function PublicShare() {
 
           <section className="public-cta">
             <h2 className="serif">Keep your own documents just as safe</h2>
-            <p>Store, track expiry dates and share with a password or restricted link. Free for 10 GB.</p>
+            <p>Store, track expiry dates and share with a password or restricted link. Free for 30 GB.</p>
             <Link to="/signup" className="btn btn-primary">
               Create a free vault <ArrowRight size={14} />
             </Link>

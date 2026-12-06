@@ -685,7 +685,7 @@ export default function AdminUsers() {
                     <li>
                       <span className="invite-fact-dot" /> Starts on the{' '}
                       {data?.plans?.find((item) => item.key === 'free')?.name ?? 'Free'} plan
-                      with 10 GB of storage.
+                      with 30 GB of storage.
                     </li>
                     <li>
                       <span className="invite-fact-dot" /> Can sign in only after the email
