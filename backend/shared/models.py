@@ -256,22 +256,35 @@ class SharedLink(Base):
     `access_type` is the role restriction (view / download / edit), and
     `allow_download` narrows it further. A link can be deactivated and
     reactivated; revocation is final. `password_hash` is scrypt, never the
-    password itself.
+    password itself. Watermark settings are stored only as text — the
+    watermarked copy is generated on demand and never overwrites the original.
     """
 
     __tablename__ = "shared_links"
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
-    public_id = Column(String(26), nullable=False)
+    public_id = Column(String(64), nullable=False, index=True)
     document_id = Column(BigInteger, nullable=False)
-    created_by = Column(BigInteger, nullable=False)
+    created_by = Column(BigInteger, nullable=False, index=True)
     access_type = Column(String(20), nullable=False, default="view")
     allow_download = Column(Boolean, nullable=False, default=False)
     allow_print = Column(Boolean, nullable=False, default=False)
+    # Saved permission switches. ``View`` is implicit and cannot be removed.
+    can_download = Column(Boolean, nullable=False, default=False)
+    can_print = Column(Boolean, nullable=False, default=False)
+    can_edit = Column(Boolean, nullable=False, default=False)
     password_hash = Column(String(255))
     max_views = Column(Integer)
+    max_downloads = Column(Integer)
     view_count = Column(Integer, nullable=False, default=0)
     download_count = Column(Integer, nullable=False, default=0)
+    print_count = Column(Integer, nullable=False, default=0)
+    edit_count = Column(Integer, nullable=False, default=0)
+    watermark_enabled = Column(Boolean, nullable=False, default=False)
+    watermark_text = Column(String(40))
+    watermark_style = Column(String(16), nullable=False, default="tile")
+    watermark_opacity = Column(Integer, nullable=False, default=25)
+    watermark_size = Column(String(10), nullable=False, default="medium")
     last_accessed_at = Column(DateTime)
     is_active = Column(Boolean, nullable=False, default=True)
     expires_at = Column(DateTime)
