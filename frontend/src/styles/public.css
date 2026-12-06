@@ -452,3 +452,41 @@
     align-items: flex-start;
   }
 }
+
+/* Permission feedback and print enforcement. */
+.permission-notice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 14px;
+  margin: 0 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--accent-wash);
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.public-identity .share-body {
+  display: grid;
+  gap: 14px;
+}
+
+.public-identity .share-body .content-hint {
+  margin: 0;
+}
+
+@media print {
+  body.print-blocked {
+    display: none !important;
+  }
+
+  html.print-blocked::before {
+    content: 'Printing is disabled for this link';
+    display: block;
+    padding: 24px;
+    font-family: var(--sans, sans-serif);
+    font-size: 14px;
+    color: #222;
+  }
+}

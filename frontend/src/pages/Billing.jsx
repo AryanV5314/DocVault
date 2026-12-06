@@ -46,14 +46,19 @@ export default function Billing() {
 
   useEffect(() => {
     let active = true
-    dashboardApi
-      .summary()
-      .then((data) => {
-        if (active) setSummary(data)
-      })
-      .catch(() => {})
+    function load() {
+      dashboardApi
+        .summary()
+        .then((data) => {
+          if (active) setSummary(data)
+        })
+        .catch(() => {})
+    }
+    load()
+    window.addEventListener('docvault:shares-changed', load)
     return () => {
       active = false
+      window.removeEventListener('docvault:shares-changed', load)
     }
   }, [])
 

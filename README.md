@@ -374,9 +374,19 @@ the previous content stays restorable. DOCX paragraph styles and tables and XLSX
 untouched cells and formatting are preserved. PDF, PowerPoint, images and media
 are not editable in the browser.
 
-Share links created with `access_type: edit` get the same editor on the public
-share page: the recipient unlocks with the share password (if any) and their
-saves land in the owner's vault as a new version, attributed to the share link.
+Share links with the **Edit content** permission get the same editor on the
+public share page. The recipient first identifies themselves with a name and
+email; that identity is sent with every editor request, recorded in the audit
+log and written into the new version's note (`Edited via shared link by …`).
+The original is never overwritten: each save appends a `document_versions` row
+that the owner can restore.
+
+A link's Print permission is enforced by the public API (printing is counted and
+audited) and by the viewer: when printing is off the page hides its print button,
+blocks Ctrl/Cmd+P and disables the PDF viewer's toolbar. A watermark, when
+enabled, is stamped on the served copy by the server. These measures discourage
+casual copying, but a browser cannot fully prevent printing or screenshots of
+content it renders — the watermark is the durable deterrent, not the CSS.
 
 ### Trash and versioning
 
@@ -408,22 +418,33 @@ For local testing (`STORAGE_BACKEND=local`) the same layout is emulated under
 ### Share links
 
 `shared_links` rows are real, enforceable links served at `/s/{public_id}`. Each
-link has a role restriction (`view`, `download`, `edit`), an independent
-download switch, an optional scrypt-hashed password, an expiry time and a view
+link has a role restriction (`view`, `download`, `edit`), independent
+download/print/edit switches, an optional password, an expiry time and a view
 limit. Links can be deactivated and reactivated; revoking is permanent.
+
+The optional password is derived from the recipient's surname and birth year:
+the owner enters both, the server keeps only a salted scrypt hash of the
+normalised `first-4-letters + year` value (never the surname, year or password
+in clear), and the recipient types that value on `/s/{token}`. A correct
+password issues a short-lived unlock (HttpOnly, link-scoped cookie plus the
+`X-Share-Access` header) that is invalidated as soon as the owner changes or
+clears the password.
 
 ```
 GET    /api/shares                 ?status=active|inactive|expired|revoked|exhausted
 GET    /api/shares/summary         counts, views, downloads, expiring soon
 POST   /api/shares                 document_public_id, access_type, allow_download,
-                                   allow_print, password, expires_in_hours, max_views
+                                   allow_print, recipient_surname, recipient_birth_year,
+                                   expires_in_hours, max_views
 PATCH  /api/shares/{public_id}     change permission/password/expiry/view limit
 POST   /api/shares/{public_id}/deactivate
 POST   /api/shares/{public_id}/activate     (refused once expired, exhausted or revoked)
 POST   /api/shares/{public_id}/revoke
 DELETE /api/shares/{public_id}
 
-GET    /api/public/shares/{token}          metadata + status (no session)
+GET    /api/public/shares/{token}          metadata + status (no session); while a
+                                           password is set this returns nothing but
+                                           the password challenge
 POST   /api/public/shares/{token}/unlock   password → short-lived access token
 GET    /api/public/shares/{token}/file?download=true
                                            token in the X-Share-Access header
@@ -431,8 +452,10 @@ GET    /api/public/shares/{token}/text     extracted text for Office files
 ```
 
 Public access is denied when a link is inactive, expired, exhausted, revoked or
-belongs to a document in the trash. Password unlocks are throttled at 10
-failures per 5 minutes per link. Views and downloads are counted per link.
+belongs to a document in the trash. Password unlocks are throttled at 5
+failures per 10 minutes, counted per IP and per link, with a growing delay
+after each wrong guess. Views and downloads are counted per link, and only
+after a successful unlock.
 
 Downloads and printing are separate permissions. When print is off the public
 viewer hides the native PDF toolbar, swallows Ctrl/Cmd+P and prints a refusal

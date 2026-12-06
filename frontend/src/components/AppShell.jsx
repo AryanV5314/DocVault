@@ -65,21 +65,26 @@ export function Sidebar() {
 
   useEffect(() => {
     let active = true
-    setCountsLoading(true)
-    setCountsFailed(false)
-    dashboardApi
-      .summary()
-      .then((data) => {
-        if (active) setCounts(data)
-      })
-      .catch(() => {
-        if (active) setCountsFailed(true)
-      })
-      .finally(() => {
-        if (active) setCountsLoading(false)
-      })
+    function load() {
+      setCountsLoading(true)
+      setCountsFailed(false)
+      dashboardApi
+        .summary()
+        .then((data) => {
+          if (active) setCounts(data)
+        })
+        .catch(() => {
+          if (active) setCountsFailed(true)
+        })
+        .finally(() => {
+          if (active) setCountsLoading(false)
+        })
+    }
+    load()
+    window.addEventListener('docvault:shares-changed', load)
     return () => {
       active = false
+      window.removeEventListener('docvault:shares-changed', load)
     }
   }, [])
 

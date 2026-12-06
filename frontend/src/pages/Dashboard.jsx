@@ -68,6 +68,17 @@ export default function Dashboard() {
   }, [])
 
   useEffect(() => {
+    function refresh() {
+      dashboardApi
+        .summary()
+        .then((data) => setSummary(data))
+        .catch(() => {})
+    }
+    window.addEventListener('docvault:shares-changed', refresh)
+    return () => window.removeEventListener('docvault:shares-changed', refresh)
+  }, [])
+
+  useEffect(() => {
     let active = true
     dashboardApi
       .summary()

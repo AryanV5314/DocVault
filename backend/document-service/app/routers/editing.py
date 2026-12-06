@@ -22,14 +22,16 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import Document, DocumentFile, DocumentVersion, User
@@ -37,7 +39,7 @@ from shared.security import get_current_user, utcnow
 
 from .. import filetypes, storage
 from .documents import _refresh_storage
-from .sharing import _require_access, _resolve_public
+from .sharing import _audit, _require_access, _resolve_public
 
 router = APIRouter(prefix="/api/documents", tags=["editing"])
 public_router = APIRouter(prefix="/api/public/shares", tags=["public-editing"])
@@ -65,6 +67,37 @@ class EditorSaveIn(BaseModel):
     # "overwrite" replaces the current file; "new_version" keeps it and
     # appends a version. New version is the safe default for API callers.
     mode: Literal["overwrite", "new_version"] = "new_version"
+
+
+class ShareIdentityIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=200)
+
+
+_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _identity(raw: str | None) -> ShareIdentityIn:
+    """Anonymous editors must identify themselves before any edit request."""
+
+    if not raw:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Enter your name and email before editing.",
+        )
+    try:
+        identity = ShareIdentityIn.model_validate(json.loads(raw))
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Enter your name and email before editing.",
+        ) from exc
+    if not _EMAIL_RE.match(identity.email.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Enter a valid email address.",
+        )
+    return ShareIdentityIn(name=identity.name.strip(), email=identity.email.strip())
 
 
 def _kind(doc: Document) -> str:
@@ -458,9 +491,15 @@ def _owned(db: Session, user: User, public_id: str) -> tuple[Document, DocumentF
     return doc, stored
 
 
-def _require_edit(share, access_token: str | None) -> None:
-    _require_access(share, access_token, download=False)
-    if share.access_type != "edit":
+def _require_edit(
+    share,
+    access_token: str | None,
+    *,
+    request: Request | None = None,
+    token: str | None = None,
+) -> None:
+    _require_access(share, access_token, download=False, request=request, token=token)
+    if not bool(getattr(share, "can_edit", False)):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This share link does not allow editing.",
@@ -485,17 +524,33 @@ def save_content(
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     doc, stored = _owned(db, user, public_id)
-    return _save_content(db, user, doc, stored, payload, note="Edited in DocVault")
+    return _save_content(
+        db, user, doc, stored, payload, note="Edited in DocVault", editor_id=int(user.id)
+    )
 
 
 @public_router.get("/{token}/editor")
 def public_editor(
     token: str,
+    request: Request,
     x_share_access: str | None = Header(default=None, alias="X-Share-Access"),
+    x_share_identity: str | None = Header(default=None, alias="X-Share-Identity"),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     share, doc, owner = _resolve_public(db, token)
-    _require_edit(share, x_share_access)
+    _require_edit(share, x_share_access, request=request, token=token)
+    identity = _identity(x_share_identity)
+    _audit(
+        db,
+        int(owner.id),
+        "share.edit_open",
+        request=request,
+        target_type="share",
+        target_id=token,
+        target_label=doc.name,
+        metadata={"name": identity.name, "email": identity.email},
+    )
+    db.commit()
     stored = db.scalar(
         select(DocumentFile).where(DocumentFile.document_id == int(doc.id))
     )
@@ -508,11 +563,14 @@ def public_editor(
 def public_save_content(
     token: str,
     payload: EditorSaveIn,
+    request: Request,
     x_share_access: str | None = Header(default=None, alias="X-Share-Access"),
+    x_share_identity: str | None = Header(default=None, alias="X-Share-Identity"),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     share, doc, owner = _resolve_public(db, token)
-    _require_edit(share, x_share_access)
+    _require_edit(share, x_share_access, request=request, token=token)
+    identity = _identity(x_share_identity)
     stored = db.scalar(
         select(DocumentFile).where(DocumentFile.document_id == int(doc.id))
     )
@@ -525,9 +583,24 @@ def public_save_content(
         doc,
         stored,
         payload,
-        note=f"Edited through a share link ({share.public_id})",
+        note=f"Edited via shared link by {identity.name} <{identity.email}>",
     )
+    share.edit_count = int(getattr(share, "edit_count", 0) or 0) + 1
     share.last_accessed_at = utcnow()
+    _audit(
+        db,
+        int(owner.id),
+        "share.edit",
+        request=request,
+        target_type="share",
+        target_id=token,
+        target_label=doc.name,
+        metadata={
+            "name": identity.name,
+            "email": identity.email,
+            "version": result.get("version_number"),
+        },
+    )
     db.commit()
     return result
 

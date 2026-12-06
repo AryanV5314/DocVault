@@ -31,10 +31,21 @@ logger = logging.getLogger("docvault.documents.migrations")
 _SHARE_COLUMNS: dict[str, str] = {
     "allow_download": "BOOLEAN NOT NULL DEFAULT FALSE",
     "allow_print": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "can_download": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "can_print": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "can_edit": "BOOLEAN NOT NULL DEFAULT FALSE",
     "password_hash": "VARCHAR(255) NULL",
     "max_views": "INT NULL",
+    "max_downloads": "INT NULL",
     "view_count": "INT NOT NULL DEFAULT 0",
     "download_count": "INT NOT NULL DEFAULT 0",
+    "print_count": "INT NOT NULL DEFAULT 0",
+    "edit_count": "INT NOT NULL DEFAULT 0",
+    "watermark_enabled": "BOOLEAN NOT NULL DEFAULT FALSE",
+    "watermark_text": "VARCHAR(40) NULL",
+    "watermark_style": "VARCHAR(16) NOT NULL DEFAULT 'tile'",
+    "watermark_opacity": "INT NOT NULL DEFAULT 25",
+    "watermark_size": "VARCHAR(10) NOT NULL DEFAULT 'medium'",
     "last_accessed_at": "DATETIME NULL",
     "updated_at": "DATETIME NULL",
 }
@@ -63,18 +74,52 @@ def ensure_schema(engine: Engine) -> None:
     if "shared_links" not in inspector.get_table_names():
         return
 
-    existing = {column["name"] for column in inspector.get_columns("shared_links")}
+    columns = {column["name"]: column for column in inspector.get_columns("shared_links")}
     missing = {
-        name: ddl for name, ddl in _SHARE_COLUMNS.items() if name not in existing
+        name: ddl for name, ddl in _SHARE_COLUMNS.items() if name not in columns
     }
-    if not missing:
+    token = columns.get("public_id")
+    token_length = getattr(token["type"], "length", None) if token else None
+    if not missing and (token_length is None or int(token_length) >= 64):
         return
     with engine.begin() as connection:
         for name, ddl in missing.items():
             connection.execute(
                 text(f"ALTER TABLE shared_links ADD COLUMN {name} {ddl}")
             )
-    logger.info("added shared_links columns: %s", ", ".join(sorted(missing)))
+        # Existing links keep the permissions they had before the switches
+        # became first-class fields.
+        connection.execute(
+            text(
+                "UPDATE shared_links SET can_download = allow_download "
+                "WHERE can_download = FALSE AND allow_download = TRUE"
+            )
+        )
+        connection.execute(
+            text(
+                "UPDATE shared_links SET can_print = allow_print "
+                "WHERE can_print = FALSE AND allow_print = TRUE"
+            )
+        )
+        connection.execute(
+            text(
+                "UPDATE shared_links SET can_edit = TRUE "
+                "WHERE access_type = 'edit'"
+            )
+        )
+        if token_length is not None and int(token_length) < 64:
+            # 256-bit urlsafe tokens are 43 characters; old links keep working.
+            connection.execute(
+                text(
+                    "ALTER TABLE shared_links "
+                    "MODIFY COLUMN public_id VARCHAR(64) NOT NULL"
+                )
+            )
+    logger.info(
+        "upgraded shared_links: columns=%s token_widened=%s",
+        ", ".join(sorted(missing)),
+        bool(token_length is not None and int(token_length) < 64),
+    )
 
 
 def _keep_single_default_category(engine: Engine) -> None:

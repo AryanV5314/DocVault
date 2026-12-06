@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class CategoryOut(BaseModel):
@@ -169,51 +169,130 @@ class VersionOverviewItem(BaseModel):
 # ---------------------------------------------------------------------------
 
 ShareAccessType = Literal["view", "download", "edit"]
+WatermarkStyle = Literal["tile", "center"]
+WatermarkSize = Literal["small", "medium", "large"]
 
 
-class ShareCreate(BaseModel):
+class _WatermarkFields(BaseModel):
+    watermark_enabled: bool = False
+    watermark_text: str | None = Field(default=None, max_length=40)
+    watermark_style: WatermarkStyle = "tile"
+    watermark_opacity: int = Field(default=25, ge=10, le=60)
+    watermark_size: WatermarkSize = "medium"
+
+    @field_validator("watermark_text")
+    @classmethod
+    def _watermark_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        trimmed = value.strip()[:40]
+        return trimmed or "DocVault"
+
+
+def _clean_password(value: str | None) -> str | None:
+    if value is None:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    if len(trimmed) < 4:
+        raise ValueError("A share password needs at least 4 characters.")
+    return trimmed
+
+
+def _clean_surname(value: str | None) -> str | None:
+    """Validate the recipient surname. It is never stored — only hashed into
+    the derived password — and an empty value simply means "not set"."""
+
+    if value is None:
+        return None
+    trimmed = " ".join(value.split())
+    if not trimmed:
+        return None
+    if len(trimmed) > 80:
+        raise ValueError("The recipient surname is too long.")
+    if not any(ch.isalpha() for ch in trimmed):
+        raise ValueError("The recipient surname must contain at least one letter.")
+    return trimmed
+
+
+def _clean_birth_year(value: int | None) -> int | None:
+    if value is None:
+        return None
+    this_year = datetime.now().year
+    if value < 1900 or value > this_year:
+        raise ValueError(f"Birth year must be between 1900 and {this_year}.")
+    return value
+
+
+class _RecipientPasswordFields(BaseModel):
+    """Surname + birth year the share password is derived from.
+
+    The pair always travels together: the server derives and hashes the
+    password, so neither value is ever stored or echoed back.
+    """
+
+    recipient_surname: str | None = Field(default=None)
+    # Both bounds are checked with a friendly message in the validator below.
+    recipient_birth_year: int | None = Field(default=None)
+
+    @field_validator("recipient_surname")
+    @classmethod
+    def _surname(cls, value: str | None) -> str | None:
+        return _clean_surname(value)
+
+    @field_validator("recipient_birth_year")
+    @classmethod
+    def _birth_year(cls, value: int | None) -> int | None:
+        return _clean_birth_year(value)
+
+    @model_validator(mode="after")
+    def _password_pair(self):
+        if (self.recipient_surname is None) != (self.recipient_birth_year is None):
+            raise ValueError("Enter both the recipient surname and birth year.")
+        return self
+
+
+class ShareCreate(_RecipientPasswordFields, _WatermarkFields):
     document_public_id: str = Field(min_length=4, max_length=40)
     access_type: ShareAccessType = "view"
     allow_download: bool = False
     allow_print: bool = False
+    can_download: bool = False
+    can_print: bool = False
+    can_edit: bool = False
     password: str | None = Field(default=None, max_length=128)
     expires_in_hours: int | None = Field(default=None, ge=1, le=24 * 365)
+    expires_at: datetime | None = None
+    never_expires: bool = False
     max_views: int | None = Field(default=None, ge=1, le=10000)
+    max_downloads: int | None = Field(default=None, ge=1, le=10000)
 
     @field_validator("password")
     @classmethod
     def _password(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        trimmed = value.strip()
-        if not trimmed:
-            return None
-        if len(trimmed) < 4:
-            raise ValueError("A share password needs at least 4 characters.")
-        return trimmed
+        return _clean_password(value)
 
 
-class ShareUpdate(BaseModel):
+class ShareUpdate(_RecipientPasswordFields, _WatermarkFields):
     access_type: ShareAccessType | None = None
     allow_download: bool | None = None
     allow_print: bool | None = None
+    can_download: bool | None = None
+    can_print: bool | None = None
+    can_edit: bool | None = None
     password: str | None = Field(default=None, max_length=128)
     clear_password: bool = False
     expires_in_hours: int | None = Field(default=None, ge=1, le=24 * 365)
+    expires_at: datetime | None = None
     never_expires: bool = False
     max_views: int | None = Field(default=None, ge=1, le=10000)
+    max_downloads: int | None = Field(default=None, ge=1, le=10000)
 
     @field_validator("password")
     @classmethod
     def _password(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        trimmed = value.strip()
-        if not trimmed:
-            return None
-        if len(trimmed) < 4:
-            raise ValueError("A share password needs at least 4 characters.")
-        return trimmed
+        return _clean_password(value)
 
 
 class ShareOut(BaseModel):
@@ -224,17 +303,36 @@ class ShareOut(BaseModel):
     access_type: str
     allow_download: bool
     allow_print: bool
+    can_download: bool = False
+    can_print: bool = False
+    can_edit: bool = False
     has_password: bool
     status: str
     is_active: bool
     revoked_at: datetime | None = None
     expires_at: datetime | None = None
     max_views: int | None = None
+    max_downloads: int | None = None
     view_count: int
     download_count: int
+    print_count: int = 0
+    edit_count: int = 0
+    watermark_enabled: bool = False
+    watermark_text: str | None = None
+    watermark_style: str = "tile"
+    watermark_opacity: int = 25
+    watermark_size: str = "medium"
+    watermark_supported: bool = True
     last_accessed_at: datetime | None = None
     created_at: datetime | None = None
     share_url: str
+
+
+class ShareListOut(BaseModel):
+    items: list[ShareOut]
+    total: int
+    page: int
+    page_size: int
 
 
 class ShareSummary(BaseModel):
@@ -246,7 +344,10 @@ class ShareSummary(BaseModel):
     password_protected: int
     views: int
     downloads: int
+    prints: int = 0
+    edits: int = 0
     expiring_24h: int
+    watermarked: int = 0
 
 
 class PublicShareOut(BaseModel):
@@ -255,10 +356,21 @@ class PublicShareOut(BaseModel):
     access_type: str
     allow_download: bool
     allow_print: bool
+    can_download: bool = False
+    can_print: bool = False
+    can_edit: bool = False
     requires_password: bool
+    # True once the caller presented a valid unlock token (header or cookie).
+    # While false, a password-protected link answers with the password screen
+    # only: no document name, owner, size or preview metadata.
+    unlocked: bool = False
     expires_at: datetime | None = None
     view_count: int
     max_views: int | None = None
+    max_downloads: int | None = None
+    download_count: int = 0
+    print_count: int = 0
+    edit_count: int = 0
     created_at: datetime | None = None
     document_name: str
     document_file_type: str | None = None
@@ -267,10 +379,14 @@ class PublicShareOut(BaseModel):
     document_size: int
     document_category: str | None = None
     owner_name: str
+    watermark_enabled: bool = False
+    watermark_style: str = "tile"
+    watermark_opacity: int = 25
 
 
 class UnlockIn(BaseModel):
-    password: str = Field(min_length=1, max_length=128)
+    # An empty guess is answered with the same generic error as a wrong one.
+    password: str = Field(default="", max_length=128)
 
 
 class UnlockOut(BaseModel):

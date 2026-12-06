@@ -47,7 +47,12 @@ export const sharingApi = {
     const suffix = query.toString()
     return request(`/api/shares${suffix ? `?${suffix}` : ''}`)
   },
-  forDocument: (publicId) => request(`/api/shares?document=${encodeURIComponent(publicId)}`),
+  forDocument: async (publicId) => {
+    const data = await request(
+      `/api/shares?document=${encodeURIComponent(publicId)}&page_size=100`,
+    )
+    return Array.isArray(data) ? data : data?.items || []
+  },
   summary: () => request('/api/shares/summary'),
   create: (payload) => request('/api/shares', { method: 'POST', body: JSON.stringify(payload) }),
   update: (publicId, payload) =>
@@ -58,8 +63,19 @@ export const sharingApi = {
   remove: (publicId) => request(`/api/shares/${publicId}`, { method: 'DELETE' }),
 }
 
+// Let the sidebar, dashboard and Billing page refresh their active-link counts
+// as soon as a link is created, revoked or deleted on this page.
+export function notifySharesChanged() {
+  window.dispatchEvent(new Event('docvault:shares-changed'))
+}
+
 export const publicShareApi = {
-  meta: (token) => request(`/api/public/shares/${encodeURIComponent(token)}`),
+  // `accessToken` is the short-lived unlock token; the server also accepts
+  // the HttpOnly cookie it set on unlock, so either one opens the link.
+  meta: (token, accessToken) =>
+    request(`/api/public/shares/${encodeURIComponent(token)}`, {
+      headers: accessToken ? { 'X-Share-Access': accessToken } : {},
+    }),
   unlock: (token, password) =>
     request(`/api/public/shares/${encodeURIComponent(token)}/unlock`, {
       method: 'POST',
@@ -69,14 +85,25 @@ export const publicShareApi = {
     request(`/api/public/shares/${encodeURIComponent(token)}/text`, {
       headers: accessToken ? { 'X-Share-Access': accessToken } : {},
     }),
-  editor: (token, accessToken) =>
-    request(`/api/public/shares/${encodeURIComponent(token)}/editor`, {
+  print: (token, accessToken) =>
+    request(`/api/public/shares/${encodeURIComponent(token)}/print`, {
+      method: 'POST',
       headers: accessToken ? { 'X-Share-Access': accessToken } : {},
     }),
-  saveEditor: (token, accessToken, payload) =>
+  editor: (token, accessToken, identity) =>
+    request(`/api/public/shares/${encodeURIComponent(token)}/editor`, {
+      headers: {
+        ...(accessToken ? { 'X-Share-Access': accessToken } : {}),
+        ...(identity ? { 'X-Share-Identity': JSON.stringify(identity) } : {}),
+      },
+    }),
+  saveEditor: (token, accessToken, payload, identity) =>
     request(`/api/public/shares/${encodeURIComponent(token)}/content`, {
       method: 'PUT',
-      headers: accessToken ? { 'X-Share-Access': accessToken } : {},
+      headers: {
+        ...(accessToken ? { 'X-Share-Access': accessToken } : {}),
+        ...(identity ? { 'X-Share-Identity': JSON.stringify(identity) } : {}),
+      },
       body: JSON.stringify(payload),
     }),
   async file(token, { accessToken, download = false } = {}) {
