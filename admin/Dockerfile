@@ -34,7 +34,10 @@ RUN rm -f /etc/nginx/conf.d/default.conf
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --chmod=755 docker-entrypoint-public-url.sh /docker-entrypoint.d/45-public-url.sh
 COPY --from=build /app/dist /usr/share/nginx/html
-ENV NGINX_RESOLVER=127.0.0.11 \n    ADMIN_UPSTREAM=http://admin-api:8000 \n    GRAFANA_UPSTREAM=http://grafana:3000 \n    PUBLIC_APP_URL=http://localhost:8080
+ENV NGINX_RESOLVER=127.0.0.11 \
+    ADMIN_UPSTREAM=http://admin-api:8000 \
+    GRAFANA_UPSTREAM=http://grafana:3000 \
+    PUBLIC_APP_URL=http://localhost:8080
 
 EXPOSE 80
 

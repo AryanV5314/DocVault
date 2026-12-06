@@ -110,6 +110,8 @@ services:
       context: ./backend
       dockerfile: content-service/Dockerfile
     image: docvault-content-api:local
+    # The :local images only exist after a build; never try a registry pull.
+    pull_policy: build
     environment:
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
@@ -126,6 +128,7 @@ services:
       context: ./backend
       dockerfile: admin-service/Dockerfile
     image: docvault-admin-api:local
+    pull_policy: build
     environment:
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
@@ -157,6 +160,7 @@ services:
       context: ./backend
       dockerfile: user-service/Dockerfile
     image: docvault-user-api:local
+    pull_policy: build
     environment:
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
@@ -201,6 +205,7 @@ services:
       context: ./backend
       dockerfile: document-service/Dockerfile
     image: docvault-document-api:local
+    pull_policy: build
     environment:
       APP_ENV: ${APP_ENV:-production}
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
@@ -250,6 +255,7 @@ services:
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     image: docvault-frontend:local
+    pull_policy: build
     container_name: docvault-frontend
     restart: unless-stopped
     depends_on:
@@ -283,6 +289,7 @@ services:
       args:
         VITE_PUBLIC_APP_URL: ${PUBLIC_APP_URL:-http://localhost:8080}
     image: docvault-admin-frontend:local
+    pull_policy: build
     container_name: docvault-admin-frontend
     restart: unless-stopped
     depends_on:

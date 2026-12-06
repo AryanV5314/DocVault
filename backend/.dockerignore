@@ -8,7 +8,6 @@ __pycache__/
 venv/
 .env
 .env.*
-mysql.sql
 *.log
 
 # Never bake local secrets into the image
