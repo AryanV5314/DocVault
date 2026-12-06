@@ -38,7 +38,8 @@ from shared.models import (
 )
 from shared.security import get_current_user, utcnow
 
-from .. import storage
+from .. import extract, filetypes, storage
+from .editing import EditorSaveIn, _editor_state, _save_content
 from ..schemas import (
     InviteIn,
     MemberUpdate,
@@ -84,9 +85,16 @@ _ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 _ROLE_LEVEL = {"viewer": 1, "editor": 2, "admin": 3, "owner": 4}
 _ROLE_LABEL = {"owner": "Owner", "admin": "Admin", "editor": "Editor", "viewer": "Viewer"}
 
+# How a document grant and the member's role combine. The grant is the ceiling,
+# the role caps it, so a viewer can never edit even when a document grants edit.
+_PERMISSION_LEVEL = {"view": 1, "edit": 2, "manage": 3}
+_ROLE_CAP = {"viewer": 1, "editor": 2, "admin": 3, "owner": 3}
+
 # The single source of truth for both enforcement and the matrix shown in the UI.
 _CAPABILITIES: list[tuple[str, str, int]] = [
-    ("view_documents", "View and download shared documents", 1),
+    ("view_documents", "View shared documents", 1),
+    # View-only grants stream the file for previews but never offer the original.
+    ("download_documents", "Download shared documents", 2),
     ("comment", "Comment and @mention", 1),
     ("upload", "Upload documents into the team", 2),
     ("edit_documents", "Edit document content", 2),
@@ -109,6 +117,15 @@ def _new_team_id(db: Session) -> str:
 
 def _role_level(role: str | None) -> int:
     return _ROLE_LEVEL.get((role or "").lower(), 0)
+
+
+def _permission_level(permission: str | None) -> int:
+    return _PERMISSION_LEVEL.get((permission or "").lower(), 1)
+
+
+def _effective_permission(permission: str | None, role: str | None) -> str:
+    value = min(_permission_level(permission), _ROLE_CAP.get((role or "").lower(), 1))
+    return "manage" if value >= 3 else "edit" if value == 2 else "view"
 
 
 def _capabilities(role: str | None) -> dict[str, bool]:
@@ -360,12 +377,22 @@ def _document_rows(
         )
         # A member-specific share is invisible to everyone left out of it, and
         # their own grant is the permission the UI should show and enforce.
-        if grants and viewer is not None and viewer_level < 3 and not is_doc_owner:
+        if grants and viewer is not None and viewer_level < 3:
             if my_grant is None:
                 continue
-            permission = my_grant[0].permission
+            permission = _effective_permission(my_grant[0].permission, viewer.role)
         else:
-            permission = shared.permission
+            permission = _effective_permission(
+                shared.permission, viewer.role if viewer else "owner"
+            )
+        visible_grants = grants
+        if viewer is not None and viewer_level < 3 and not is_doc_owner:
+            # A member-specific share is private: a plain member only learns
+            # about their own grant, never who else can open the document.
+            visible_grants = [
+                grant for grant in grants
+                if int(grant[0].member_id) == viewer_member_id
+            ]
         adder = adders.get(int(shared.added_by)) if shared.added_by else None
         out.append(
             TeamDocumentOut(
@@ -388,7 +415,7 @@ def _document_rows(
                         role=member.role,
                         permission=grant.permission,
                     )
-                    for grant, member in grants
+                    for grant, member in visible_grants
                 ],
                 comment_count=comments.get(int(doc.id), 0),
                 added_at=shared.created_at,
@@ -922,6 +949,31 @@ def share_documents(
     return [by_id[public_id] for public_id in public_ids]
 
 
+def _member_document_permission(
+    db: Session, shared: TeamDocument, doc: Document, member: TeamMember
+) -> str:
+    """Effective grant for one member, before any action is attempted."""
+
+    if member.user_id and int(doc.owner_id) == int(member.user_id):
+        return "manage"
+    grant = db.scalar(
+        select(TeamDocumentShare.permission).where(
+            TeamDocumentShare.team_document_id == int(shared.id),
+            TeamDocumentShare.member_id == int(member.id),
+        )
+    )
+    return _effective_permission(grant or shared.permission, member.role)
+
+
+def _stored_file(db: Session, doc: Document) -> DocumentFile:
+    stored = db.scalar(
+        select(DocumentFile).where(DocumentFile.document_id == int(doc.id))
+    )
+    if stored is None:
+        raise HTTPException(status_code=404, detail="The stored file is missing.")
+    return stored
+
+
 def _team_document(
     db: Session, team: Team, user: User, document_public_id: str
 ) -> tuple[Document, TeamDocument, TeamMember]:
@@ -1023,7 +1075,15 @@ def team_document_file(
     db: Session = Depends(get_db),
 ) -> Response:
     team, _ = _team_access(db, user, team_public_id)
-    doc, _, _ = _team_document(db, team, user, document_public_id)
+    doc, shared, member = _team_document(db, team, user, document_public_id)
+    permission = _member_document_permission(db, shared, doc, member)
+    # View-only means view-only: the browser may stream the file for a preview,
+    # but the original is not offered as a download or attachment.
+    if _permission_level(permission) < 2 and (download or not inline):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This document is shared with view-only access.",
+        )
     owner = db.get(User, int(doc.owner_id))
     if owner is None:
         raise HTTPException(status_code=404, detail="The document owner no longer exists.")
@@ -1058,3 +1118,103 @@ def team_document_file(
         else "application/octet-stream"
     )
     return Response(content=plaintext, media_type=media_type, headers=headers)
+
+
+@router.get("/{team_public_id}/documents/{document_public_id}/text")
+def team_document_text(
+    team_public_id: str,
+    document_public_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Extracted words for Office files opened through a team grant."""
+
+    team, _ = _team_access(db, user, team_public_id)
+    doc, shared, member = _team_document(db, team, user, document_public_id)
+    if _permission_level(_member_document_permission(db, shared, doc, member)) < 1:
+        raise HTTPException(status_code=403, detail="You cannot open this document.")
+    if filetypes.preview_kind(doc.file_type, doc.mime_type) != "office":
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail="Text extraction is only needed for Office documents.",
+        )
+    owner = db.get(User, int(doc.owner_id))
+    if owner is None:
+        raise HTTPException(status_code=404, detail="The document owner no longer exists.")
+    stored = _stored_file(db, doc)
+    try:
+        ciphertext = storage.get_object(stored.object_key)
+        plaintext = storage.open_sealed(
+            owner.public_id, doc.public_id, ciphertext, stored.iv
+        )
+    except storage.StorageNotConfigured as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except storage.StorageUnavailable as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    try:
+        text, truncated = extract.extract_office_text(plaintext, doc.file_type)
+    except extract.ExtractionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+    return {
+        "text": text,
+        "truncated": truncated,
+        "characters": len(text),
+        "file_type": doc.file_type,
+        "original_filename": doc.original_filename,
+    }
+
+
+@router.get("/{team_public_id}/documents/{document_public_id}/editor")
+def team_document_editor(
+    team_public_id: str,
+    document_public_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Editable content for a member whose grant allows editing."""
+
+    team, _ = _team_access(db, user, team_public_id)
+    doc, shared, member = _team_document(db, team, user, document_public_id)
+    if _permission_level(_member_document_permission(db, shared, doc, member)) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This document is shared with view-only access.",
+        )
+    owner = db.get(User, int(doc.owner_id))
+    if owner is None:
+        raise HTTPException(status_code=404, detail="The document owner no longer exists.")
+    return _editor_state(owner, doc, _stored_file(db, doc))
+
+
+@router.put("/{team_public_id}/documents/{document_public_id}/content")
+def team_save_content(
+    team_public_id: str,
+    document_public_id: str,
+    payload: EditorSaveIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    """Save a member's edit; a new version is written to the owner's vault."""
+
+    team, _ = _team_access(db, user, team_public_id)
+    doc, shared, member = _team_document(db, team, user, document_public_id)
+    if _permission_level(_member_document_permission(db, shared, doc, member)) < 2:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This document is shared with view-only access.",
+        )
+    owner = db.get(User, int(doc.owner_id))
+    if owner is None:
+        raise HTTPException(status_code=404, detail="The document owner no longer exists.")
+    return _save_content(
+        db,
+        owner,
+        doc,
+        _stored_file(db, doc),
+        payload,
+        note=f"Edited in the {team.name} team",
+        editor_id=int(user.id),
+    )

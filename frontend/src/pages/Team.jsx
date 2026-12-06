@@ -12,11 +12,17 @@ import {
   Trash2,
   Users,
   Search,
+  Eye,
+  PencilLine,
 } from 'lucide-react'
 import AppShell from '../components/AppShell'
+import DocumentViewer from '../components/DocumentViewer'
+import DocumentEditor from '../components/DocumentEditor'
+import SelectMenu from '../components/SelectMenu'
 import { useUI } from '../ui'
 import { teamsApi, ROLE_OPTIONS, DOCUMENT_PERMISSIONS } from '../lib/teamsApi'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { isEditable } from '../lib/fileFormats'
 import { formatDate, initials, relativeTime } from '../lib/format'
 
 const AVATAR_COLORS = ['brown', 'slate', 'green', 'amber']
@@ -85,6 +91,10 @@ export default function Team() {
   const [comments, setComments] = useState([])
   const [commentsLoading, setCommentsLoading] = useState(false)
   const [comment, setComment] = useState('')
+
+  const [viewDoc, setViewDoc] = useState(null)
+  const [viewEditing, setViewEditing] = useState(false)
+  const [viewReload, setViewReload] = useState(0)
 
   const loadDetail = useCallback(async (teamId) => {
     if (!teamId) {
@@ -362,7 +372,12 @@ export default function Team() {
     setSharePicks({ [row.document_public_id]: row.permission })
     setShareScope(row.shared_with_everyone ? 'everyone' : 'members')
     setShareGrants(
-      Object.fromEntries(row.shared_with.map((grant) => [grant.member_id, grant.permission])),
+      Object.fromEntries(
+        row.shared_with.map((grant) => {
+          const role = detail?.members?.find((member) => member.id === grant.member_id)?.role
+          return [grant.member_id, cappedPermission(grant.permission, role)]
+        }),
+      ),
     )
     if (!ownedDocs.length) await loadOwnedDocs()
   }
@@ -484,6 +499,18 @@ export default function Team() {
     }
   }
 
+  function openTeamDoc(row) {
+    setViewDoc(row)
+    setViewEditing(false)
+    setViewReload(0)
+  }
+
+  function closeTeamDoc() {
+    setViewDoc(null)
+    setViewEditing(false)
+    setViewReload(0)
+  }
+
   async function unshare(row) {
     setBusy(`doc-${row.document_public_id}`)
     try {
@@ -543,10 +570,36 @@ export default function Team() {
 
   const selectedDoc = detail?.documents?.find((row) => row.document_public_id === commentDocId)
   const canComment = Boolean(capabilities.comment) && Boolean(commentDocId)
+  const canManageMembers = myRole === 'owner' || myRole === 'admin'
   const sharePermissionOptions = DOCUMENT_PERMISSIONS.filter(
-    (option) => option.value !== 'manage' || myRole === 'owner' || myRole === 'admin',
+    (option) => option.value !== 'manage' || canManageMembers,
   )
   const grantableMembers = detail?.members?.filter((member) => !member.is_me) || []
+
+  // A document grant is capped by the member's team role, so the options shown
+  // for one person are only the access they can actually use.
+  function permissionOptionsFor(role) {
+    return DOCUMENT_PERMISSIONS.filter((option) => {
+      if (PERMISSION_RANK[option.value] > (ROLE_CAP[role] || 1)) return false
+      if (option.value === 'manage' && !canManageMembers) return false
+      return true
+    })
+  }
+
+  const viewPermission = viewDoc ? PERMISSION_RANK[viewDoc.permission] || 1 : 0
+  const viewerDoc = viewDoc
+    ? {
+        public_id: viewDoc.document_public_id,
+        name: viewDoc.name,
+        original_filename: viewDoc.name,
+        file_type: viewDoc.file_type,
+        mime_type: viewDoc.mime_type,
+        file_size_bytes: viewDoc.file_size_bytes,
+      }
+    : null
+  const canEditViewed = Boolean(
+    viewerDoc && (viewDoc.is_owner || viewPermission >= 2) && isEditable(viewerDoc),
+  )
 
   return (
     <AppShell>
@@ -613,29 +666,7 @@ export default function Team() {
                       {team.public_id === activeId && <Check size={14} />}
                     </button>
                   ))}
-                  <button
-                    type="button"
-                    className="team-picker-new"
-                    onClick={() => {
-                      setTeamPickerOpen(false)
-                      setCreating(true)
-                    }}
-                  >
-                    <Plus size={14} /> New team
-                  </button>
-                  {detail && myRole === 'owner' && (
-                    <button
-                      type="button"
-                      className="team-picker-new danger"
-                      onClick={() => {
-                        setTeamPickerOpen(false)
-                        setDeleteError('')
-                        setDeleting(true)
-                      }}
-                    >
-                      <Trash2 size={13} /> Delete this team
-                    </button>
-                  )}
+
                 </div>
               )}
             </div>
@@ -732,20 +763,15 @@ export default function Team() {
                           </div>
                           <div className="role-cell">
                             {controllable ? (
-                              <span className="role-select-wrap">
-                                <select
-                                  value={member.role}
-                                  disabled={busy === `role-${member.id}`}
-                                  onChange={(e) => changeRole(member, e.target.value)}
-                                >
-                                  {ROLE_OPTIONS.map((option) => (
-                                    <option key={option.value} value={option.value}>
-                                      {option.label}
-                                    </option>
-                                  ))}
-                                </select>
-                                <ChevronDown size={12} />
-                              </span>
+                              <SelectMenu
+                                value={member.role}
+                                options={ROLE_OPTIONS}
+                                onChange={(value) => changeRole(member, value)}
+                                disabled={busy === `role-${member.id}`}
+                                ariaLabel={`Role for ${member.name}`}
+                                className="member-role-select"
+                                menuWidth={192}
+                              />
                             ) : (
                               <span className={member.role === 'owner' ? 'role-owner' : 'role-static'}>
                                 {roleLabel(member.role)}
@@ -823,6 +849,12 @@ export default function Team() {
                                   {row.shared_with_everyone
                                     ? 'Everyone in the team'
                                     : row.shared_with.map((grant) => grant.name).join(', ')}
+                                  <button
+                                    className="link-accent"
+                                    onClick={() => openTeamDoc(row)}
+                                  >
+                                    Open
+                                  </button>
                                   {canManage && (
                                     <button
                                       className="link-accent"
@@ -836,20 +868,15 @@ export default function Team() {
                             </div>
                             <div className="role-cell">
                               {canManage ? (
-                                <span className="role-select-wrap">
-                                  <select
-                                    value={row.permission}
-                                    disabled={busy === `doc-${row.document_public_id}`}
-                                    onChange={(e) => changePermission(row, e.target.value)}
-                                  >
-                                    {sharePermissionOptions.map((option) => (
-                                      <option key={option.value} value={option.value}>
-                                        {option.label}
-                                      </option>
-                                    ))}
-                                  </select>
-                                  <ChevronDown size={12} />
-                                </span>
+                                <SelectMenu
+                                  value={row.permission}
+                                  options={sharePermissionOptions}
+                                  onChange={(value) => changePermission(row, value)}
+                                  disabled={busy === `doc-${row.document_public_id}`}
+                                  ariaLabel={`Access for ${row.name}`}
+                                  className="doc-access-select"
+                                  menuWidth={238}
+                                />
                               ) : (
                                 <span className="role-static">
                                   {DOCUMENT_PERMISSIONS.find((o) => o.value === row.permission)?.label ||
@@ -859,6 +886,13 @@ export default function Team() {
                             </div>
                             <span className="member-active">{formatDate(row.added_at)}</span>
                             <span className="member-actions">
+                              <button
+                                className="icon-btn bare"
+                                title="Open document"
+                                onClick={() => openTeamDoc(row)}
+                              >
+                                <Eye size={13} />
+                              </button>
                               {canManage && (
                                 <button
                                   className="icon-btn bare member-remove"
@@ -879,6 +913,7 @@ export default function Team() {
                   )}
                 </section>
 
+                {canManageMembers && (
                 <section className="panel member-access-panel">
                   <div className="panel-head">
                     <span className="panel-title">Shared documents by member</span>
@@ -936,48 +971,28 @@ export default function Team() {
                     })}
                   </div>
                 </section>
+                )}
               </div>
 
               <aside className="team-right">
-                <section className="panel matrix-panel">
-                  <div className="panel-head">
-                    <span className="panel-title">Permission matrix</span>
-                  </div>
-                  <div className="matrix">
-                    <div className="matrix-head">
-                      <span>ACTION</span>
-                      <span>OWNER</span>
-                      <span>ADMIN</span>
-                      <span>EDITOR</span>
-                      <span>VIEWER</span>
-                    </div>
-                    {detail.permission_matrix.map((row) => (
-                      <div className="matrix-row" key={row.key}>
-                        <span>{row.action}</span>
-                        {['owner', 'admin', 'editor', 'viewer'].map((role) => (
-                          <span key={role} className={row[role] ? 'yes' : 'no'}>
-                            {row[role] ? <Check size={13} /> : <X size={12} />}
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
                 <section className="panel comments-panel">
                   <div className="panel-head">
                     <span className="panel-title">Comments</span>
                     {detail.documents.length > 0 && (
-                      <span className="team-comment-doc">
-                        <select value={commentDocId} onChange={(e) => setCommentDocId(e.target.value)}>
-                          {detail.documents.map((row) => (
-                            <option key={row.document_public_id} value={row.document_public_id}>
-                              {row.name}
-                            </option>
-                          ))}
-                        </select>
-                        <ChevronDown size={11} />
-                      </span>
+                      <div className="team-comment-doc">
+                        <SelectMenu
+                          value={commentDocId}
+                          options={detail.documents.map((row) => ({
+                            value: row.document_public_id,
+                            label: row.name,
+                          }))}
+                          onChange={setCommentDocId}
+                          ariaLabel="Choose a document to comment on"
+                          className="comment-doc-select"
+                          menuWidth={258}
+                          align="right"
+                        />
+                      </div>
                     )}
                   </div>
                   <div className="team-comments">
@@ -1075,18 +1090,18 @@ export default function Team() {
                 autoFocus
               />
             </label>
-            <label className="select-field" style={{ marginTop: 14 }}>
+            <div className="select-field" style={{ marginTop: 14 }}>
               <span className="field-label">ROLE</span>
-              <span className="select-wrap">
-                <select value={inviteRole} onChange={(e) => setInviteRole(e.target.value)}>
-                  {ROLE_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </label>
+              <SelectMenu
+                value={inviteRole}
+                options={ROLE_OPTIONS}
+                onChange={setInviteRole}
+                ariaLabel="Invite role"
+                className="invite-role-select"
+                menuWidth={224}
+                placement="top"
+              />
+            </div>
             {inviteError && <p className="form-error">{inviteError}</p>}
             <div className="invite-actions">
               <button className="btn btn-white" onClick={() => setInvite(false)}>
@@ -1287,24 +1302,21 @@ export default function Team() {
                             </span>
                           </button>
                           {selected && (
-                            <span className="role-select-wrap">
-                              <select
-                                value={shareGrants[member.id]}
-                                onChange={(e) =>
-                                  setShareGrants((current) => ({
-                                    ...current,
-                                    [member.id]: e.target.value,
-                                  }))
-                                }
-                              >
-                                {sharePermissionOptions.map((option) => (
-                                  <option key={option.value} value={option.value}>
-                                    {option.label}
-                                  </option>
-                                ))}
-                              </select>
-                              <ChevronDown size={11} />
-                            </span>
+                            <SelectMenu
+                              value={shareGrants[member.id]}
+                              options={permissionOptionsFor(member.role)}
+                              onChange={(value) =>
+                                setShareGrants((current) => ({
+                                  ...current,
+                                  [member.id]: value,
+                                }))
+                              }
+                              ariaLabel={`Access for ${member.name}`}
+                              className="share-member-select"
+                              menuWidth={224}
+                              align="right"
+                              placement="top"
+                            />
                           )}
                         </div>
                       )
@@ -1333,6 +1345,101 @@ export default function Team() {
                       }`}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {viewDoc && detail && viewerDoc && (
+        <div className="modal-overlay" onMouseDown={closeTeamDoc}>
+          <div className="team-doc-modal fade-up" onMouseDown={(e) => e.stopPropagation()} role="dialog" aria-modal="true">
+            <div className="team-doc-modal-head">
+              <div>
+                <span className="field-label">TEAM DOCUMENT</span>
+                <h2 className="serif">{viewDoc.name}</h2>
+                <p>
+                  <span>
+                    {viewDoc.file_type ? `${viewDoc.file_type.toUpperCase()} · ` : ''}
+                    {formatFileSize(viewDoc.file_size_bytes)} · shared by{' '}
+                    {viewDoc.shared_by_name || viewDoc.owner_name}
+                  </span>
+                  <span
+                    className={`pill small ${
+                      viewDoc.is_owner || viewPermission >= 2 ? 'green' : 'amber'
+                    }`}
+                  >
+                    {viewDoc.is_owner ? 'Owner' : permissionLabel(viewDoc.permission)}
+                  </span>
+                </p>
+              </div>
+              <div className="team-doc-modal-actions">
+                {canEditViewed && !viewEditing && (
+                  <button className="btn btn-white btn-sm" onClick={() => setViewEditing(true)}>
+                    <PencilLine size={13} /> Edit content
+                  </button>
+                )}
+                <button className="icon-btn bare" onClick={closeTeamDoc} aria-label="Close document">
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+
+            {viewEditing ? (
+              <DocumentEditor
+                title={viewDoc.name}
+                subtitle={`Editing in ${detail.team.name} — changes are saved in the owner’s vault as a new version.`}
+                loader={() =>
+                  teamsApi.editor(detail.team.public_id, viewDoc.document_public_id)
+                }
+                saver={(payload) =>
+                  teamsApi.saveContent(
+                    detail.team.public_id,
+                    viewDoc.document_public_id,
+                    payload,
+                  )
+                }
+                onClose={() => setViewEditing(false)}
+                onSaved={(result) => {
+                  notify(result?.message || 'Saved changes')
+                  setViewEditing(false)
+                  setViewReload((value) => value + 1)
+                  setViewDoc((current) =>
+                    current
+                      ? {
+                          ...current,
+                          file_size_bytes: result?.size_bytes ?? current.file_size_bytes,
+                        }
+                      : current,
+                  )
+                  loadDetail(detail.team.public_id)
+                }}
+              />
+            ) : (
+              <div className="team-doc-viewer">
+                <DocumentViewer
+                  key={`${viewDoc.document_public_id}-${viewReload}`}
+                  doc={viewerDoc}
+                  downloadUrl={teamsApi.fileUrl(
+                    detail.team.public_id,
+                    viewDoc.document_public_id,
+                    'download',
+                  )}
+                  inlineUrl={teamsApi.fileUrl(
+                    detail.team.public_id,
+                    viewDoc.document_public_id,
+                    'inline',
+                  )}
+                  contentUrl={teamsApi.fileUrl(
+                    detail.team.public_id,
+                    viewDoc.document_public_id,
+                    'inline',
+                  )}
+                  allowDownload={viewDoc.is_owner || viewPermission >= 2}
+                  loadText={() =>
+                    teamsApi.text(detail.team.public_id, viewDoc.document_public_id)
+                  }
+                />
+              </div>
+            )}
           </div>
         </div>
       )}

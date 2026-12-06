@@ -83,6 +83,15 @@ export const teamsApi = {
 
   fileUrl: (teamId, documentPublicId, mode = 'inline') =>
     `${API_BASE}${teamPath(teamId)}/documents/${encodeURIComponent(documentPublicId)}/file?${mode}=true`,
+  text: (teamId, documentPublicId) =>
+    request(`${teamPath(teamId)}/documents/${encodeURIComponent(documentPublicId)}/text`),
+  editor: (teamId, documentPublicId) =>
+    request(`${teamPath(teamId)}/documents/${encodeURIComponent(documentPublicId)}/editor`),
+  saveContent: (teamId, documentPublicId, payload) =>
+    request(`${teamPath(teamId)}/documents/${encodeURIComponent(documentPublicId)}/content`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
 }
 
 export const ROLE_OPTIONS = [
@@ -92,7 +101,7 @@ export const ROLE_OPTIONS = [
 ]
 
 export const DOCUMENT_PERMISSIONS = [
-  { value: 'view', label: 'View only', hint: 'Open, download and comment' },
-  { value: 'edit', label: 'Can edit', hint: 'Edit content and add versions' },
+  { value: 'view', label: 'View only', hint: 'Open and comment, no download' },
+  { value: 'edit', label: 'Can edit', hint: 'Edit content, download and add versions' },
   { value: 'manage', label: 'Can manage', hint: 'Change access and remove from team' },
 ]
