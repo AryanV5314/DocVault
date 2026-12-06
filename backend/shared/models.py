@@ -139,7 +139,9 @@ class UserStorage(Base):
 
     user_id = Column(BigInteger, primary_key=True)
     storage_used_bytes = Column(BigInteger, nullable=False, default=0)
-    storage_limit_bytes = Column(BigInteger, nullable=False, default=0)
+    storage_limit_bytes = Column(
+        BigInteger, nullable=False, default=32212254720
+    )
     document_count = Column(Integer, nullable=False, default=0)
     updated_at = Column(DateTime, server_default=text("CURRENT_TIMESTAMP"))
 
