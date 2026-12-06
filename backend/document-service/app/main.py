@@ -99,6 +99,7 @@ app.add_middleware(
         "Content-Type",
         "X-Requested-With",
         "X-Share-Access",
+        "X-Share-Identity",
     ],
     max_age=600,
 )
@@ -120,6 +121,8 @@ async def security_headers(request: Request, call_next):
         ("/api/documents", "/api/shares", "/api/public", "/api/teams")
     ):
         response.headers.setdefault("Cache-Control", "no-store")
+    if request.url.path.startswith("/api/public"):
+        response.headers.setdefault("X-Robots-Tag", "noindex, nofollow")
     if settings.hsts_enabled:
         response.headers.setdefault(
             "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
