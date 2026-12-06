@@ -221,7 +221,7 @@ services:
       # Bucket versioning is enabled automatically at startup; version history
       # relies on it. Set false only to opt out of S3 object versions.
       DOCUMENT_VERSIONING_ENABLED: ${DOCUMENT_VERSIONING_ENABLED:-true}
-      SHARE_ACCESS_TOKEN_MINUTES: ${SHARE_ACCESS_TOKEN_MINUTES:-120}
+      SHARE_ACCESS_TOKEN_MINUTES: ${SHARE_ACCESS_TOKEN_MINUTES:-45}
       EXPIRY_REMINDERS_ENABLED: ${EXPIRY_REMINDERS_ENABLED:-true}
       REMINDER_CHECK_SECONDS: ${REMINDER_CHECK_SECONDS:-3600}
       EMAIL_PROVIDER: ${EMAIL_PROVIDER:-gmail}

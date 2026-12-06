@@ -105,9 +105,16 @@ class Settings:
     document_versioning_enabled: bool = _bool(
         os.getenv("DOCUMENT_VERSIONING_ENABLED"), True
     )
+    # Unlock tokens for password-protected share links are short lived: the
+    # recipient stays unlocked for this many minutes after a correct password.
     share_access_token_minutes: int = int(
-        os.getenv("SHARE_ACCESS_TOKEN_MINUTES", "120")
+        os.getenv("SHARE_ACCESS_TOKEN_MINUTES", "45")
     )
+    # One shared constant for the plan limit shown on Billing & Plan.
+    max_active_share_links: int = int(os.getenv("MAX_ACTIVE_SHARE_LINKS", "10"))
+    # Public share throttles.
+    share_unlock_limit: int = int(os.getenv("SHARE_UNLOCK_LIMIT", "5"))
+    share_unlock_window_seconds: int = int(os.getenv("SHARE_UNLOCK_WINDOW", "600"))
 
     # --- expiry reminders -------------------------------------------------
     expiry_reminders_enabled: bool = _bool(os.getenv("EXPIRY_REMINDERS_ENABLED"), True)

@@ -72,3 +72,29 @@ def clear(key: str) -> None:
             {"subject": subject},
         )
         db.commit()
+
+
+def count(key: str, *, window_seconds: int) -> int:
+    """Read the current window's hits without incrementing it.
+
+    Used by the share unlock throttle to report how many guesses have already
+    been spent, so the response delay can grow with each attempt.
+    """
+
+    window_seconds = max(1, int(window_seconds))
+    start = _bucket_start(window_seconds)
+    subject = _subject(key)
+    with SessionLocal() as db:
+        try:
+            hits = db.execute(
+                text(
+                    "SELECT hits FROM rate_limits "
+                    "WHERE scope = 'api' AND subject_hash = :subject "
+                    "AND window_start = :start"
+                ),
+                {"subject": subject, "start": start},
+            ).scalar()
+        except SQLAlchemyError:
+            db.rollback()
+            return 0
+    return int(hits or 0)
