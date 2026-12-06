@@ -657,6 +657,36 @@
   background: var(--s-1);
 }
 
+[data-theme='dark'] .editor-save-card {
+  background: var(--s-1);
+}
+
+[data-theme='dark'] .viewer-version {
+  background: var(--s-1);
+}
+
+[data-theme='dark'] .viewer-version-tag {
+  background: var(--s-1);
+}
+
+[data-theme='dark'] .viewer-version-banner {
+  background: var(--s-1);
+  color: var(--muted);
+}
+
+[data-theme='dark'] .version-row.previewing {
+  background: var(--s-1);
+}
+
+[data-theme='dark'] .editor-save-option {
+  background: var(--s-1);
+}
+
+[data-theme='dark'] .editor-save-option:hover {
+  background: var(--s-2);
+  border-color: var(--line);
+}
+
 [data-theme='dark'] .mode-toggle {
   background: var(--s-1);
 }

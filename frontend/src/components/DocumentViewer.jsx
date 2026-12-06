@@ -13,7 +13,15 @@ import PdfPreview from './preview/PdfPreview'
  * endpoint, text/code decrypted in the page. Office files are the only format
  * with no native renderer, so their text is extracted by the API.
  */
-export default function DocumentViewer({ doc }) {
+export default function DocumentViewer({
+  doc,
+  versionNumber = null,
+  downloadUrl: downloadUrlProp = null,
+  inlineUrl: inlineUrlProp = null,
+  contentUrl: contentUrlProp = null,
+  allowDownload = true,
+  loadText = null,
+}) {
   const format = describeFile(doc)
   const kind = format.kind
   const fetchesBlob = kind === 'pdf' || kind === 'text'
@@ -26,8 +34,13 @@ export default function DocumentViewer({ doc }) {
   const objectUrl = useRef('')
 
   const fileName = doc.original_filename || `${doc.name}.${doc.file_type || 'pdf'}`
-  const downloadUrl = documentsApi.downloadUrl(doc.public_id)
-  const inlineUrl = documentsApi.inlineUrl(doc.public_id)
+  const downloadUrl =
+    downloadUrlProp || documentsApi.downloadUrl(doc.public_id, versionNumber)
+  const inlineUrl = inlineUrlProp || documentsApi.inlineUrl(doc.public_id, versionNumber)
+  // A view-only team share can read the file for previewing but never offers
+  // the original as a download.
+  const previewDownloadUrl = allowDownload ? downloadUrl : null
+  const fetchUrl = contentUrlProp || downloadUrl
 
   function releaseUrl() {
     if (objectUrl.current) {
@@ -52,7 +65,9 @@ export default function DocumentViewer({ doc }) {
     async function run() {
       try {
         if (kind === 'office') {
-          const data = await documentsApi.text(doc.public_id)
+          const data = loadText
+            ? await loadText()
+            : await documentsApi.text(doc.public_id, versionNumber)
           if (cancelled) return
           setOfficeText({
             text: data?.text || '',
@@ -62,7 +77,7 @@ export default function DocumentViewer({ doc }) {
           return
         }
 
-        const response = await fetch(downloadUrl, {
+        const response = await fetch(fetchUrl, {
           credentials: 'include',
           headers: { 'X-Requested-With': 'docvault-web' },
           signal: controller.signal,
@@ -102,7 +117,7 @@ export default function DocumentViewer({ doc }) {
       releaseUrl()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.public_id, kind, fileName])
+  }, [doc.public_id, kind, fileName, versionNumber, fetchUrl])
 
   if (kind === 'unsupported') {
     return (
@@ -112,9 +127,11 @@ export default function DocumentViewer({ doc }) {
           <strong>No in-browser preview for this format</strong>
           <span>{formatDescription(doc)} files need a desktop app.</span>
           <span className="unsupported-help">{UNSUPPORTED_HELP}</span>
-          <a className="btn btn-white btn-sm" href={downloadUrl}>
-            <Download size={13} /> Download original
-          </a>
+          {previewDownloadUrl && (
+            <a className="btn btn-white btn-sm" href={previewDownloadUrl}>
+              <Download size={13} /> Download original
+            </a>
+          )}
         </div>
       </div>
     )
@@ -123,10 +140,10 @@ export default function DocumentViewer({ doc }) {
   if (kind === 'image') {
     return (
       <ImagePreview
-        key={doc.public_id}
+        key={`${doc.public_id}-${versionNumber || 'current'}`}
         src={inlineUrl}
         fileName={fileName}
-        downloadUrl={downloadUrl}
+        downloadUrl={previewDownloadUrl}
       />
     )
   }
@@ -134,31 +151,35 @@ export default function DocumentViewer({ doc }) {
   if (kind === 'audio' || kind === 'video') {
     return (
       <MediaPreview
-        key={doc.public_id}
+        key={`${doc.public_id}-${versionNumber || 'current'}`}
         kind={kind}
         src={inlineUrl}
         fileName={fileName}
-        downloadUrl={downloadUrl}
+        downloadUrl={previewDownloadUrl}
       />
     )
   }
 
   if (state === 'ready' && kind === 'pdf' && pdfUrl) {
     return (
-      <PdfPreview url={pdfUrl} fileName={fileName} downloadUrl={downloadUrl} />
+      <PdfPreview url={pdfUrl} fileName={fileName} downloadUrl={previewDownloadUrl} />
     )
   }
 
   if (state === 'ready' && kind === 'office' && officeText) {
     return (
       <TextPreview
-        key={doc.public_id}
+        key={`${doc.public_id}-${versionNumber || 'current'}`}
         text={officeText.text}
         externalTruncated={officeText.truncated}
         fileName={fileName}
         language={null}
-        note={`Text extracted from ${format.label}. Layout and images are not reproduced — download the original for the exact document.`}
-        downloadUrl={downloadUrl}
+        note={
+          previewDownloadUrl
+            ? `Text extracted from ${format.label}. Layout and images are not reproduced — download the original for the exact document.`
+            : `Text extracted from ${format.label}. Layout and images are not reproduced.`
+        }
+        downloadUrl={previewDownloadUrl}
       />
     )
   }
@@ -166,12 +187,12 @@ export default function DocumentViewer({ doc }) {
   if (state === 'ready' && kind === 'text' && blob) {
     return (
       <TextPreview
-        key={doc.public_id}
+        key={`${doc.public_id}-${versionNumber || 'current'}`}
         blob={blob}
         fileName={fileName}
         language={format.language}
         isJson={format.language === 'json'}
-        downloadUrl={downloadUrl}
+        downloadUrl={previewDownloadUrl}
       />
     )
   }
@@ -184,11 +205,13 @@ export default function DocumentViewer({ doc }) {
             <AlertCircle size={18} />
             <strong>Preview unavailable</strong>
             <span>{message}</span>
-            <div className="preview-error-actions">
-              <a className="btn btn-white btn-sm" href={downloadUrl}>
-                <Download size={13} /> Download original
-              </a>
-            </div>
+            {previewDownloadUrl && (
+              <div className="preview-error-actions">
+                <a className="btn btn-white btn-sm" href={previewDownloadUrl}>
+                  <Download size={13} /> Download original
+                </a>
+              </div>
+            )}
           </>
         ) : (
           <>

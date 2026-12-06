@@ -67,9 +67,12 @@ export const documentsApi = {
   emptyTrash: () => request('/api/documents/trash', { method: 'DELETE' }),
   update: (publicId, data) =>
     request(`/api/documents/${publicId}`, { method: 'PATCH', body: JSON.stringify(data) }),
-  downloadUrl: (publicId) => `${API_BASE}/api/documents/${publicId}/download`,
-  inlineUrl: (publicId) => `${API_BASE}/api/documents/${publicId}/inline`,
-  text: (publicId) => request(`/api/documents/${publicId}/text`),
+  downloadUrl: (publicId, version = null) =>
+    `${API_BASE}/api/documents/${publicId}/download${version ? `?version=${version}` : ''}`,
+  inlineUrl: (publicId, version = null) =>
+    `${API_BASE}/api/documents/${publicId}/inline${version ? `?version=${version}` : ''}`,
+  text: (publicId, version = null) =>
+    request(`/api/documents/${publicId}/text${version ? `?version=${version}` : ''}`),
   editor: (publicId) => request(`/api/documents/${publicId}/editor`),
   saveEditor: (publicId, payload) =>
     request(`/api/documents/${publicId}/content`, {

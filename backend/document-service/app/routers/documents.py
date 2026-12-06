@@ -969,6 +969,7 @@ def get_document(
 def download_document(
     public_id: str,
     request: Request,
+    version: int | None = Query(default=None, ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -985,9 +986,12 @@ def download_document(
     if stored is None:
         raise HTTPException(status_code=404, detail="The stored file is missing.")
 
+    object_key, storage_version_id, iv, filename, _, _ = _version_source(
+        db, doc, stored, version
+    )
     try:
-        ciphertext = storage.get_object(stored.object_key)
-        plaintext = storage.open_sealed(user.public_id, doc.public_id, ciphertext, stored.iv)
+        ciphertext = storage.get_object(object_key, storage_version_id)
+        plaintext = storage.open_sealed(user.public_id, doc.public_id, ciphertext, iv)
     except storage.StorageNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except storage.StorageUnavailable as exc:
@@ -1001,10 +1005,11 @@ def download_document(
         target_type="document",
         target_id=public_id,
         target_label=doc.name,
+        metadata={"version": version} if version else None,
     )
     db.commit()
 
-    filename = doc.original_filename or f"{doc.name}.{doc.file_type or 'bin'}"
+    filename = filename or f"{doc.name}.{doc.file_type or 'bin'}"
     ascii_name = "".join(ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in filename)
     headers = {
         "Content-Disposition": f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename)}",
@@ -1012,6 +1017,45 @@ def download_document(
         "Cache-Control": "private, no-store",
     }
     return Response(content=plaintext, media_type="application/octet-stream", headers=headers)
+
+
+def _version_source(
+    db: Session,
+    doc: Document,
+    stored: DocumentFile,
+    version_number: int | None,
+) -> tuple[str, str | None, bytes, str | None, str | None, str | None]:
+    """Resolve the stored object for the current or a requested version.
+
+    Returns (object_key, storage_version_id, iv, filename, file_type, mime_type).
+    Without a version number the live current file is used.
+    """
+
+    if version_number is None:
+        return (
+            stored.object_key,
+            None,
+            stored.iv,
+            doc.original_filename,
+            doc.file_type,
+            doc.mime_type,
+        )
+    version = db.scalar(
+        select(DocumentVersion).where(
+            DocumentVersion.document_id == int(doc.id),
+            DocumentVersion.version_number == int(version_number),
+        )
+    )
+    if version is None:
+        raise HTTPException(status_code=404, detail="That version does not exist.")
+    return (
+        version.object_key,
+        version.storage_version_id,
+        version.iv,
+        version.original_filename,
+        version.file_type,
+        version.mime_type,
+    )
 
 
 def _range_for(header: str | None, size: int) -> tuple[int, int] | None:
@@ -1044,6 +1088,7 @@ def _range_for(header: str | None, size: int) -> tuple[int, int] | None:
 def inline_document(
     public_id: str,
     request: Request,
+    version: int | None = Query(default=None, ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
@@ -1063,29 +1108,30 @@ def inline_document(
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found.")
 
-    mime_type = (doc.mime_type or "application/octet-stream").lower()
+    stored = db.scalar(select(DocumentFile).where(DocumentFile.document_id == int(doc.id)))
+    if stored is None:
+        raise HTTPException(status_code=404, detail="The stored file is missing.")
+
+    object_key, storage_version_id, iv, filename, _, version_mime = _version_source(
+        db, doc, stored, version
+    )
+    mime_type = (version_mime or "application/octet-stream").lower()
     if not mime_type.startswith(_INLINE_PREFIXES) or mime_type in _INLINE_EXCLUDED:
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="This file must be opened in the document viewer.",
         )
 
-    stored = db.scalar(select(DocumentFile).where(DocumentFile.document_id == int(doc.id)))
-    if stored is None:
-        raise HTTPException(status_code=404, detail="The stored file is missing.")
-
     try:
-        ciphertext = storage.get_object(stored.object_key)
-        plaintext = storage.open_sealed(
-            user.public_id, doc.public_id, ciphertext, stored.iv
-        )
+        ciphertext = storage.get_object(object_key, storage_version_id)
+        plaintext = storage.open_sealed(user.public_id, doc.public_id, ciphertext, iv)
     except storage.StorageNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except storage.StorageUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     size = len(plaintext)
-    filename = doc.original_filename or f"{doc.name}.{doc.file_type or 'bin'}"
+    filename = filename or f"{doc.name}.{doc.file_type or 'bin'}"
     ascii_name = "".join(
         ch if 32 <= ord(ch) < 127 and ch not in '"\\' else "_" for ch in filename
     )
@@ -1123,6 +1169,7 @@ def inline_document(
 @router.get("/{public_id}/text")
 def document_text(
     public_id: str,
+    version: int | None = Query(default=None, ge=1),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
@@ -1138,29 +1185,30 @@ def document_text(
     if doc is None:
         raise HTTPException(status_code=404, detail="Document not found.")
 
-    kind = filetypes.preview_kind(doc.file_type, doc.mime_type)
+    stored = db.scalar(select(DocumentFile).where(DocumentFile.document_id == int(doc.id)))
+    if stored is None:
+        raise HTTPException(status_code=404, detail="The stored file is missing.")
+
+    object_key, storage_version_id, iv, filename, file_type, version_mime = _version_source(
+        db, doc, stored, version
+    )
+    kind = filetypes.preview_kind(file_type, version_mime)
     if kind != "office":
         raise HTTPException(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail="Text extraction is only needed for Office documents.",
         )
 
-    stored = db.scalar(select(DocumentFile).where(DocumentFile.document_id == int(doc.id)))
-    if stored is None:
-        raise HTTPException(status_code=404, detail="The stored file is missing.")
-
     try:
-        ciphertext = storage.get_object(stored.object_key)
-        plaintext = storage.open_sealed(
-            user.public_id, doc.public_id, ciphertext, stored.iv
-        )
+        ciphertext = storage.get_object(object_key, storage_version_id)
+        plaintext = storage.open_sealed(user.public_id, doc.public_id, ciphertext, iv)
     except storage.StorageNotConfigured as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except storage.StorageUnavailable as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     try:
-        text, truncated = extract.extract_office_text(plaintext, doc.file_type)
+        text, truncated = extract.extract_office_text(plaintext, file_type)
     except extract.ExtractionError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -1170,8 +1218,8 @@ def document_text(
         "text": text,
         "truncated": truncated,
         "characters": len(text),
-        "file_type": doc.file_type,
-        "original_filename": doc.original_filename,
+        "file_type": file_type,
+        "original_filename": filename,
     }
 
 

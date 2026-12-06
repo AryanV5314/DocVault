@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -18,9 +18,10 @@ import AppShell from '../components/AppShell'
 import DocumentViewer from '../components/DocumentViewer'
 import VersionHistory from '../components/VersionHistory'
 import FileTypeIcon from '../components/FileTypeIcon'
-import { describeFile, formatDescription } from '../lib/fileFormats'
+import { formatDescription, isEditable } from '../lib/fileFormats'
 import { useUI } from '../ui'
 import { documentsApi, formatFileSize } from '../lib/documentsApi'
+import { versionsApi } from '../lib/versionsApi'
 import { formatDate } from '../lib/format'
 import { useSession } from '../lib/session'
 
@@ -55,6 +56,8 @@ export default function DocumentDetail() {
   const { notify, openShare } = useUI()
   const { user } = useSession()
   const [doc, setDoc] = useState(null)
+  const [versions, setVersions] = useState([])
+  const [viewVersion, setViewVersion] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -90,6 +93,25 @@ export default function DocumentDetail() {
       active = false
     }
   }, [publicId])
+
+  const loadVersions = useCallback(async () => {
+    try {
+      const data = await versionsApi.list(publicId)
+      setVersions(Array.isArray(data?.versions) ? data.versions : [])
+    } catch {
+      setVersions([])
+    }
+  }, [publicId])
+
+  useEffect(() => {
+    loadVersions()
+  }, [loadVersions])
+
+  function refreshAfterVersionChange() {
+    setViewVersion(null)
+    loadVersions()
+    documentsApi.get(publicId).then(setDoc).catch(() => {})
+  }
 
   useEffect(() => {
     documentsApi
@@ -141,10 +163,10 @@ export default function DocumentDetail() {
     }
   }
 
-  const format = doc ? describeFile(doc) : null
-  const canEditContent = Boolean(
-    format && (format.kind === 'text' || format.family === 'docx' || format.family === 'xlsx'),
-  )
+  const canEditContent = Boolean(doc && isEditable(doc))
+  const currentVersion =
+    versions.find((version) => version.is_current) || versions[0] || null
+  const viewingOldVersion = Boolean(viewVersion && !viewVersion.is_current)
 
   async function remove() {
     if (!confirmDelete) {
@@ -224,7 +246,16 @@ export default function DocumentDetail() {
               >
                 <History size={14} /> Versions
               </button>
-              <button className="btn btn-white" onClick={() => window.open(documentsApi.downloadUrl(doc.public_id), '_blank', 'noopener')}>
+              <button
+                className="btn btn-white"
+                onClick={() =>
+                  window.open(
+                    documentsApi.downloadUrl(doc.public_id, viewVersion?.version_number ?? null),
+                    '_blank',
+                    'noopener',
+                  )
+                }
+              >
                 <Download size={14} /> Download
               </button>
               <button
@@ -242,18 +273,72 @@ export default function DocumentDetail() {
               <div className="viewer-toolbar">
                 <span className="viewer-file">
                   <FileTypeIcon doc={doc} size={15} />
-                  <strong>{doc.original_filename || doc.name}</strong>
+                  <strong>
+                    {viewingOldVersion
+                      ? viewVersion.original_filename || doc.original_filename || doc.name
+                      : doc.original_filename || doc.name}
+                    {viewingOldVersion && (
+                      <span className="viewer-version-tag">v{viewVersion.version_number}</span>
+                    )}
+                  </strong>
                   <small>
-                    {formatFileSize(doc.file_size_bytes)} · {formatDescription(doc)}
+                    {formatFileSize(
+                      viewingOldVersion ? viewVersion.content_length : doc.file_size_bytes,
+                    )}{' '}
+                    · {formatDescription(doc)}
                   </small>
                 </span>
+                {versions.length > 1 && (
+                  <label className="viewer-version">
+                    <History size={12} />
+                    <select
+                      value={String(
+                        viewVersion?.version_number ?? currentVersion?.version_number ?? '',
+                      )}
+                      onChange={(event) => {
+                        const chosen = versions.find(
+                          (item) => item.version_number === Number(event.target.value),
+                        )
+                        setViewVersion(chosen && !chosen.is_current ? chosen : null)
+                      }}
+                      aria-label="Preview a document version"
+                    >
+                      {versions.map((item) => (
+                        <option value={item.version_number} key={item.version_number}>
+                          v{item.version_number}
+                          {item.is_current ? ' · current' : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <span className="viewer-secure">
                   <LockKeyhole size={12} /> AES-256 encrypted
                 </span>
               </div>
 
+              {viewingOldVersion && (
+                <div className="viewer-version-banner">
+                  <History size={13} />
+                  <span>
+                    Viewing <strong>version {viewVersion.version_number}</strong> — read only
+                    {viewVersion.note ? ` · ${viewVersion.note}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-white btn-sm"
+                    onClick={() => setViewVersion(null)}
+                  >
+                    Back to current
+                  </button>
+                </div>
+              )}
+
               <div className="doc-viewer-body viewer-live">
-                <DocumentViewer doc={doc} />
+                <DocumentViewer
+                  doc={doc}
+                  versionNumber={viewVersion?.version_number ?? null}
+                />
               </div>
             </section>
 
@@ -308,7 +393,13 @@ export default function DocumentDetail() {
               </section>
 
               <section className="panel detail-panel">
-                <VersionHistory publicId={doc.public_id} compact />
+                <VersionHistory
+                  publicId={doc.public_id}
+                  compact
+                  previewVersionNumber={viewVersion?.version_number ?? null}
+                  onPreview={(version) => setViewVersion(version.is_current ? null : version)}
+                  onChanged={refreshAfterVersionChange}
+                />
               </section>
 
               <section className="panel detail-panel">

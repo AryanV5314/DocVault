@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   History,
   Download,
+  Eye,
   RotateCcw,
   Trash2,
   Loader2,
@@ -17,7 +18,13 @@ function formatBytes(bytes) {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-export default function VersionHistory({ publicId, compact = false, onChanged }) {
+export default function VersionHistory({
+  publicId,
+  compact = false,
+  onChanged,
+  onPreview,
+  previewVersionNumber = null,
+}) {
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -131,7 +138,12 @@ export default function VersionHistory({ publicId, compact = false, onChanged })
 
       <div className="version-list">
         {versions.map((version) => (
-          <div className={`version-row ${version.is_current ? 'current' : ''}`} key={version.version_number}>
+          <div
+            className={`version-row ${version.is_current ? 'current' : ''} ${
+              previewVersionNumber === version.version_number ? 'previewing' : ''
+            }`}
+            key={version.version_number}
+          >
             <span className="version-badge">v{version.version_number}</span>
             <div className="version-copy">
               <strong>
@@ -144,6 +156,15 @@ export default function VersionHistory({ publicId, compact = false, onChanged })
               </small>
             </div>
             <div className="version-actions">
+              {onPreview && (
+                <button
+                  className="icon-btn bare"
+                  title="Preview this version without restoring it"
+                  onClick={() => onPreview(version)}
+                >
+                  <Eye size={14} />
+                </button>
+              )}
               <a
                 className="icon-btn bare"
                 href={versionsApi.downloadUrl(publicId, version.version_number)}

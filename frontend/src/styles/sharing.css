@@ -331,6 +331,12 @@
   color: #fff;
 }
 
+.version-row.previewing {
+  background: #f7f9f7;
+  border-radius: 7px;
+  padding-inline: 6px;
+}
+
 .version-copy {
   flex: 1;
   min-width: 0;
