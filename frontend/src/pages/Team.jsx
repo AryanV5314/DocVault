@@ -310,6 +310,7 @@ export default function Team() {
         notify(`Invitation to ${invitation.team_name} declined`)
       }
       setInvitations((rows) => rows.filter((row) => row.id !== invitation.id))
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       if (decision === 'accept') await loadTeams(invitation.team_public_id)
     } catch (err) {
       notify(err.message || 'That invitation could not be handled.')
@@ -331,6 +332,7 @@ export default function Team() {
       setCreating(false)
       setNewTeamName('')
       notify(`${team.name} created`)
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       await loadTeams(team.public_id)
     } catch (err) {
       setCreateError(err.message || 'The team could not be created.')
@@ -350,6 +352,7 @@ export default function Team() {
       setShareOpen(false)
       setDetail(null)
       notify(`${name} deleted. Shared documents stay in their owners’ vaults.`)
+      window.dispatchEvent(new Event('docvault:nav-changed'))
       await loadTeams()
     } catch (err) {
       setDeleteError(err.message || 'The team could not be deleted.')

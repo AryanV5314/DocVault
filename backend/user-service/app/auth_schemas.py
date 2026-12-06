@@ -292,6 +292,10 @@ class DashboardSummaryOut(BaseModel):
     documents_expired: int
     active_share_links: int
     shares_expiring_24h: int
+    categories_total: int = 0
+    versions_total: int = 0
+    teams_total: int = 0
+    trash_total: int = 0
     storage_used_bytes: int
     storage_limit_bytes: int
     storage_document_count: int
