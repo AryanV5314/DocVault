@@ -705,13 +705,15 @@
 
 .public-lock-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-top: 14px;
   width: min(420px, 100%);
 }
 
 .public-lock-row input {
-  flex: 1;
+  flex: 1 1 200px;
+  min-width: 0;
   height: 42px;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -725,6 +727,17 @@
   border-color: var(--ink);
 }
 
+.public-lock-row .btn {
+  flex: 1 1 auto;
+}
+
+.public-lock-eye {
+  height: 42px;
+  width: 40px;
+  flex: none;
+  align-self: center;
+}
+
 .public-lock-error {
   display: inline-flex;
   align-items: center;
@@ -732,6 +745,23 @@
   color: var(--red);
   font-size: 11px;
   margin-top: 8px;
+}
+
+/* Password-only screen: the unlock form is the whole page, and nothing about
+   the shared document is shown or sent before the password is accepted. */
+.public-page-locked .public-lock-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 46px 24px;
+}
+
+.public-page-locked .public-lock {
+  width: min(560px, 100%);
+  min-height: 420px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
 }
 
 .public-toolbar-actions {
