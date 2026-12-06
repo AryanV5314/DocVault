@@ -296,7 +296,12 @@ export function LanguageProvider({ children }) {
       if (!root || root.nodeType !== Node.ELEMENT_NODE) return
       const elements = [root, ...root.querySelectorAll('*')]
       for (const element of elements) {
-        if (SKIP_TAGS.has(element.tagName) || element.closest('select')) continue
+        if (
+          SKIP_TAGS.has(element.tagName) ||
+          element.closest('select') ||
+          element.closest('[data-no-translate]')
+        )
+          continue
         for (const name of ATTRS) {
           const value = element.getAttribute?.(name)
           if (!value) continue

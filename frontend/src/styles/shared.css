@@ -360,3 +360,342 @@
     display: none;
   }
 }
+
+/* ---------------- Live share management ---------------- */
+.links-sort {
+  max-width: 168px;
+}
+
+.links-sort select {
+  width: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+
+.link-code-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.link-edit-mini {
+  opacity: 0.6;
+}
+
+.links-tr .link-doc small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.links-tr .state-skeleton {
+  height: 12px;
+  border-radius: 4px;
+}
+
+.links-pagination {
+  border-top: 1px solid var(--line);
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.links-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.links-pagination button {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--card);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.links-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.revoked-note {
+  font-size: 9px;
+}
+
+.link-edit-modal form {
+  display: block;
+}
+
+.link-form-section {
+  margin-bottom: 16px;
+}
+
+.link-doc-search {
+  margin: 6px 0 8px;
+}
+
+.link-doc-options {
+  max-height: 170px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.link-doc-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-doc-option:last-child {
+  border-bottom: 0;
+}
+
+.link-doc-option > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.link-doc-option strong,
+.link-doc-option small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-doc-option small {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.link-doc-option.selected {
+  background: var(--accent-wash);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.link-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.link-date-input {
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--card);
+  color: var(--ink);
+  padding: 0 10px;
+  font-size: 11px;
+  outline: none;
+}
+
+/* Recipient surname + birth year: the share password is derived from them
+   server-side, so the form shows the format and a masked preview instead of
+   a password box. */
+.share-password-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.share-password-hint {
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 10px 0 0;
+}
+
+.share-password-preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 9px 11px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--s-2, var(--bg));
+}
+
+.share-password-mask {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.16em;
+  color: var(--ink);
+}
+
+.link-modal-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.watermark-controls {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.watermark-range {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.watermark-preview {
+  position: relative;
+  height: 180px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--s-2, var(--bg));
+  display: grid;
+  place-items: center;
+}
+
+.watermark-preview img,
+.watermark-preview iframe {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border: 0;
+}
+
+.watermark-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #4a4a4a;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.watermark-overlay.tile {
+  flex-wrap: wrap;
+  align-content: center;
+  gap: 18px 24px;
+  transform: rotate(-30deg) scale(1.3);
+}
+
+.confirm-revoke {
+  width: min(460px, 100%);
+}
+
+.confirm-revoke .share-foot {
+  justify-content: flex-end;
+}
+
+@media (max-width: 620px) {
+  .link-form-grid,
+  .share-password-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .link-modal-actions {
+    flex-wrap: wrap;
+  }
+}
+
+.link-edit-modal {
+  position: relative;
+}
+
+.link-perm-summary {
+  color: var(--ink-soft) !important;
+  font-weight: 550;
+}
+
+.link-permission-row .switch-state {
+  margin-left: auto;
+  min-width: 20px;
+  font-family: var(--mono);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  text-align: right;
+}
+
+.link-permission-row .switch {
+  margin-left: 0;
+  flex: none;
+}
+
+.link-success {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--green);
+  border-radius: 8px;
+  background: var(--green-soft);
+  color: var(--green);
+  font-size: 11px;
+}
+
+.link-retry {
+  margin-left: auto;
+}
+
+.link-discard-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding: 28px;
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+}
+
+.link-discard-confirm h3 {
+  margin: 0;
+  font-size: 22px;
+}
+
+.link-discard-confirm p {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.link-discard-confirm .link-modal-actions {
+  align-self: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .link-edit-modal,
+  .switch-state {
+    transition: none;
+  }
+}
