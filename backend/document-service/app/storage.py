@@ -22,8 +22,10 @@ import logging
 import secrets
 import shutil
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from shared.config import settings
@@ -80,6 +82,79 @@ def open_sealed(
             iv, ciphertext, document_public_id.encode("utf-8")
         )
     except Exception as exc:  # InvalidTag or malformed material
+        raise StorageUnavailable(
+            "This document could not be decrypted. The encryption key may have changed."
+        ) from exc
+
+
+@contextmanager
+def object_stream(key: str, version_id: str | None = None):
+    """Yield a readable binary stream for one stored object."""
+
+    if settings.storage_backend == "local":
+        path = (
+            _local_version_dir(key) / version_id
+            if version_id
+            else _local_path(key)
+        )
+        if not path.exists():
+            raise StorageUnavailable("The stored document is missing.")
+        with path.open("rb") as stream:
+            yield stream
+        return
+
+    client = _s3_client()
+    try:
+        kwargs: dict[str, object] = {"Bucket": settings.s3_bucket, "Key": key}
+        if version_id:
+            kwargs["VersionId"] = version_id
+        response = client.get_object(**kwargs)
+    except Exception as exc:  # pragma: no cover - network/credential errors
+        raise StorageUnavailable("Could not read the document from S3.") from exc
+    body = response["Body"]
+    try:
+        yield body
+    finally:
+        body.close()
+
+
+def decrypt_to_file(
+    user_public_id: str,
+    document_public_id: str,
+    iv: bytes,
+    source,
+    target,
+    *,
+    chunk_size: int = 1024 * 1024,
+) -> None:
+    """Decrypt a ciphertext stream into ``target`` without buffering the file.
+
+    AES-GCM keeps its 16-byte authentication tag at the end of the ciphertext,
+    so the last 16 bytes are held back until the stream is exhausted.
+    """
+
+    decryptor = Cipher(
+        algorithms.AES(_user_key(user_public_id)), modes.GCM(iv)
+    ).decryptor()
+    decryptor.authenticate_additional_data(document_public_id.encode("utf-8"))
+    pending = b""
+    try:
+        while True:
+            chunk = source.read(chunk_size)
+            if not chunk:
+                break
+            data = pending + chunk
+            if len(data) <= 16:
+                pending = data
+                continue
+            target.write(decryptor.update(data[:-16]))
+            pending = data[-16:]
+        if len(pending) != 16:
+            raise StorageUnavailable("The stored document is incomplete.")
+        decryptor.finalize_with_tag(pending)
+    except StorageUnavailable:
+        raise
+    except Exception as exc:
         raise StorageUnavailable(
             "This document could not be decrypted. The encryption key may have changed."
         ) from exc

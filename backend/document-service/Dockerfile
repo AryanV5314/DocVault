@@ -25,6 +25,7 @@ COPY requirements.txt ./
 # services skip the ~30 MB of AWS SDK packages.
 RUN --mount=type=cache,target=/root/.cache/pip,sharing=locked \
     pip install --no-compile -r requirements.txt boto3==1.35.90 \
+    Pillow==11.0.0 PyMuPDF==1.25.1 \
     && rm -rf /opt/venv/lib/python3.12/site-packages/pip \
               /opt/venv/lib/python3.12/site-packages/pip-* \
               /opt/venv/lib/python3.12/site-packages/setuptools \
