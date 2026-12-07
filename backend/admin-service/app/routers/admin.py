@@ -136,6 +136,18 @@ def _pct_delta(current: float, previous: float) -> float | None:
     return round((current - previous) / previous * 100, 1)
 
 
+def _service_probe_url(host: str) -> str:
+    """Health URL for a sibling service.
+
+    ECS resolves Cloud Map names such as ``content-api.<namespace>``; Compose
+    only resolves the bare service name, so an empty discovery domain means
+    "use the bare host".
+    """
+    domain = settings.service_discovery_domain.strip()
+    suffix = f".{domain}" if domain else ""
+    return f"http://{host}{suffix}:8000/health"
+
+
 def _probe_container(label: str, url: str) -> HealthRow:
     if not url.startswith(("http://", "https://")):
         return HealthRow(label=label, value="Invalid probe URL", tone="red")
@@ -328,9 +340,9 @@ def platform_overview(db: Session = Depends(get_db)) -> PlatformOverview:
     health = [HealthRow(label="Database", value="Connected", tone="green")]
     health.append(HealthRow(label="Admin API", value="Connected", tone="green"))
     probes = [
-        ("Content API", f"http://content-api.{settings.service_discovery_domain}:8000/health"),
-        ("User API", f"http://user-api.{settings.service_discovery_domain}:8000/health"),
-        ("Document API", f"http://document-api.{settings.service_discovery_domain}:8000/health"),
+        ("Content API", _service_probe_url("content-api")),
+        ("User API", _service_probe_url("user-api")),
+        ("Document API", _service_probe_url("document-api")),
     ]
     with ThreadPoolExecutor(max_workers=len(probes)) as pool:
         health.extend(pool.map(lambda item: _probe_container(*item), probes))

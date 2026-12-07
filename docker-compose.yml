@@ -134,6 +134,8 @@ services:
       DATABASE_URL: mysql+pymysql://${MYSQL_USER:-docvault}:${MYSQL_PASSWORD:-docvault}@db:3306/${MYSQL_DATABASE:-docvault}?charset=utf8mb4
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:8080,http://localhost:8082,http://localhost:5174}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-docvault-admin-dev-key}
+      # Compose resolves bare service names; leave empty to skip the Cloud Map suffix.
+      SERVICE_DISCOVERY_DOMAIN: ${SERVICE_DISCOVERY_DOMAIN:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@docvault.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe123!}
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-jwt-secret-change-me}
