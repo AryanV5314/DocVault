@@ -1549,11 +1549,23 @@
 }
 
 [data-theme='dark'] .current-badge.current {
-  color: var(--green);
+  background: #1f352b;
+  color: #79d1a5;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.1em;
 }
 
-[data-theme='dark'] .current-badge.current {
-  color: var(--green);
+[data-theme='light'] .current-badge.current {
+  background: #fff5f2;
+  color: #e63946;
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 7px;
+  letter-spacing: 0.1em;
 }
 
 [data-theme='dark'] .btn-primary {
