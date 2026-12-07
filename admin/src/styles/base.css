@@ -316,9 +316,10 @@ ul {
   width: 32px;
   height: 18px;
   border-radius: 999px;
-  background: #d9dcda;
+  background: #ffffff;
+  border: 1px solid var(--line, #d9dcda);
   flex: none;
-  transition: background 0.18s ease;
+  transition: background 0.18s ease, border-color 0.18s ease;
 }
 
 .switch::after {
@@ -329,17 +330,19 @@ ul {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: #fff;
+  background: #9aa3a0;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
-  transition: transform 0.18s ease;
+  transition: transform 0.18s ease, background 0.18s ease;
 }
 
 .switch.on {
   background: var(--accent);
+  border-color: var(--accent);
 }
 
 .switch.on::after {
   transform: translateX(14px);
+  background: #ffffff;
 }
 
 .progress {
