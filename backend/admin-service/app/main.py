@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from shared.config import settings
 from shared.database import get_db
 from shared.schema import ensure_schema as ensure_database_schema
+from shared.throttle import RateLimitMiddleware
 from .audit_retention import start_retention_job
 from .auth import router as auth_router
 from .bootstrap import bootstrap_admin
@@ -48,6 +49,8 @@ app.add_middleware(
     allow_credentials="*" not in settings.cors_origins,      allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+# Every admin route, including routers added later, is throttled per IP.
+app.add_middleware(RateLimitMiddleware, service="admin-service")
 
 app.include_router(auth_router)
 app.include_router(overview_router)

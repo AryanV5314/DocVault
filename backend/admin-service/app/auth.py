@@ -28,6 +28,7 @@ from shared.models import (
     Session as UserSession,
     User,
 )
+from shared.ratelimit import hit_all
 from shared.schemas import (
     AdminLoginIn,
     AdminLoginOut,
@@ -275,6 +276,19 @@ def login(
     db: Session = Depends(get_db),
 ) -> AdminLoginOut:
     email = payload.email.strip().lower()
+    if not hit_all(
+        [
+            (f"admin-login:ip:{_client_ip(request)}", 20, 600),
+            (f"admin-login:email:{email}", 10, 600),
+        ]
+    ):
+        _audit(db, "admin.login", "denied", None, request=request)
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many sign-in attempts. Try again in a few minutes.",
+            headers={"Retry-After": "600"},
+        )
     if _login_locked(db, email):
         _audit(db, "admin.login", "denied", None, request=request)
         db.commit()
