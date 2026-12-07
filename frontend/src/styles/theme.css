@@ -1512,6 +1512,19 @@
   color: var(--green);
 }
 
+[data-theme='light'] .current-badge {
+  background: var(--ink);
+  color: var(--accent);
+}
+
+[data-theme='light'] .current-badge.current {
+  color: var(--green);
+}
+
+[data-theme='light'] .current-badge.upcoming {
+  color: var(--accent);
+}
+
 [data-theme='dark'] .btn-primary {
   background: var(--accent-deep);
 }
