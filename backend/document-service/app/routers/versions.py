@@ -29,6 +29,7 @@ from shared.models import Document, DocumentFile, DocumentVersion, User
 from shared.security import get_current_user, utcnow
 
 from .. import filetypes, storage
+from ..limits import enforce_limit
 from ..schemas import (
     DocumentVersionListOut,
     DocumentVersionOut,
@@ -320,6 +321,14 @@ def download_version(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    # Shared bucket with the current-version download endpoint.
+    enforce_limit(
+        "download",
+        int(user.id),
+        limit=300,
+        window_seconds=600,
+        message="Too many downloads. Please wait a moment and try again.",
+    )
     doc = _owned_document(db, user, public_id)
     stored = _stored(db, doc)
     _version_rows(db, doc, stored)

@@ -67,7 +67,7 @@ _SORT_FIELDS = {
     "download_count": "downloads",
     "document_name": "document",
 }
-_PUBLIC_RATE_LIMIT = int(os.getenv("SHARE_PUBLIC_RATE_LIMIT", "120"))
+_PUBLIC_RATE_LIMIT = int(os.getenv("SHARE_PUBLIC_RATE_LIMIT", "60"))
 _PUBLIC_RATE_WINDOW = 600
 _NO_STORE_HEADERS = {
     "Cache-Control": "private, no-store, max-age=0",
@@ -1245,6 +1245,18 @@ def public_share_print(
     """Record a permitted print. The browser still renders the real document."""
 
     _throttle_public(token, request)
+    # Printing counts against its own tighter bucket: it is the action an
+    # attacker repeats when trying to exfiltrate a protected document.
+    if not rate_limit_hit(
+        f"share-print:{client_ip(request) or 'unknown'}:{token}",
+        limit=10,
+        window_seconds=600,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many print requests. Please try again later.",
+            headers={"Retry-After": "600"},
+        )
     share, doc, owner = _resolve_public(db, token)
     _require_access(
         share, x_share_access, download=False, request=request, token=token

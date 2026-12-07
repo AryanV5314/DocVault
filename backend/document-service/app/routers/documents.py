@@ -41,6 +41,7 @@ from shared.models import (
 from shared.security import get_current_user, utcnow
 
 from .. import extract, filetypes, storage
+from ..limits import enforce_limit
 from ..schemas import (
     CategoryIn,
     CategoryOut,
@@ -676,6 +677,13 @@ def upload_document(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> DocumentOut:
+    enforce_limit(
+        "upload",
+        int(user.id),
+        limit=60,
+        window_seconds=3600,
+        message="You have uploaded a lot in the last hour. Please try again later.",
+    )
     if not storage.storage_ready():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -973,6 +981,15 @@ def download_document(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    # Every download variant shares one bucket, so switching endpoints cannot
+    # multiply a user's allowance.
+    enforce_limit(
+        "download",
+        int(user.id),
+        limit=300,
+        window_seconds=600,
+        message="Too many downloads. Please wait a moment and try again.",
+    )
     doc = db.scalar(
         select(Document).where(
             Document.public_id == public_id,
@@ -1098,6 +1115,13 @@ def inline_document(
     this endpoint to media keeps active content (HTML/SVG) off our origin.
     """
 
+    enforce_limit(
+        "inline",
+        int(user.id),
+        limit=600,
+        window_seconds=600,
+        message="Too many preview requests. Please wait a moment and try again.",
+    )
     doc = db.scalar(
         select(Document).where(
             Document.public_id == public_id,
@@ -1175,6 +1199,13 @@ def document_text(
 ) -> dict[str, object]:
     """Extracted words for Office files, which browsers cannot render."""
 
+    enforce_limit(
+        "text-extract",
+        int(user.id),
+        limit=120,
+        window_seconds=600,
+        message="Too many text extractions. Please wait a moment and try again.",
+    )
     doc = db.scalar(
         select(Document).where(
             Document.public_id == public_id,
