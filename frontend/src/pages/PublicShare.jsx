@@ -353,6 +353,20 @@ export default function PublicShare() {
     setActionError('')
     try {
       await publicShareApi.print(token, accessToken)
+      // Print the document itself, not the surrounding page. For PDFs the
+      // browser's viewer lives in an iframe and must be printed through its
+      // own content window, otherwise only the visible page (or a blank frame)
+      // is sent to the printer. Fall back to window.print() for other types.
+      const frame = document.querySelector('.public-frame')
+      if (frame && typeof frame.contentWindow?.print === 'function') {
+        try {
+          frame.contentWindow.focus()
+          frame.contentWindow.print()
+          return
+        } catch {
+          /* Fall through to printing the host page. */
+        }
+      }
       window.print()
     } catch (err) {
       setActionError(
@@ -501,8 +515,9 @@ export default function PublicShare() {
           id="share-unlock-password"
           type={revealPassword ? 'text' : 'password'}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Enter your first 4 letters of surname with your birthday year"
+          onChange={(e) => setPassword(e.target.value.toUpperCase())}
+          placeholder="BHAG1998"
+          style={{ textTransform: 'uppercase' }}
           autoFocus
           autoComplete="off"
           aria-invalid={Boolean(unlockError)}

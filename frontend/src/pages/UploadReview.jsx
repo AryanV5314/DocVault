@@ -23,12 +23,9 @@ import { expiryLabel, expiryTone } from '../lib/expiry'
 import {
   documentsApi,
   formatFileSize,
-  UPLOAD_ACCEPT,
-  UPLOAD_EXTENSIONS,
-  UPLOAD_HELP,
   UPLOAD_MAX_BYTES,
 } from '../lib/documentsApi'
-import { describeFile, fileExtension } from '../lib/fileFormats'
+import { describeFile } from '../lib/fileFormats'
 
 function todayISO() {
   const now = new Date()
@@ -89,10 +86,9 @@ export default function UploadReview() {
   function chooseFile(next) {
     if (!next) return
     setError('')
-    if (!UPLOAD_EXTENSIONS.includes(fileExtension(next.name))) {
-      setError(`That file type is not supported. ${UPLOAD_HELP}.`)
-      return
-    }
+    // The type is decided by the server from the file's own bytes, so every
+    // format DocVault can store and preview is accepted here without the UI
+    // keeping a second, drift-prone list of extensions.
     if (next.size > UPLOAD_MAX_BYTES) {
       setError(`That file is ${formatFileSize(next.size)}. The limit is 25 MB.`)
       if (fileRef.current) fileRef.current.value = ''
@@ -336,7 +332,6 @@ export default function UploadReview() {
               <input
                 ref={fileRef}
                 type="file"
-                accept={UPLOAD_ACCEPT}
                 hidden
                 onChange={(e) => chooseFile(e.target.files?.[0])}
               />

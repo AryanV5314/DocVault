@@ -198,9 +198,14 @@ def _download_allowed(share: SharedLink) -> bool:
 
 
 def _normalize_share_password(value: str | None) -> str:
-    """Case-insensitive, space-ignoring form used on both sides of the check."""
+    """Space-ignoring form used on both sides of the check.
 
-    return "".join(ch for ch in (value or "") if not ch.isspace()).casefold()
+    Case is preserved so the derived password stays case sensitive (all
+    uppercase, as generated from the surname + birth year). Only whitespace
+    is stripped.
+    """
+
+    return "".join(ch for ch in (value or "") if not ch.isspace())
 
 
 def derive_share_password(surname: str, birth_year: int) -> str:
@@ -225,12 +230,12 @@ def _share_password_hash(surname: str, birth_year: int) -> str:
 
 
 def _verify_share_password(share: SharedLink, candidate: str) -> bool:
-    """Constant-time check of a guess against the stored hash.
+    """Check of a guess against the stored hash.
 
-    Derived passwords are stored normalised, so the guess is tested both as
-    typed and with spaces removed and case folded: "Shar 1998", "SHAR1998" and
-    "shar1998" are one password. Both candidates are always computed, so the
-    comparison never short-circuits on the first one.
+    Passwords are case sensitive and stored in their normalised (whitespace
+    stripped) form. Legacy links stored a case-folded hash, so the guess is
+    also tested case-folded to keep older links working. Both candidates are
+    always computed so the comparison never short-circuits on the first one.
     """
 
     stored = share.password_hash
@@ -238,9 +243,10 @@ def _verify_share_password(share: SharedLink, candidate: str) -> bool:
         return True
     raw = candidate or ""
     normalized = _normalize_share_password(raw)
-    matched = verify_password(raw, stored)
-    if normalized != raw:
-        matched |= verify_password(normalized, stored)
+    folded = normalized.casefold()
+    matched = verify_password(normalized, stored)
+    if folded != normalized:
+        matched |= verify_password(folded, stored)
     return bool(matched)
 
 
@@ -376,11 +382,11 @@ def _apply_settings(
     max_downloads: int | None,
     max_downloads_set: bool,
     watermark_set: bool,
-    watermark_enabled: bool,
-    watermark_text: str | None,
-    watermark_style: str,
-    watermark_opacity: int,
-    watermark_size: str,
+    watermark_enabled: bool | None = None,
+    watermark_text: str | None = None,
+    watermark_style: str | None = None,
+    watermark_opacity: int | None = None,
+    watermark_size: str | None = None,
 ) -> None:
     if access_type is not None:
         share.access_type = access_type
@@ -427,11 +433,16 @@ def _apply_settings(
     if max_downloads_set:
         share.max_downloads = max_downloads
     if watermark_set:
-        share.watermark_enabled = bool(watermark_enabled)
-        share.watermark_text = (watermark_text or "DocVault")[:40]
-        share.watermark_style = watermark_style
-        share.watermark_opacity = int(watermark_opacity)
-        share.watermark_size = watermark_size
+        if watermark_enabled is not None:
+            share.watermark_enabled = bool(watermark_enabled)
+        if watermark_text is not None:
+            share.watermark_text = (watermark_text or "DocVault")[:40]
+        if watermark_style is not None:
+            share.watermark_style = watermark_style
+        if watermark_opacity is not None:
+            share.watermark_opacity = int(watermark_opacity)
+        if watermark_size is not None:
+            share.watermark_size = watermark_size
     share.updated_at = utcnow()
 
 
@@ -669,7 +680,15 @@ def update_share(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Choose an expiry date in the future.",
         )
-    if payload.watermark_enabled and not watermark.is_watermark_supported(
+    _watermark_keys = (
+        "watermark_enabled",
+        "watermark_text",
+        "watermark_style",
+        "watermark_opacity",
+        "watermark_size",
+    )
+    watermark_provided = any(key in provided for key in _watermark_keys)
+    if "watermark_enabled" in provided and payload.watermark_enabled and not watermark.is_watermark_supported(
         doc.file_type, doc.mime_type
     ):
         raise HTTPException(
@@ -695,8 +714,12 @@ def update_share(
         max_views_set="max_views" in provided,
         max_downloads=payload.max_downloads,
         max_downloads_set="max_downloads" in provided,
-        watermark_set="watermark_enabled" in provided,
-        watermark_enabled=payload.watermark_enabled,
+        watermark_set=watermark_provided,
+        watermark_enabled=(
+            payload.watermark_enabled
+            if "watermark_enabled" in provided
+            else share.watermark_enabled
+        ),
         watermark_text=payload.watermark_text,
         watermark_style=payload.watermark_style,
         watermark_opacity=payload.watermark_opacity,

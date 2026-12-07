@@ -131,6 +131,20 @@ function changedFields(draft, saved, docId) {
       changes[key] = next[key]
     }
   })
+  // Watermark settings are applied as a group on the server, so whenever one
+  // of them changes we send the whole set to avoid partial/lost updates.
+  const watermarkKeys = [
+    'watermark_enabled',
+    'watermark_text',
+    'watermark_style',
+    'watermark_opacity',
+    'watermark_size',
+  ]
+  if (watermarkKeys.some((key) => key in changes)) {
+    watermarkKeys.forEach((key) => {
+      changes[key] = next[key]
+    })
+  }
   return changes
 }
 
@@ -172,19 +186,25 @@ export default function ShareLinkModal({ doc, share, onClose, onSaved, notify })
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [created, setCreated] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [watermarkPreviewUrl, setWatermarkPreviewUrl] = useState('')
+  const [watermarkPreviewLoading, setWatermarkPreviewLoading] = useState(false)
 
   const selected = useMemo(
     () => docs.find((item) => item.public_id === docId) || null,
     [docs, docId],
   )
   const watermarkSupported = isWatermarkable(selected)
-  // Masked preview of the derived password: the four letters the owner typed
-  // plus four dots for the year — never the full password.
+  // Preview of the derived password: first four letters of the surname
+  // (uppercased) followed by the birth year, so the owner can confirm the
+  // full format. Mask any part that has not been entered yet.
   const passwordPreview = useMemo(() => {
     const letters = Array.from(draft.surname || '').filter((ch) => /\p{L}/u.test(ch))
     const head = letters.slice(0, 4).join('').toUpperCase()
-    return `${head || '••••'}••••`
-  }, [draft.surname])
+    const headPart = head || '••••'
+    const year = (draft.birthYear || '').replace(/\D/g, '').slice(0, 4)
+    const yearPart = year.padEnd(4, '•')
+    return `${headPart}${yearPart}`
+  }, [draft.surname, draft.birthYear])
   const changes = useMemo(
     () => (editing ? changedFields(draft, saved, docId) : {}),
     [editing, draft, saved, docId],
@@ -265,6 +285,58 @@ export default function ShareLinkModal({ doc, share, onClose, onSaved, notify })
       }))
     }
   }, [watermarkSupported, selected, draft.watermark.enabled])
+
+  // The owner-facing watermark preview used to load the PDF through the
+  // document inline endpoint, which the gateway refuses to frame
+  // (X-Frame-Options). Fetch the decrypted blob and render it from a blob:
+  // URL instead, the same way the document viewer does.
+  useEffect(() => {
+    if (!selected || (selected.file_type || '').toLowerCase() !== 'pdf') {
+      setWatermarkPreviewUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous)
+        return ''
+      })
+      setWatermarkPreviewLoading(false)
+      return undefined
+    }
+    if (!draft.watermark.enabled) return undefined
+    let cancelled = false
+    setWatermarkPreviewLoading(true)
+    fetch(documentsApi.downloadUrl(selected.public_id), {
+      credentials: 'include',
+      headers: { 'X-Requested-With': 'docvault-web' },
+    })
+      .then((response) => {
+        if (!response.ok) throw new Error('preview')
+        return response.blob()
+      })
+      .then((blob) => {
+        if (cancelled) return
+        const url = URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }))
+        setWatermarkPreviewUrl((previous) => {
+          if (previous) URL.revokeObjectURL(previous)
+          return url
+        })
+      })
+      .catch(() => {
+        if (!cancelled) setWatermarkPreviewUrl('')
+      })
+      .finally(() => {
+        if (!cancelled) setWatermarkPreviewLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [selected?.public_id, draft.watermark.enabled])
+
+  useEffect(() => {
+    return () => {
+      setWatermarkPreviewUrl((previous) => {
+        if (previous) URL.revokeObjectURL(previous)
+        return ''
+      })
+    }
+  }, [])
 
   const filteredDocs = useMemo(() => {
     const term = docSearch.trim().toLowerCase()
@@ -575,10 +647,13 @@ export default function ShareLinkModal({ doc, share, onClose, onSaved, notify })
                       type="text"
                       className="link-date-input"
                       value={draft.surname}
-                      onChange={(event) => update({ surname: event.target.value })}
-                      placeholder="e.g. Sharma"
+                      onChange={(event) =>
+                        update({ surname: event.target.value.toUpperCase() })
+                      }
+                      placeholder="e.g. SHARMA"
                       maxLength={80}
                       autoComplete="off"
+                      style={{ textTransform: 'uppercase' }}
                       data-no-translate
                     />
                   </label>
@@ -715,7 +790,16 @@ export default function ShareLinkModal({ doc, share, onClose, onSaved, notify })
                 </label>
                 <div className="watermark-preview" aria-label="Watermark preview">
                   {selected && (selected.file_type || '').toLowerCase() === 'pdf' ? (
-                    <iframe src={documentsApi.inlineUrl(selected.public_id)} title="Preview" />
+                    watermarkPreviewUrl ? (
+                      <iframe
+                        src={`${watermarkPreviewUrl}#page=1&view=FitH&navpanes=0`}
+                        title="Preview"
+                      />
+                    ) : (
+                      <span className="muted">
+                        {watermarkPreviewLoading ? 'Loading preview…' : 'Select a document to preview'}
+                      </span>
+                    )
                   ) : selected ? (
                     <img src={documentsApi.inlineUrl(selected.public_id)} alt="Preview" />
                   ) : (

@@ -293,6 +293,10 @@ def delete_account(
             target_label=email,
             metadata={"documents": len(doc_ids), "storage_objects": len(object_keys)},
         )
+        # Write the audit row before the user row disappears: the foreign key on
+        # audit_events.user_id would otherwise reject the insert once the last
+        # statement below has removed the account.
+        db.flush()
         db.execute(
             delete(AdminRoleAssignment).where(AdminRoleAssignment.user_id == uid)
         )
