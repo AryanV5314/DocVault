@@ -10,6 +10,7 @@
     { "type": "timeseries", "title": "5xx rate", "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "sum by (service) (rate(http_requests_total{service=~\"$service\",status=\"5xx\"}[5m]))", "legendFormat": "{{service}}" } ] },
     { "type": "timeseries", "title": "p95 latency (s)", "gridPos": { "x": 0, "y": 8, "w": 12, "h": 8 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "histogram_quantile(0.95, sum by (le, service) (rate(http_request_duration_seconds_bucket{service=~\"$service\"}[5m])))", "legendFormat": "{{service}}" } ] },
     { "type": "timeseries", "title": "In-flight requests", "gridPos": { "x": 12, "y": 8, "w": 12, "h": 8 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "sum by (service) (http_requests_inprogress{service=~\"$service\"})", "legendFormat": "{{service}}" } ] },
-    { "type": "stat", "title": "Tasks reporting", "gridPos": { "x": 0, "y": 16, "w": 6, "h": 4 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "count(up{job=\"app\"} == 1)" } ] }
+    { "type": "stat", "title": "Tasks reporting", "gridPos": { "x": 0, "y": 16, "w": 6, "h": 4 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "count(up{job=\"app\"} == 1)" } ] },
+    { "type": "timeseries", "title": "Rate-limit rejections / s", "description": "429 responses from the shared burst/hourly limiter and the per-action limits (login, upload, download, share...).", "gridPos": { "x": 6, "y": 16, "w": 18, "h": 6 }, "datasource": { "type": "prometheus" }, "targets": [ { "expr": "sum by (service, policy) (rate(docvault_rate_limit_rejections_total{service=~\"$service\"}[5m]))", "legendFormat": "{{service}} · {{policy}}" } ] }
   ]
 }

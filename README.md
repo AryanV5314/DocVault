@@ -117,6 +117,10 @@ package. In Docker the image sets `PYTHONPATH=/srv/service:/srv` after copying
    - Content API docs: <http://localhost:8001/docs>
    - Admin API docs: <http://localhost:8002/docs>
    - User API docs: <http://localhost:8003/docs>
+   - Prometheus: <http://localhost:9090> (scrapes every API's `/metrics`)
+   - Grafana: <http://localhost:3000> — `admin` / `admin` unless
+     `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` are set. The
+     "DocVault services" dashboard is provisioned automatically.
    - MySQL: `127.0.0.1:3307`, user `docvault` (default password `docvault`)
 
 4. Sign in to the admin console with `ADMIN_EMAIL` / `ADMIN_PASSWORD` from
