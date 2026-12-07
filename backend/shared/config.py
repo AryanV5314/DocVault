@@ -144,6 +144,17 @@ class Settings:
     frontend_base_url: str = os.getenv("FRONTEND_BASE_URL", "http://localhost:8080")
     support_email: str = os.getenv("SUPPORT_EMAIL", "support@docvault.app")
 
+    # --- request throttling -----------------------------------------------
+    # Every service runs a per-client-IP limiter in middleware over all API
+    # routes, so a router registered later is covered by default. Two windows
+    # are enforced: a short burst window and a sustained hourly window, so an
+    # IP that keeps requesting across many short windows still gets blocked.
+    api_rate_limit_enabled: bool = _bool(os.getenv("API_RATE_LIMIT_ENABLED"), True)
+    api_rate_limit: int = int(os.getenv("API_RATE_LIMIT", "300"))
+    api_rate_limit_window_seconds: int = int(os.getenv("API_RATE_LIMIT_WINDOW", "60"))
+    api_rate_limit_hourly: int = int(os.getenv("API_RATE_LIMIT_HOURLY", "5000"))
+    api_rate_limit_retry_after: int = int(os.getenv("API_RATE_LIMIT_RETRY_AFTER", "60"))
+
     # --- hardening --------------------------------------------------------
     require_csrf_header: bool = _bool(os.getenv("REQUIRE_CSRF_HEADER"), True)
     hsts_enabled: bool = _bool(os.getenv("HSTS_ENABLED"), False)

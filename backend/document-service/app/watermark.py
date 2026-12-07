@@ -205,7 +205,6 @@ def _stamp_image(
     except Exception as exc:
         raise WatermarkUnsupported("The image could not be opened.") from exc
 
-    original_mode = image.mode
     base = image.convert("RGBA")
     width, height = base.size
     font = _font(_font_size(size, width))
@@ -229,8 +228,9 @@ def _stamp_image(
         for y in range(-step_y, height + step_y, step_y):
             for x in range(-step_x, width + step_x, step_x):
                 draw.text((x, y), text, font=font, fill=(0, 0, 0, alpha))
-        resampling = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
-        layer = layer.rotate(45, resample=resampling, center=(width / 2, height / 2))
+        layer = layer.rotate(
+            45, resample=Image.Resampling.BICUBIC, center=(width / 2, height / 2)
+        )
 
     stamped = Image.alpha_composite(base, layer)
     if mime_type == "image/png":

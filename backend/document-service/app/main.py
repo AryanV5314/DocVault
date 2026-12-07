@@ -20,6 +20,7 @@ from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 from shared.schema import ensure_schema as ensure_database_schema
+from shared.throttle import RateLimitMiddleware
 
 from . import storage
 from .migrations import ensure_schema
@@ -109,6 +110,8 @@ app.add_middleware(
     ],
     max_age=600,
 )
+# Every document-service route, including routers added later, is throttled per IP.
+app.add_middleware(RateLimitMiddleware, service="document-service")
 
 
 @app.middleware("http")

@@ -315,10 +315,83 @@ services:
         reservations:
           memory: 32m
 
+  # ---------------------------------------------------------------------------
+  # Local observability. The production images in backend/prometheus and
+  # backend/grafana are built for ECS (agent mode + SigV4 to AMP); these two
+  # services use the upstream images with local configs, so `docker compose up`
+  # gives working metrics and dashboards without an AWS account.
+  # ---------------------------------------------------------------------------
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: docvault-prometheus
+    restart: unless-stopped
+    depends_on:
+      - content-api
+      - admin-api
+      - user-api
+      - document-api
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./backend/prometheus/prometheus.local.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 15s
+      timeout: 4s
+      retries: 5
+      start_period: 15s
+    networks:
+      - docvault
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+        reservations:
+          memory: 128m
+
+  grafana:
+    image: grafana/grafana-oss:11.3.0
+    container_name: docvault-grafana
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/docvault.json
+    volumes:
+      - ./backend/grafana/local/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./backend/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./backend/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    networks:
+      - docvault
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512m
+        reservations:
+          memory: 128m
+
 volumes:
   mysql_data:
   document_data:
   avatar_data:
+  prometheus_data:
+  grafana_data:
 
 networks:
   docvault:

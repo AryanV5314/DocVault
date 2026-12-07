@@ -39,6 +39,7 @@ from shared.models import (
 from shared.security import get_current_user, utcnow
 
 from .. import extract, filetypes, storage
+from ..limits import enforce_limit
 from .editing import EditorSaveIn, _editor_state, _save_content
 from ..schemas import (
     InviteIn,
@@ -1247,6 +1248,13 @@ def team_document_file(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
+    enforce_limit(
+        "download",
+        int(user.id),
+        limit=300,
+        window_seconds=600,
+        message="Too many downloads. Please wait a moment and try again.",
+    )
     team, _ = _team_access(db, user, team_public_id)
     doc, shared, member = _team_document(db, team, user, document_public_id)
     permission = _member_document_permission(db, shared, doc, member)
@@ -1302,6 +1310,13 @@ def team_document_text(
 ) -> dict[str, object]:
     """Extracted words for Office files opened through a team grant."""
 
+    enforce_limit(
+        "text-extract",
+        int(user.id),
+        limit=120,
+        window_seconds=600,
+        message="Too many text extractions. Please wait a moment and try again.",
+    )
     team, _ = _team_access(db, user, team_public_id)
     doc, shared, member = _team_document(db, team, user, document_public_id)
     if _permission_level(_member_document_permission(db, shared, doc, member)) < 1:

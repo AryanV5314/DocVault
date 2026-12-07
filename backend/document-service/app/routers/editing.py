@@ -31,13 +31,13 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import Document, DocumentFile, DocumentVersion, User
 from shared.security import get_current_user, utcnow
 
 from .. import filetypes, storage
+from ..limits import enforce_limit
 from .documents import _refresh_storage
 from .sharing import _audit, _require_access, _resolve_public
 
@@ -523,6 +523,13 @@ def save_content(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
+    enforce_limit(
+        "edit-save",
+        int(user.id),
+        limit=60,
+        window_seconds=600,
+        message="Too many saves. Please wait a moment and try again.",
+    )
     doc, stored = _owned(db, user, public_id)
     return _save_content(
         db, user, doc, stored, payload, note="Edited in DocVault", editor_id=int(user.id)
@@ -568,6 +575,15 @@ def public_save_content(
     x_share_identity: str | None = Header(default=None, alias="X-Share-Identity"),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
+    # Rebuilding a DOCX/XLSX on every anonymous request is expensive, and the
+    # shared link is public, so cap saves per link token.
+    enforce_limit(
+        "edit-save-share",
+        token[:32],
+        limit=30,
+        window_seconds=600,
+        message="Too many saves on this link. Please wait a moment and try again.",
+    )
     share, doc, owner = _resolve_public(db, token)
     _require_edit(share, x_share_access, request=request, token=token)
     identity = _identity(x_share_identity)

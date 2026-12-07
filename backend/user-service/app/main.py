@@ -21,6 +21,7 @@ from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 from shared.schema import ensure_schema as ensure_database_schema
+from shared.throttle import RateLimitMiddleware
 from shared.models import (
     AuthCaptcha,
     AuthOtp,
@@ -99,6 +100,8 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
     max_age=600,
 )
+# Every user-service route, including routers added later, is throttled per IP.
+app.add_middleware(RateLimitMiddleware, service="user-service")
 
 
 @app.middleware("http")

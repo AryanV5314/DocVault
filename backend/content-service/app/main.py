@@ -16,6 +16,7 @@ from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import get_db
 from shared.schema import ensure_schema as ensure_database_schema
+from shared.throttle import RateLimitMiddleware
 from .routers.public import router
 
 logger = logging.getLogger("docvault.content")
@@ -47,6 +48,8 @@ app.add_middleware(
     allow_methods=["GET", "OPTIONS"],
     allow_headers=["*"],
 )
+# Every content route, including routers added later, is throttled per IP.
+app.add_middleware(RateLimitMiddleware, service="content-service")
 
 app.include_router(router)
 

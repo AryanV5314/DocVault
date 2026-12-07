@@ -53,6 +53,7 @@ from shared.models import (
     UserStorage,
     UserVault,
 )
+from shared.ratelimit import hit
 from shared.security import get_current_user, verify_password
 
 from .. import storage
@@ -92,7 +93,6 @@ def _ids(db: Session, statement) -> list[int]:
     return [int(row) for row in db.scalars(statement)]
 
 
-_VERIFY_ATTEMPTS: dict[int, list[float]] = {}
 _VERIFY_MAX = 12
 _VERIFY_WINDOW = 60
 
@@ -108,15 +108,18 @@ def verify_password_for_deletion(
     request repeats this check on the server.
     """
     uid = int(user.id)
-    now = time.monotonic()
-    attempts = [t for t in _VERIFY_ATTEMPTS.get(uid, []) if now - t < _VERIFY_WINDOW]
-    if len(attempts) >= _VERIFY_MAX:
+    # Shared database counter, so the limit holds across workers and replicas;
+    # the old per-process dictionary reset whenever a worker restarted.
+    if not hit(
+        f"account-verify:user:{uid}",
+        limit=_VERIFY_MAX,
+        window_seconds=_VERIFY_WINDOW,
+    ):
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many attempts. Try again later.",
+            headers={"Retry-After": str(_VERIFY_WINDOW)},
         )
-    attempts.append(now)
-    _VERIFY_ATTEMPTS[uid] = attempts
     return PasswordCheckOut(valid=_confirmation_valid(user, payload.confirmation))
 
 
@@ -141,6 +144,13 @@ def delete_account(
 ) -> DeleteAccountOut:
     uid = int(user.id)
     email = (user.email or "").strip().lower()
+    # Deletion is irreversible, so the confirmation check is limited too.
+    if not hit(f"account-delete:user:{uid}", limit=5, window_seconds=3600):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many deletion attempts. Please contact support.",
+            headers={"Retry-After": "3600"},
+        )
     # Server-side verification is always repeated here, even when the UI
     # already checked it, so a forged request can never delete an account.
     if not _confirmation_valid(user, payload.confirmation):
