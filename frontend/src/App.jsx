@@ -4,7 +4,7 @@ import { UIProvider, useUI } from './ui'
 import { SessionProvider } from './lib/session'
 import { GuestOnly, RequireAuth } from './components/RouteGuards'
 import SearchModal from './components/SearchModal'
-import ShareModal from './components/ShareModal'
+import ShareLinkModal from './components/ShareLinkModal'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
@@ -50,11 +50,19 @@ function ScrollTop() {
 }
 
 function GlobalOverlays() {
-  const { searchOpen, closeSearch, shareDoc, closeShare, toast } = useUI()
+  const { searchOpen, closeSearch, shareDoc, closeShare, toast, notify } = useUI()
   return (
     <>
       {searchOpen && <SearchModal onClose={closeSearch} />}
-      {shareDoc && <ShareModal doc={shareDoc} onClose={closeShare} />}
+      {shareDoc && (
+        <ShareLinkModal
+          doc={shareDoc}
+          share={null}
+          onClose={closeShare}
+          notify={notify}
+          onSaved={() => notify('Share link saved')}
+        />
+      )}
       {toast && <Toast message={toast.message} />}
     </>
   )

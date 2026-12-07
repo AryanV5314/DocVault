@@ -75,7 +75,7 @@ function expiryText(share) {
 
 function statusTone(status) {
   if (status === 'active') return 'green'
-  if (status === 'inactive') return 'amber'
+  if (status === 'inactive') return 'paused'
   return 'red'
 }
 
@@ -437,12 +437,13 @@ export default function SharedLinks() {
                           : 'never'}
                       </small>
                       <button
-                        className="icon-btn bare copy-mini link-edit-mini"
+                        className="icon-btn copy-mini link-edit-mini"
                         onClick={() => setModal({ share })}
                         aria-label={`Edit settings for ${share.document_name}`}
-                        title="Edit settings"
+                        title="Edit share link"
+                        style={{ background: 'var(--accent-soft)', borderColor: 'var(--accent)' }}
                       >
-                        <PencilLine size={12} />
+                        <PencilLine size={18} color="var(--accent)" />
                       </button>
                     </span>
                   </div>
@@ -530,12 +531,15 @@ export default function SharedLinks() {
                   <div className="link-row-actions">
                     {!dead && (
                       <button
-                        className="icon-btn bare"
+                        className="icon-btn"
                         title={paused ? 'Activate link' : 'Pause link'}
                         disabled={busy === share.public_id + (paused ? 'activate' : 'deactivate')}
                         onClick={() => act(share, paused ? 'activate' : 'deactivate')}
                       >
-                        <Power size={14} />
+                        <Power
+                          size={18}
+                          color={paused ? '#BA8E23' : 'var(--green)'}
+                        />
                       </button>
                     )}
                     {share.status !== 'revoked' ? (
@@ -543,8 +547,17 @@ export default function SharedLinks() {
                         className="revoke-link"
                         onClick={() => setConfirmRevoke(share)}
                         title="Revoke permanently"
+                        style={{
+                          fontStyle: 'italic',
+                          fontWeight: 700,
+                          background: 'var(--red-soft)',
+                          border: '1px solid var(--red)',
+                          color: 'var(--red)',
+                          padding: '6px 10px',
+                          borderRadius: '8px',
+                        }}
                       >
-                        <Ban size={12} /> Revoke
+                        Revoke
                       </button>
                     ) : (
                       <span className="muted revoked-note">Revoked</span>
