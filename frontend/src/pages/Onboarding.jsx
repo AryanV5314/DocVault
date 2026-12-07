@@ -15,14 +15,7 @@ import {
 import Logo from '../components/Logo'
 import { useUI } from '../ui'
 import { onboardingApi, vaultApi } from '../lib/authApi'
-import {
-  documentsApi,
-  formatFileSize,
-  UPLOAD_ACCEPT,
-  UPLOAD_EXTENSIONS,
-  UPLOAD_MAX_BYTES,
-} from '../lib/documentsApi'
-import { fileExtension } from '../lib/fileFormats'
+import { documentsApi, formatFileSize, UPLOAD_MAX_BYTES } from '../lib/documentsApi'
 import { expiryLabel, expiryTone } from '../lib/expiry'
 import { firstName, useSession } from '../lib/session'
 
@@ -162,10 +155,6 @@ export default function Onboarding() {
 
   function chooseFile(next) {
     if (!next) return
-    if (!UPLOAD_EXTENSIONS.includes(fileExtension(next.name))) {
-      notify('Choose a PDF, Office, image, text or media file.')
-      return
-    }
     if (next.size > UPLOAD_MAX_BYTES) {
       notify(`That file is ${formatFileSize(next.size)}. The limit is 25 MB.`)
       if (fileRef.current) fileRef.current.value = ''
@@ -427,7 +416,6 @@ export default function Onboarding() {
                 <input
                   ref={fileRef}
                   type="file"
-                  accept={UPLOAD_ACCEPT}
                   hidden
                   onChange={(e) => chooseFile(e.target.files?.[0])}
                 />
