@@ -43,6 +43,20 @@ export default function VerifyEmail() {
     if (event.key === 'Backspace' && !digits[index] && index > 0) inputs.current[index - 1]?.focus()
   }
 
+  function onPasteCode(event) {
+    const text = event.clipboardData?.getData('text') || ''
+    const cleaned = text.replace(/\D/g, '').slice(0, 6)
+    if (!cleaned) return
+    event.preventDefault()
+    setDigits((prev) => {
+      const next = [...prev]
+      for (let i = 0; i < 6; i++) next[i] = cleaned[i] || ''
+      return next
+    })
+    const focusIndex = Math.min(cleaned.length, 5)
+    window.setTimeout(() => inputs.current[focusIndex]?.focus(), 0)
+  }
+
   async function submit(event) {
     event.preventDefault()
     setError('')
@@ -151,6 +165,7 @@ export default function VerifyEmail() {
               maxLength={1}
               onChange={(event) => setDigit(index, event.target.value)}
               onKeyDown={(event) => onKey(event, index)}
+              onPaste={onPasteCode}
               className={digit ? 'active' : ''}
               aria-label={`Digit ${index + 1}`}
               disabled={busy}
