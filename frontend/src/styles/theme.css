@@ -1550,7 +1550,7 @@
 
 [data-theme='light'] .current-badge.current {
   background: #f1f8f1;
-  color: #2d6a4f;
+  color: #008000;
   padding: 2px 6px;
   border-radius: 999px;
   font-family: var(--mono);
@@ -1560,7 +1560,7 @@
 
 /*** Dark theme: only text color, background keeps the dark surface ***/
 [data-theme='dark'] .current-badge.current {
-  color: #2d6a4f;
+  color: #008000;
 }
 
 /*** Dark theme adaptations for UPCOMING keep their existing rules ***/
