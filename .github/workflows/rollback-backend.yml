@@ -1,18 +1,23 @@
-name: Rollback
+name: Rollback backend
+# Undo a bad backend release: one service, every service, or one exact image tag.
+# The website has its own workflow ("Rollback website") because it ships through
+# Amplify rather than ECS, so the two never have to be rolled back together.
 on:
   workflow_dispatch:
     inputs:
       component:
-        description: "What to roll back"
+        description: "Service to roll back (`all` = every service, in deploy order)"
         type: choice
-        options: [backend-all, user-service, document-service, content-service, admin-service, admin-web, grafana, frontend-public]
+        default: all
         required: true
+        options: [all, user-service, document-service, content-service, admin-service, admin-web, grafana]
       target:
-        description: "Image tag (git sha, 12 chars) / frontend version, or `previous` for the last known good"
+        description: "Image tag (git sha, 12 chars) or `previous` for the last known good"
         default: previous
         required: true
 permissions:
   contents: read
+# Same group as "Deploy backend": a rollback can never overlap a rollout.
 concurrency:
   group: deploy-backend
   cancel-in-progress: false
@@ -32,12 +37,7 @@ jobs:
       - name: Resolve the site URL
         id: urls
         run: echo "app=$(aws ssm get-parameter --name /docvault/prod/urls/app --query Parameter.Value --output text)" >> "$GITHUB_OUTPUT"
-      - name: Roll back
-        run: |
-          case "${{ inputs.component }}" in
-            backend-all)     scripts/rollback-service.sh all "${{ inputs.target }}" ;;
-            frontend-public) scripts/rollback-frontend.sh "${{ inputs.target }}" ;;
-            *)               scripts/rollback-service.sh "${{ inputs.component }}" "${{ inputs.target }}" ;;
-          esac
-      - name: Verify
+      - name: Roll back ${{ inputs.component }}
+        run: scripts/rollback-service.sh "${{ inputs.component }}" "${{ inputs.target }}"
+      - name: Verify through Amplify
         run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"

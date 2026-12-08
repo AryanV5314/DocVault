@@ -465,8 +465,8 @@ scripts/rollback-frontend.sh previous                       # the website
 ```
 
 Through CI instead: **Actions → Deploy backend → Run workflow** with
-`services = user-service document-service` (default: all), or **Actions → Rollback → Run workflow**
-with `component = user-service` and `target = previous` / an exact 12-character tag.
+`services = user-service document-service` (default: all), or **Actions → Rollback backend → Run
+workflow** with `component = user-service` and `target = previous` / an exact 12-character tag.
 
 ---
 
@@ -475,8 +475,16 @@ with `component = user-service` and `target = previous` / an exact 12-character 
 Automatic: ECS cancels a release whose containers are unhealthy; the pipeline restores services if
 the smoke test fails.
 
-Manual: **Actions → Rollback → Run workflow** → choose `backend-all`, one service, or
-`frontend-public`; target `previous` (the last good version) or a specific 12-character version.
+Manual, and split by side so a bad backend release and a bad website build are undone
+independently:
+
+- **Actions → Rollback backend → Run workflow** → `component` = `all` (every service, in deploy
+  order) or one service; `target` = `previous` (the last good version) or a specific 12-character
+  tag. Runs in the `deploy-backend` concurrency group, so it cannot overlap a rollout, and ends with
+  the full smoke test.
+- **Actions → Rollback website → Run workflow** → `version` = `previous` or a specific 12-character
+  build; it re-uploads that zip to Amplify, then checks the site and the `/api` rewrite. Runs in the
+  `deploy-frontend` group, independent of ECS.
 
 From your terminal:
 
