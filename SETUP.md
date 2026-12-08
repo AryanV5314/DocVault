@@ -439,7 +439,7 @@ variables.
 
 | You change… | Do this | What happens |
 |---|---|---|
-| `backend/**` (APIs, admin API, Prometheus sidecar, Grafana dashboards), `admin/**` (admin console) or `scripts/**` | `git push` to `main` → workflow **Deploy backend** | tests → build 7 images → security scan → rolling update, one service at a time → smoke test. A failure puts updated services back automatically. |
+| `backend/**` (APIs, admin API, Prometheus sidecar, Grafana dashboards), `admin/**` (admin console) or `scripts/**` | `git push` to `main` → workflow **Deploy backend** | tests → build 7 images → security scan → all services rolled in parallel → smoke test. A failure puts updated services back automatically. |
 | `frontend/**` (user website) | `git push` → workflow **Deploy website** | build → Amplify → check the site **and** `/api/*` → auto-restore on failure |
 | `iac/**` (infrastructure) | `git push`, then **Actions → Infrastructure → Run workflow** | shows a plan, applies after your approval |
 
@@ -467,6 +467,15 @@ scripts/rollback-frontend.sh previous                       # the website
 Through CI instead: **Actions → Deploy backend → Run workflow** with
 `services = user-service document-service` (default: all), or **Actions → Rollback backend → Run
 workflow** with `component = user-service` and `target = previous` / an exact 12-character tag.
+
+The deploy job rolls every selected service at the same time, so it lasts as long as the slowest
+rollout rather than their total. Work that is already done is skipped: an image whose commit tag
+is already in ECR is not rebuilt, rescanned or pushed, and a service already running that tag on
+the newest task definition is left alone (it is also left out of the automatic rollback). Setting
+`wait = false` on **Deploy backend** registers the new task definitions and hands the rollouts to
+ECS, then finishes immediately; that mode spends no runner time waiting, but it skips the smoke
+test and the automatic rollback, so a broken release shows up only through the ECS console and the
+circuit breaker.
 
 ---
 

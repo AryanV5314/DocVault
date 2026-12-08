@@ -8,6 +8,10 @@ on:
       services:
         description: "Space-separated services to deploy (default: all)"
         default: "user-service document-service content-service admin-service admin-web grafana"
+      wait:
+        description: "Wait for the rollouts to finish (false: hand them to ECS and exit, no smoke test)"
+        type: boolean
+        default: true
 permissions:
   contents: read
 concurrency:
@@ -63,8 +67,23 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
+      - name: Reuse the image this commit already built
+        id: reuse
+        run: |
+          # Tags are the commit sha and ECR keeps them immutable, so an existing tag is
+          # this exact image: rebuild, scan and push it again for nothing.
+          if aws ecr describe-images --repository-name "$PROJECT/${{ matrix.name }}" \
+               --image-ids imageTag=${{ steps.tag.outputs.tag }} >/dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "$PROJECT/${{ matrix.name }}:${{ steps.tag.outputs.tag }} already exists, skipping build"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          PROJECT: docvault
       - uses: docker/setup-buildx-action@v3
       - name: Build (not pushed yet)
+        if: steps.reuse.outputs.hit != 'true'
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.ctx }}
@@ -75,6 +94,7 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,mode=max,scope=${{ matrix.name }}
       - name: Vulnerability gate
+        if: steps.reuse.outputs.hit != 'true'
         uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.name }}:scan
@@ -83,6 +103,7 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore.yaml
       - name: Push immutable tag
+        if: steps.reuse.outputs.hit != 'true'
         run: |
           IMG="${{ steps.ecr.outputs.registry }}/docvault/${{ matrix.name }}:${{ steps.tag.outputs.tag }}"
           # Re-runs of the same commit reuse the existing immutable tag.
@@ -106,23 +127,43 @@ jobs:
       - name: Resolve the site URL (custom domain if configured, else Amplify)
         id: urls
         run: echo "app=$(aws ssm get-parameter --name /docvault/prod/urls/app --query Parameter.Value --output text)" >> "$GITHUB_OUTPUT"
-      - name: Rolling deploy, one service at a time
+      - name: Roll the services out together
         run: |
-          set -e
-          # API services first, then the private admin console and Grafana.
+          set -uo pipefail
+          # Every service is rolled at once: each rollout keeps 100% healthy and ECS
+          # replaces tasks in the background, so the job costs the slowest service
+          # instead of the sum of all of them.
+          DETACH=""
+          [ "${{ inputs.wait }}" = "false" ] && DETACH="--detach"
+          # The script appends each service it actually rolled; services already on this
+          # tag and task definition are skipped there and never reach this file.
+          export DEPLOY_LOG="$RUNNER_TEMP/deployed.txt"
+          : > "$DEPLOY_LOG"
+          pids=(); names=()
           for svc in $SERVICES; do
-            scripts/deploy-service.sh "$svc" "${{ needs.build.outputs.tag }}"
+            scripts/deploy-service.sh "$svc" "${{ needs.build.outputs.tag }}" $DETACH &
+            pids+=("$!"); names+=("$svc")
           done
+          failed=0
+          for i in "${!pids[@]}"; do
+            if ! wait "${pids[$i]}"; then
+              echo "::error::${names[$i]} did not roll out ${{ needs.build.outputs.tag }}"
+              failed=1
+            fi
+          done
+          exit $failed
       - name: Smoke test through Amplify
+        if: ${{ inputs.wait != false }}
         run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"
       - name: Roll everything back if the smoke test or a rollout failed
-        if: failure()
+        if: ${{ failure() && inputs.wait != false }}
         run: |
           echo "::error::Deployment failed - restoring previous versions"
           NEW_TAG="${{ needs.build.outputs.tag }}"
-          for svc in $SERVICES; do
+          MOVED=$(cat "$RUNNER_TEMP/deployed.txt" 2>/dev/null || true)
+          for svc in $MOVED; do
             # Only services that actually moved to the new tag need reverting;
-            # the rest (failed earlier, or never reached) already run the old one.
+            # skipped ones never left the version they were already on.
             LAST=$(aws ssm get-parameter --name "/docvault/prod/last-good/$svc" --query Parameter.Value --output text 2>/dev/null || true)
             if [ "$LAST" = "$NEW_TAG" ]; then
               scripts/rollback-service.sh "$svc" previous || echo "::warning::could not roll back $svc automatically"
