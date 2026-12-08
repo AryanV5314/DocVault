@@ -134,7 +134,7 @@ jobs:
           # replaces tasks in the background, so the job costs the slowest service
           # instead of the sum of all of them.
           DETACH=""
-          [ "${{ inputs.wait }}" = "false" ] && DETACH="--detach"
+          [ "${{ github.event.inputs.wait }}" = "false" ] && DETACH="--detach"
           # The script appends each service it actually rolled; services already on this
           # tag and task definition are skipped there and never reach this file.
           export DEPLOY_LOG="$RUNNER_TEMP/deployed.txt"
@@ -153,10 +153,10 @@ jobs:
           done
           exit $failed
       - name: Smoke test through Amplify
-        if: ${{ inputs.wait != false }}
+        if: ${{ github.event.inputs.wait != 'false' }}
         run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"
       - name: Roll everything back if the smoke test or a rollout failed
-        if: ${{ failure() && inputs.wait != false }}
+        if: ${{ failure() && github.event.inputs.wait != 'false' }}
         run: |
           echo "::error::Deployment failed - restoring previous versions"
           NEW_TAG="${{ needs.build.outputs.tag }}"

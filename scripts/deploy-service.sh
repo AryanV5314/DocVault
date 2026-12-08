@@ -53,15 +53,30 @@ if [ "$DETACH" = 1 ]; then
   log "$SVC: rollout of $TAG started (detached, not waiting)"
   exit 0
 fi
-if ! timeout 1200 aws ecs wait services-stable --cluster "$CLUSTER" --services "$SVC"; then
-  die "$SVC did not stabilise in time; ECS will roll back (circuit breaker). Current tag recorded: $CUR_TAG"
-fi
-STATE=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SVC" \
-  --query "services[0].deployments[?status=='PRIMARY']|[0].[rolloutState,taskDefinition]" --output text | tr -d '\r')
-ROLL=$(awk '{print $1}' <<<"$STATE"); RUNNING_TD=$(awk '{print $2}' <<<"$STATE")
-if [ "$ROLL" != "COMPLETED" ] || [ "$RUNNING_TD" != "$NEW_TD" ]; then
-  die "$SVC deployment of $TAG was rolled back by ECS (rolloutState=$ROLL). Still serving $CUR_TAG."
-fi
+# Poll the deployment itself rather than `aws ecs wait services-stable`: with
+# minimum-healthy 100% the previous tasks keep running while the new ones start, so the
+# service reports runningCount == desiredCount and the waiter returns before the rollout
+# has done anything. Only PRIMARY on $NEW_TD, COMPLETED and alone means it really landed.
+DEADLINE=$(( $(date +%s) + 1200 ))
+STABLE=0
+while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+  SVC_JSON=$(aws ecs describe-services --cluster "$CLUSTER" --services "$SVC" --output json)
+  ROLL=$(jq -r '[.services[0].deployments[] | select(.status=="PRIMARY")][0].rolloutState // "MISSING"' <<<"$SVC_JSON")
+  RUNNING_TD=$(jq -r '[.services[0].deployments[] | select(.status=="PRIMARY")][0].taskDefinition // ""' <<<"$SVC_JSON")
+  PENDING=$(jq -r '.services[0].pendingCount' <<<"$SVC_JSON")
+  RUNNING=$(jq -r '.services[0].runningCount' <<<"$SVC_JSON")
+  DESIRED=$(jq -r '.services[0].desiredCount' <<<"$SVC_JSON")
+  if [ "$RUNNING_TD" = "$NEW_TD" ]; then
+    if [ "$ROLL" = "FAILED" ]; then
+      die "$SVC deployment of $TAG failed; ECS is rolling back (circuit breaker). Still serving $CUR_TAG."
+    fi
+    if [ "$ROLL" = "COMPLETED" ] && [ "$RUNNING" = "$DESIRED" ] && [ "$PENDING" = 0 ]; then
+      STABLE=1; break
+    fi
+  fi
+  sleep 5
+done
+[ "$STABLE" = 1 ] || die "$SVC did not stabilise in 20 minutes (rolloutState=$ROLL). Still serving $CUR_TAG."
 
 if [ "$MODE" = "--rollback" ]; then ssm_put "$PREV" "$CUR_TAG"; ssm_put "$LAST" "$TAG"
 elif [ "$CUR_TAG" != "$TAG" ]; then ssm_put "$PREV" "$CUR_TAG"; ssm_put "$LAST" "$TAG"
