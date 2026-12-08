@@ -142,7 +142,7 @@ Done when you see your account number.
 ## 3. Put the project in GitHub
 
 ```bash
-cd "/d/Docvault-production (1)/docvault-old"   # your project folder (keep the quotes if it has spaces)
+cd "/d/Docvault-production (1)/docvault"   # your project folder (keep the quotes if it has spaces)
 gh auth login                                  # GitHub.com → HTTPS → login with browser
 git init -b main                               # skip if it already is a git repo with a commit
 git add -A && git commit -m "Initial commit"
@@ -195,7 +195,7 @@ list there.
 ## 5. Create the Terraform state bucket (one time)
 
 ```bash
-cd iac/backend
+cd backend
 terraform init
 terraform apply                      # type: yes
 terraform output state_bucket_name    # "docvault-terraform-state-123456789012"
@@ -625,7 +625,7 @@ DROP USER IF EXISTS 'docvault_app'@'%';
 ```hcl
 db_instance_class          = "db.r6g.large"
 db_instance_count          = 1
-redis_node_type           = "cache.t4g.micro"
+redis_node_type           = "cache.t3.micro"
 enable_dr                 = false
 enable_deletion_protection = false
 ```
@@ -633,40 +633,122 @@ enable_deletion_protection = false
 (`db.t4g.medium` looks cheaper but is orderable in `ap-south-1a` only for Aurora MySQL 3.08.2, and
 that AZ often has no capacity – RDS then sits in `insufficient-capacity` for ~20–40 minutes before
 the apply fails. `db.r6g.large` is orderable in `ap-south-1a/b/c`. `db.t3.medium` is the cheaper
-fallback if you want to try the smaller tier again.)
+fallback if you want to try the smaller tier again. `cache.t3.micro` is used for Redis because
+`cache.t4g.micro` is regularly out of capacity in `ap-south-1a/1b`: the replication group then fails
+with `unexpected state 'create-failed'` and, in the ElastiCache event history, `… does not have
+sufficient capacity`. Both types have 0.5 GiB and support Multi-AZ.)
 
 Lower capacity and availability, and nothing that blocks a teardown. The load balancer and the NAT
 gateway still cost money while the stack exists, and the Managed Prometheus workspace keeps its
 per-series cost. For production, raise the instance sizes and set
 `enable_deletion_protection = true`.
 
-To delete a test stack and stop all charges:
+To delete the stack and stop all charges:
 
 ```bash
 cd iac
-terraform destroy -var-file=terraform.tfvars -var image_tag=$TAG
+terraform destroy -var-file=terraform.tfvars
 ```
 
-Test stacks destroy cleanly: `enable_deletion_protection` defaults to `false`, which means no ALB or
-Aurora deletion protection, no final database snapshot, secrets are deleted immediately instead of
-sitting in a 7–30 day recovery window, and the S3 buckets and ECR repositories empty themselves. If
-you previously applied with protection on, set the flag first and apply once:
+**Nothing has to be removed by hand beforehand.** A full teardown of this stack (187 resources) completes
+in one run, and the usual destroy blockers are already handled in the modules:
+
+| Would normally block a destroy | How this stack avoids it |
+| --- | --- |
+| ECR repositories still holding images (IMMUTABLE tags cannot be overwritten) | `force_delete = !var.enable_deletion_protection` → `true`, so Terraform empties each of the 7 repositories and deletes it |
+| Versioned S3 buckets with objects and delete markers | `force_destroy = true` on the documents and frontend-artifacts buckets |
+| Secrets Manager recovery window (`… already scheduled for deletion`) | `recovery_window_in_days = 0`, so the secrets are deleted immediately |
+| ALB / Aurora / Redis deletion protection, final DB snapshot | `enable_deletion_protection = false` → no protection and `skip_final_snapshot = true` |
+| Amplify app + branch, HTTP API + VPC link, NAT gateway + elastic IP, bastion, Prometheus workspace | deleted by Terraform in dependency order |
+
+If you previously applied with protection on, turn it off with one apply first, then destroy:
 
 ```bash
-terraform apply -var-file=terraform.tfvars -var image_tag=$TAG -var enable_deletion_protection=false
-terraform destroy -var-file=terraform.tfvars -var image_tag=$TAG -var enable_deletion_protection=false
+terraform apply -var-file=terraform.tfvars -var enable_deletion_protection=false
+terraform destroy -var-file=terraform.tfvars -var enable_deletion_protection=false
 ```
 
 For a real production account, apply with `-var enable_deletion_protection=true` instead: the ALB and
 database then refuse to be deleted by accident, a final Aurora snapshot is kept, and deleted secrets
 stay recoverable for 7 days (destroying then needs protection turned off first, which is the point).
 
-The NAT gateway and its elastic IP are deleted with the stack. Finally delete the state bucket and the
-`docvault-prod-github` IAM user:
+### What `terraform destroy` does not delete
+
+These are created outside Terraform (or by AWS on the stack's behalf) and have to be removed by hand.
+On Windows, run `export MSYS_NO_PATHCONV=1` first, otherwise Git Bash rewrites the `/aws/...` paths.
+
+1. **CloudWatch log groups AWS created for the stack** (Amplify access logs, ECS Container Insights,
+   Aurora logs). They cost nothing measurable but keep the account tidy:
+
+   ```bash
+   aws logs describe-log-groups --query 'logGroups[].logGroupName' --output text | tr '\t' '\n' | grep docvault
+   aws logs delete-log-group --log-group-name /aws/rds/cluster/docvault-prod-aurora/error   # repeat per name
+   ```
+
+2. **IAM roles from earlier deployments.** Roles such as `docvault-prod-user-api-task`,
+   `docvault-prod-maintenance` or `AmplifyGen3Execution-docvault-prod-*` are not in the current state,
+   so the destroy ignores them. Detach their policies, then delete them:
+
+   ```bash
+   for r in $(aws iam list-roles --query 'Roles[?contains(RoleName,`docvault`)].RoleName' --output text); do
+     for p in $(aws iam list-attached-role-policies --role-name "$r" --query 'AttachedPolicies[].PolicyArn' --output text); do
+       aws iam detach-role-policy --role-name "$r" --policy-arn "$p"
+     done
+     for p in $(aws iam list-role-policies --role-name "$r" --query 'PolicyNames[]' --output text); do
+       aws iam delete-role-policy --role-name "$r" --policy-name "$p"
+     done
+     aws iam delete-role --role-name "$r"
+   done
+   ```
+
+   If one is reported as attached to an instance profile, remove it from the profile first
+   (`aws iam remove-role-from-instance-profile --instance-profile-name <profile> --role-name "$r"`).
+
+3. **KMS keys.** They cannot be deleted on the spot: the destroy only schedules them. The aliases
+   disappear immediately, the keys stay listed by `aws kms list-keys` in `PendingDeletion` for 30 days
+   and then vanish on their own. To shorten that to the 7-day minimum:
+
+   ```bash
+   aws kms schedule-key-deletion --key-id <key id> --pending-window-in-days 7
+   ```
+
+4. **ECS task definition revisions** stay registered as INACTIVE after the services are deleted. They
+   cost nothing and cannot be removed, only deregistered.
+
+5. **The Terraform state bucket.** It has no `force_destroy` (deleting it by accident would throw away
+   the state of a live stack), so it must be emptied — every version and delete marker — before the
+   backend stack can be destroyed:
+
+   ```bash
+   BUCKET=docvault-terraform-state-$(aws sts get-caller-identity --query Account --output text)
+   aws s3 rm "s3://$BUCKET" --recursive
+   aws s3api delete-objects --bucket "$BUCKET" --delete \
+     "$(aws s3api list-object-versions --bucket "$BUCKET" --query '{Objects: Versions[].{Key:Key,VersionId:VersionId}}' --output json)"
+   aws s3api delete-objects --bucket "$BUCKET" --delete \
+     "$(aws s3api list-object-versions --bucket "$BUCKET" --query '{Objects: DeleteMarkers[].{Key:Key,VersionId:VersionId}}' --output json)"
+   cd iac/backend
+   terraform destroy
+   ```
+
+   Repeat the two `delete-objects` calls until the listing prints no `Versions`/`DeleteMarkers`, then
+   destroy. Only do this once the application stack is gone: the bucket holds its state.
+
+6. **The CI user**, if you created one:
+
+   ```bash
+   aws iam delete-access-key --user-name docvault-prod-github --access-key-id <id from create-ci-user output>
+   aws iam detach-user-policy --user-name docvault-prod-github --policy-arn <attached policy arn>
+   aws iam delete-user --user-name docvault-prod-github
+   ```
+
+To confirm the account is empty (all of these should print nothing):
 
 ```bash
-cd iac/backend
-terraform destroy            # the state bucket has force_destroy = true, so its state files go too
-aws iam delete-access-key --user-name docvault-prod-github --access-key-id <id from create-ci-user output>
-aws iam delete-user --user-name docvault-prod-github
+aws ecr describe-repositories --query 'repositories[].repositoryName' --output text
+aws s3api list-buckets --query 'Buckets[?starts_with(Name,`docvault`)].Name' --output text
+aws rds describe-db-clusters --query 'DBClusters[].DBClusterIdentifier' --output text
+aws elasticache describe-replication-groups --query 'ReplicationGroups[].ReplicationGroupId' --output text
+aws secretsmanager list-secrets --query 'SecretList[].Name' --output text
+aws ec2 describe-vpcs --filters "Name=tag:Project,Values=docvault" --query 'Vpcs[].VpcId' --output text
+aws iam list-roles --query 'Roles[?contains(RoleName,`docvault`)].RoleName' --output text
 ```

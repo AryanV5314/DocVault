@@ -72,8 +72,11 @@ variable "db_name" {
   default = "docvault"
 }
 variable "redis_node_type" {
-  type    = string
-  default = "cache.t4g.small"
+  type = string
+  # Same 0.5 GiB as cache.t4g.micro, which frequently reports "does not have
+  # sufficient capacity" for ap-south-1a/1b and leaves the replication group in
+  # create-failed. cache.t3.micro (x86) has capacity in both AZs.
+  default = "cache.t3.micro"
 }
 
 # --- compute

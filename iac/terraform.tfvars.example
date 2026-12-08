@@ -33,7 +33,9 @@ availability_zones = ["ap-south-1a", "ap-south-1b"]
 # for this engine version in ap-south-1.
 db_instance_class = "db.r6g.large"
 db_instance_count = 1
-redis_node_type   = "cache.t4g.micro"
+# cache.t4g.micro is often out of capacity in ap-south-1a/1b, which fails the
+# replication group with an unhelpful "unexpected state 'create-failed'".
+redis_node_type   = "cache.t3.micro"
 
 # Set after scripts/bootstrap-images.sh (CI updates the running services itself).
 image_tag = "202612041238"
