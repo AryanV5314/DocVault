@@ -1,7 +1,12 @@
 # Grafana for the private admin tier, pushed to ECR as docvault/grafana:<git sha>.
 # ECS tasks have no internet access, so dashboards and the data source are baked in
 # (provisioned from files) and nothing is downloaded at runtime.
-FROM grafana/grafana-oss:11.3.0
+FROM grafana/grafana-oss:13.0.2
 COPY provisioning /etc/grafana/provisioning
 COPY dashboards /var/lib/grafana/dashboards
-# Runs as the image's default non-root user (uid 472).
+# Apply Alpine OS security patches so base-image CVEs are remediated. The Grafana
+# image already runs as uid 472, so apk needs root for this step only.
+USER root
+RUN apk update && apk upgrade
+# Back to the image's default non-root user (uid 472).
+USER 472

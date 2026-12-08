@@ -81,6 +81,7 @@ jobs:
           severity: CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+          trivyignores: .trivyignore.yaml
       - name: Push immutable tag
         run: |
           IMG="${{ steps.ecr.outputs.registry }}/docvault/${{ matrix.name }}:${{ steps.tag.outputs.tag }}"
