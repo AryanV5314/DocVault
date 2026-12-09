@@ -1,31 +1,7 @@
 # ------------------------------------------------------------ internal ALB
-# TLS inside the VPC needs a certificate, which needs a domain (DNS validation).
-resource "aws_acm_certificate" "alb" {
-  count             = var.use_domain ? 1 : 0
-  domain_name       = var.alb_name
-  validation_method = "DNS"
-
-  lifecycle {
-    create_before_destroy = true
-  }
-}
-
-resource "aws_route53_record" "alb_cert" {
-  for_each = var.use_domain ? { for o in aws_acm_certificate.alb[0].domain_validation_options : o.domain_name => o } : {}
-
-  zone_id = var.zone_id
-  name    = each.value.resource_record_name
-  type    = each.value.resource_record_type
-  ttl     = 60
-  records = [each.value.resource_record_value]
-}
-
-resource "aws_acm_certificate_validation" "alb" {
-  count                   = var.use_domain ? 1 : 0
-  certificate_arn         = aws_acm_certificate.alb[0].arn
-  validation_record_fqdns = [for r in aws_route53_record.alb_cert : r.fqdn]
-}
-
+# The load balancer is internal: the only way in is the API Gateway VPC link,
+# so it listens on plain HTTP inside the VPC. The public HTTPS certificate is
+# issued and renewed by Amplify for your own domain (see SETUP.md, step 12).
 resource "aws_lb" "internal" {
   name                       = "${var.name_prefix}-alb"
   internal                   = true
@@ -64,9 +40,7 @@ resource "aws_lb_target_group" "svc" {
 resource "aws_lb_listener" "main" {
   load_balancer_arn = aws_lb.internal.arn
   port              = var.alb_port
-  protocol          = var.use_domain ? "HTTPS" : "HTTP"
-  ssl_policy        = var.use_domain ? "ELBSecurityPolicy-TLS13-1-2-2021-06" : null
-  certificate_arn   = var.use_domain ? aws_acm_certificate_validation.alb[0].certificate_arn : null
+  protocol          = "HTTP"
 
   default_action {
     type = "fixed-response"

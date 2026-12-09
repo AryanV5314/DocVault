@@ -117,9 +117,15 @@ variable "amp_query_url" {
   type        = string
 }
 
-variable "tunnel_port" {
-  description = "Local port used in the Grafana root URL (the SSM tunnel port)."
-  type        = number
+variable "grafana_root_url" {
+  description = "Public address Grafana builds its links from (the tunnel URL or the public subdomain)."
+  type        = string
+}
+
+variable "target_group_arns" {
+  description = "Target groups per tool (admin-web, grafana) of the public admin load balancer. Empty = tunnel only."
+  type        = map(string)
+  default     = {}
 }
 
 variable "enable_bastion" {

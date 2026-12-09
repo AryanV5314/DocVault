@@ -1,5 +1,5 @@
-# HTTP API -> VPC Link -> internal ALB (HTTPS, verified against the ALB
-# certificate, when a domain exists).
+# HTTP API -> VPC Link -> internal ALB (plain HTTP; both ends are inside the
+# VPC, and the public certificate is Amplify's, on your own domain).
 resource "aws_apigatewayv2_api" "main" {
   name          = "${var.name_prefix}-api"
   protocol_type = "HTTP"
@@ -20,14 +20,6 @@ resource "aws_apigatewayv2_integration" "alb" {
   integration_uri        = var.alb_listener_arn
   payload_format_version = "1.0"
   timeout_milliseconds   = 30000
-
-  # Verified HTTPS to the ALB only when a domain (and so a certificate) exists.
-  dynamic "tls_config" {
-    for_each = var.use_domain ? [1] : []
-    content {
-      server_name_to_verify = var.alb_name
-    }
-  }
 }
 
 resource "aws_apigatewayv2_route" "proxy" {

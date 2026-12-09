@@ -28,24 +28,8 @@ variable "security_group_id" {
   type        = string
 }
 
-variable "use_domain" {
-  description = "Serve HTTPS with an ACM certificate instead of plain HTTP."
-  type        = bool
-}
-
-variable "alb_name" {
-  description = "Certificate domain name (internal-alb.<domain>), empty without a domain."
-  type        = string
-}
-
-variable "zone_id" {
-  description = "Hosted zone that receives the certificate validation records."
-  type        = string
-  default     = null
-}
-
 variable "alb_port" {
-  description = "Listener port: 443 with a domain, 80 without one."
+  description = "Listener port of the internal load balancer (80, plain HTTP inside the VPC)."
   type        = number
 }
 

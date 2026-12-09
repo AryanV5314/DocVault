@@ -34,7 +34,29 @@ jobs:
         with:
           terraform_version: 1.10.5
       - run: terraform init -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
-      - run: terraform plan -input=false -var-file=terraform.tfvars -var="image_tag=${{ vars.CURRENT_IMAGE_TAG }}" -out=tfplan
+      # iac/terraform.tfvars is git-ignored (it holds the SES SMTP password), so the
+      # runner has no copy. Store it once as the repository secret TFVARS; re-set it
+      # whenever the local file changes (SETUP.md, step 14).
+      - name: terraform.tfvars from the TFVARS secret
+        env:
+          TFVARS: ${{ secrets.TFVARS }}
+        run: |
+          if [ -z "$TFVARS" ]; then
+            echo "::error::Repository secret TFVARS is empty. Run: gh secret set TFVARS --repo ${{ github.repository }} < iac/terraform.tfvars (SETUP.md step 14)."
+            exit 1
+          fi
+          printf '%s\n' "$TFVARS" > terraform.tfvars
+          terraform fmt -check terraform.tfvars || echo "::warning::terraform.tfvars is not terraform-fmt clean (harmless)"
+      - name: terraform plan
+        run: |
+          # image_tag also lives in the TFVARS file (written by step 9 of SETUP.md).
+          # Only override it when the repository variable is set: an empty value
+          # would plan task definitions with an empty image tag.
+          TAG_ARG=()
+          if [ -n "${{ vars.CURRENT_IMAGE_TAG }}" ]; then
+            TAG_ARG=(-var="image_tag=${{ vars.CURRENT_IMAGE_TAG }}")
+          fi
+          terraform plan -input=false -var-file=terraform.tfvars "${TAG_ARG[@]}" -out=tfplan
       - uses: actions/upload-artifact@v4
         with:
           name: tfplan

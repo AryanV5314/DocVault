@@ -99,18 +99,11 @@ module "s3" {
 }
 
 # ---- email ------------------------------------------------------------------
-module "ses" {
-  source = "./modules/ses"
-
-  name_prefix      = local.prefix
-  region           = var.region
-  use_domain       = local.use_domain
-  hosted_zone_name = var.hosted_zone_name
-  zone_id          = local.zone_id
-  ses_from         = local.ses_from
-  alarm_email      = var.alarm_email
-}
-
+# Amazon SES is NOT part of this stack. The domain lives at GoDaddy, so the
+# identity, the DKIM/MAIL FROM/DMARC records and the SMTP user are created by
+# hand once (SETUP.md, step 5) and their values are passed in as the two
+# smtp_* variables below. Terraform only stores the credentials in Secrets
+# Manager and injects them into the tasks.
 module "secrets" {
   source = "./modules/secrets"
 
@@ -118,8 +111,8 @@ module "secrets" {
   environment         = var.environment
   kms_key_arn         = module.kms.data_key_arn
   redis_auth_token    = module.redis.auth_token
-  smtp_username       = module.ses.smtp_username
-  smtp_password       = module.ses.smtp_password
+  smtp_username       = var.smtp_username
+  smtp_password       = var.smtp_password
   deletion_protection = var.enable_deletion_protection
   enable_dr           = var.enable_dr
   dr_region           = var.dr_region
@@ -152,7 +145,33 @@ module "iam" {
   services             = var.services
 }
 
-# ---- ingress ----------------------------------------------------------------
+# ---- ingress -----------------------------------------------------------------
+# The public load balancer of the two admin tools only exists when both the
+# domain and the ARN of a hand-made ACM certificate are set (SETUP.md, 13.2).
+# It is a separate load balancer: the API one stays internal behind the API
+# Gateway VPC link. No certificate is created here - DNS is at GoDaddy.
+module "admin_ingress" {
+  source = "./modules/admin_ingress"
+  count  = local.admin_ingress_enabled ? 1 : 0
+
+  name_prefix           = local.prefix
+  project               = var.project
+  environment           = var.environment
+  region                = var.region
+  vpc_id                = module.network.vpc_id
+  public_subnet_ids     = module.network.public_subnet_ids
+  app_security_group_id = module.security_groups.app_security_group_id
+
+  domain          = var.admin_ingress_domain
+  certificate_arn = var.admin_ingress_certificate_arn
+  allowed_cidrs   = var.admin_ingress_allowed_cidrs
+
+  admin_web_port = local.tools["admin-web"].port
+  grafana_port   = local.tools["grafana"].port
+
+  enable_deletion_protection = var.enable_deletion_protection
+}
+
 module "alb" {
   source = "./modules/alb"
 
@@ -162,9 +181,6 @@ module "alb" {
   vpc_id                     = module.network.vpc_id
   subnet_ids                 = module.network.app_subnet_ids
   security_group_id          = module.security_groups.alb_security_group_id
-  use_domain                 = local.use_domain
-  alb_name                   = local.alb_name
-  zone_id                    = local.zone_id
   alb_port                   = local.alb_port
   enable_deletion_protection = var.enable_deletion_protection
   routes                     = local.routes
@@ -183,8 +199,6 @@ module "api_gateway" {
   log_retention_days = var.log_retention_days
   throttle_rate      = var.api_throttle_rate
   throttle_burst     = var.api_throttle_burst
-  use_domain         = local.use_domain
-  alb_name           = local.alb_name
 }
 
 # ---- CI identity ------------------------------------------------------------
@@ -216,22 +230,18 @@ module "ci_ecr_iam" {
 module "amplify" {
   source = "./modules/amplify"
 
-  name_prefix      = local.prefix
-  api_endpoint     = module.api_gateway.api_endpoint
-  use_domain       = local.use_domain
-  domain_name      = var.domain_name
-  hosted_zone_name = var.hosted_zone_name
+  name_prefix  = local.prefix
+  api_endpoint = module.api_gateway.api_endpoint
 
   depends_on = [module.ci_ecr_iam]
 }
 
 locals {
-  # Public URL: the custom domain when set, otherwise the Amplify branch URL
-  # (Amplify proxies /api/* to the HTTP API, so everything is same-origin).
+  # Public URL used in emails and links: your own domain once it is attached to
+  # the Amplify app by hand (app_public_url), otherwise the Amplify branch URL.
+  # Amplify proxies /api/* to the HTTP API, so everything is same-origin.
   amplify_url = module.amplify.branch_url
-  app_url     = local.use_domain ? "https://${var.domain_name}" : local.amplify_url
-
-  support_email = local.use_domain ? "support@${var.hosted_zone_name}" : local.ses_from
+  app_url     = var.app_public_url != "" ? trimsuffix(var.app_public_url, "/") : local.amplify_url
 }
 
 # ---- alarms (before compute: the ECS services reference them) ----------------
@@ -334,7 +344,11 @@ module "admin_access" {
   grafana_secret_arn = module.secrets.grafana_secret_arn
   amp_query_url      = module.monitoring.prometheus_endpoint
 
-  tunnel_port           = local.tunnel_port
+  grafana_root_url = local.grafana_root_url
+  target_group_arns = local.admin_ingress_enabled ? {
+    "admin-web" = module.admin_ingress[0].admin_web_target_group_arn
+    "grafana"   = module.admin_ingress[0].grafana_target_group_arn
+  } : {}
   enable_bastion        = var.enable_bastion
   bastion_instance_type = var.bastion_instance_type
 

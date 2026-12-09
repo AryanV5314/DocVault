@@ -45,44 +45,36 @@ locals {
 
   namespace = "${var.project}-prod.internal"
 
-  # ---- private admin tier (no load balancer, no public address) --------------
+  # ---- private admin tier (no public address unless admin_ingress_domain) ---
   tunnel_port = 8443
   tools = {
     "admin-web" = { cpu = 256, memory = 512, port = 80 }
     "grafana"   = { cpu = 512, memory = 1024, port = 3000 }
   }
 
-  # ---- custom domain on/off ------------------------------------------------
-  use_domain = var.domain_name != "" && var.hosted_zone_name != ""
-  zone_id    = local.use_domain ? data.aws_route53_zone.main[0].zone_id : null
+  # The public admin load balancer exists only when a domain AND the ARN of the
+  # hand-made ACM certificate are both given (SETUP.md, 13.2). Until then the two
+  # tools stay reachable through the SSM tunnel alone.
+  admin_ingress_enabled = (
+    var.admin_ingress_domain != "" && var.admin_ingress_certificate_arn != ""
+  )
 
-  # Port of the internal ALB listener. HTTPS needs an ACM certificate, and ACM
-  # can only validate one with a domain, so without a domain the VPC Link talks
-  # plain HTTP to the ALB (traffic never leaves AWS's private network).
-  alb_port = local.use_domain ? 443 : 80
-  alb_name = local.use_domain ? "internal-alb.${var.domain_name}" : ""
+  # Grafana always serves under /grafana/ (serve_from_sub_path), so the tunnel
+  # and the public subdomain share one path.
+  grafana_root_url = (
+    local.admin_ingress_enabled
+    ? "https://grafana.${var.admin_ingress_domain}/grafana/"
+    : "http://localhost:${local.tunnel_port}/grafana/"
+  )
 
-  # Mail sender: an address on the verified domain, or one verified address.
-  ses_from = local.use_domain ? "${var.ses_from_local_part}@${var.hosted_zone_name}" : (var.ses_from_email != "" ? var.ses_from_email : var.admin_email)
-}
+  # Port of the internal ALB listener. The load balancer is internal and only
+  # reachable through the API Gateway VPC link, so it talks plain HTTP: the
+  # traffic never leaves AWS's private network. The public certificate is
+  # issued by Amplify for your domain (see SETUP.md, step 12).
+  alb_port = 80
 
-# Domain is all-or-nothing: a half-configured domain would produce broken
-# certificates and URLs.
-resource "terraform_data" "domain_guard" {
-  lifecycle {
-    precondition {
-      condition = (
-        (var.domain_name == "" && var.hosted_zone_name == "") ||
-        (var.domain_name != "" && var.hosted_zone_name != "")
-      )
-      error_message = "Set domain_name and hosted_zone_name together, or leave both empty."
-    }
-    precondition {
-      condition = !local.use_domain || (
-        var.domain_name == var.hosted_zone_name ||
-        endswith(var.domain_name, ".${var.hosted_zone_name}")
-      )
-      error_message = "domain_name must be the hosted zone itself or a subdomain of it (e.g. docvault.example.com in example.com)."
-    }
-  }
+  # Mail sender: an address that belongs to the SES identity you verified by
+  # hand. Until you do that it falls back to the admin login address.
+  ses_from      = var.ses_from_email != "" ? var.ses_from_email : var.admin_email
+  support_email = var.support_email != "" ? var.support_email : local.ses_from
 }

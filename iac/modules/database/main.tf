@@ -41,6 +41,14 @@ resource "aws_rds_global_cluster" "main" {
   storage_encrypted         = true
 }
 
+# Aurora storage is elastic and is NOT provisioned: `aws_rds_cluster` has no size
+# attribute. The volume grows and shrinks by itself in 10 GiB increments up to
+# 128 TiB, and you are billed per GB-month of what is actually stored.
+#
+# Plan for a 30 GB working set (the 45-table schema, the seed content and the
+# document metadata; blobs live in S3, not here). Growth towards that figure is
+# automatic, so no apply is needed when the data grows - only the bill moves.
+# The same 30 GB is the assumption used by COST.md.
 resource "aws_rds_cluster" "main" {
   cluster_identifier              = "${var.name_prefix}-aurora"
   engine                          = "aurora-mysql"

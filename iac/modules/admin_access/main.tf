@@ -4,8 +4,9 @@
 #                and /grafana/ to Grafana. No load balancer, no public address.
 #   grafana    : dashboards on top of Amazon Managed Prometheus (private).
 #   bastion    : tiny EC2 with NO inbound access, only the SSM tunnel endpoint.
-# Admins open one local port (../scripts/admin-tunnel.sh) and browse
-# http://localhost:8443, which is the default tunnel port.
+# Admins either open one local port (../scripts/admin-tunnel.sh) and browse
+# http://localhost:8443, or reach the same containers through the public admin
+# load balancer (modules/admin_ingress) on admin.<domain> and grafana.<domain>.
 # =============================================================================
 locals {
   # Per-tool container settings. An object (not a conditional) because the two
@@ -30,7 +31,7 @@ locals {
     }
     "grafana" = {
       environment = [
-        { name = "GF_SERVER_ROOT_URL", value = "http://localhost:${var.tunnel_port}/grafana/" },
+        { name = "GF_SERVER_ROOT_URL", value = var.grafana_root_url },
         { name = "GF_SERVER_SERVE_FROM_SUB_PATH", value = "true" },
         { name = "GF_SECURITY_ADMIN_USER", value = "admin" },
         { name = "GF_USERS_ALLOW_SIGN_UP", value = "false" },
@@ -171,6 +172,18 @@ resource "aws_ecs_service" "tools" {
 
   service_registries {
     registry_arn = aws_service_discovery_service.tools[each.key].arn
+  }
+
+  # Only present when the public admin load balancer exists (admin_ingress).
+  # The load balancer registers the task IP itself, so "ip" target groups need
+  # this block on the service rather than an explicit attachment.
+  dynamic "load_balancer" {
+    for_each = contains(keys(var.target_group_arns), each.key) ? [1] : []
+    content {
+      target_group_arn = var.target_group_arns[each.key]
+      container_name   = "app"
+      container_port   = each.value.port
+    }
   }
 
   deployment_circuit_breaker {

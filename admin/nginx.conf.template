@@ -41,8 +41,24 @@ server {
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # This console has two doors: the SSM tunnel (no header arrives, so the
+        # peer address is used) and the public admin load balancer, which appends
+        # the real client address. Forwarding the incoming chain keeps the IP in
+        # admin-service's audit log real instead of the load balancer's address.
+        # A client-forged entry stays on the left, and admin-service reads the
+        # right-most one (TRUSTED_PROXY_HOPS = 1), so it cannot be spoofed.
+        proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+
+        # HTTPS ends at the load balancer; tell admin-service what the browser
+        # actually used so absolute URLs and redirects stay on https. The tunnel
+        # sends no header, so $scheme (http) is kept there.
+        set $fwd_proto $scheme;
+        if ($http_x_forwarded_proto != "") {
+            set $fwd_proto $http_x_forwarded_proto;
+        }
+        proxy_set_header X-Forwarded-Proto $fwd_proto;
+
         proxy_read_timeout 30s;
     }
 

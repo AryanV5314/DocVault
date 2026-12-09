@@ -20,27 +20,36 @@ variable "enable_dr" {
   description = "Aurora Global Database secondary + S3 replication in dr_region. Needs db.r*/x* instance classes."
 }
 
-# ---- custom domain (OPTIONAL) -------------------------------------------------
-# Leave both empty until you own a domain. The site then runs on the Amplify branch
-# URL (https://main.<app id>.amplifyapp.com) and everything works. To add the domain
-# later: create a Route 53 public hosted zone, fill in the two values and
-# `terraform apply`; Amplify issues the certificate and writes the DNS records.
-# Set both or none. (The admin console has no public domain: it is private and
-# reached through the SSM tunnel, see setup.md.)
-variable "domain_name" {
+# ---- your own domain (attached by hand in the Amplify console) --------------
+# The domain is registered at GoDaddy and its DNS stays there, so no Route 53
+# hosted zone exists and Terraform does not touch it. You connect it to the
+# Amplify app once, in the console (SETUP.md, step 12). The only thing Terraform
+# needs is the public address, so emails and links point at the real site.
+variable "app_public_url" {
   type        = string
   default     = ""
-  description = "Public app domain, e.g. docvault.example.com (empty = use the Amplify URL)."
-}
-variable "hosted_zone_name" {
-  type        = string
-  default     = ""
-  description = "Existing Route 53 public hosted zone, e.g. example.com (empty = no custom domain). domain_name must be this zone or a subdomain of it."
+  description = "Public site address used in emails and links, e.g. https://www.example.com. Empty = the Amplify branch URL."
+
+  # This value becomes FRONTEND_BASE_URL (email links), CORS_ORIGINS and the
+  # links in the admin console, so a missing scheme or a trailing path breaks
+  # every one of them at once. Reject it here instead of after an apply.
+  validation {
+    condition = (
+      var.app_public_url == "" ||
+      can(regex("^https?://[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{2,5})?/?$", var.app_public_url))
+    )
+    error_message = "app_public_url must be a full origin including the scheme, e.g. https://www.example.com (no path, no trailing slash needed). Leave it empty to use the Amplify URL."
+  }
 }
 variable "ses_from_email" {
   type        = string
   default     = ""
-  description = "Sender address when there is no domain (a single address that SES verifies by email). Defaults to admin_email. Ignored when a domain is set."
+  description = "Sender address (an SES-verified identity created by hand), e.g. no-reply@example.com. Defaults to admin_email."
+}
+variable "support_email" {
+  type        = string
+  default     = ""
+  description = "Reply-to / support address shown to users. Defaults to ses_from_email."
 }
 variable "alarm_email" { type = string }
 
@@ -139,9 +148,20 @@ variable "api_throttle_burst" {
 }
 
 # --- email
-variable "ses_from_local_part" {
-  type    = string
-  default = "no-reply"
+# SES is created by hand (SETUP.md, step 5). These two values are the SMTP
+# username and password AWS shows once, for the SMTP user of that identity.
+# Empty = the app starts without email and logs every message instead, which is
+# fine for a first look but not for sign-in codes.
+variable "smtp_username" {
+  type        = string
+  default     = ""
+  description = "SES SMTP username (the IAM access key id of the SES SMTP user)."
+}
+variable "smtp_password" {
+  type        = string
+  default     = ""
+  sensitive   = true
+  description = "SES SMTP password shown next to the username when the SMTP user is created."
 }
 variable "admin_email" {
   type        = string
@@ -153,10 +173,52 @@ variable "trusted_proxy_hops" {
   description = "Proxies appending to X-Forwarded-For: Amplify (CloudFront), API Gateway, ALB."
 }
 
+# ---- admin console + Grafana on their own subdomains -----------------------
+# The load balancer is created only when BOTH values below are set: the apex
+# domain and the ARN of a certificate you requested by hand in ACM (SETUP.md,
+# 13.2). Nothing here requests, validates or renews a certificate - the domain's
+# DNS is at GoDaddy.
+variable "admin_ingress_domain" {
+  type        = string
+  default     = ""
+  description = "Apex domain for admin.<domain> and grafana.<domain>, e.g. example.com. Empty = no public admin load balancer."
+
+  # The module builds "${host}.${domain}" and matches it against the Host
+  # header, so a scheme or a trailing slash here creates a host that can never
+  # match. Catch it at plan time.
+  validation {
+    condition = (
+      var.admin_ingress_domain == "" ||
+      can(regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$", var.admin_ingress_domain))
+    )
+    error_message = "admin_ingress_domain must be the apex domain only, e.g. example.com - no https://, no trailing slash, no admin. prefix."
+  }
+}
+variable "admin_ingress_certificate_arn" {
+  type        = string
+  default     = ""
+  description = <<-EOT
+    ARN of the hand-made ACM certificate for admin.<domain> / grafana.<domain>, e.g.
+    arn:aws:acm:ap-south-1:123456789012:certificate/xxxxxxxx-.... It must be in `region`:
+    an ALB cannot use a certificate from another region (us-east-1 certificates are for CloudFront).
+    Empty = no public admin load balancer, tools reachable through the SSM tunnel only.
+  EOT
+
+  validation {
+    condition     = var.admin_ingress_certificate_arn == "" || can(regex("^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$", var.admin_ingress_certificate_arn))
+    error_message = "Paste the certificate ARN exactly as ACM shows it: arn:aws:acm:ap-south-1:<account-id>:certificate/<uuid>. Leave it empty to disable the public admin load balancer."
+  }
+}
+variable "admin_ingress_allowed_cidrs" {
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+  description = "IPv4 ranges allowed to reach admin.<domain> and grafana.<domain>. Narrow this to your own IP for a private console."
+}
+
 variable "enable_bastion" {
   type        = bool
   default     = true
-  description = "Tiny private EC2 that hosts the SSM tunnel to the admin console and Grafana. Set false only if your account cannot launch EC2 instances; the website and APIs still deploy but the admin console is then unreachable."
+  description = "Tiny private EC2 that hosts the SSM tunnel to the admin console and Grafana. Can be false once admin_ingress_domain is set (the public admin load balancer is then the only door); without either, the admin console is unreachable."
 }
 variable "bastion_instance_type" {
   type        = string

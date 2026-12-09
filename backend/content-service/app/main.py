@@ -6,7 +6,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import text
@@ -50,6 +50,32 @@ app.add_middleware(
 )
 # Every content route, including routers added later, is throttled per IP.
 app.add_middleware(RateLimitMiddleware, service="content-service")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Same hardening headers as the other APIs.
+
+    The site is served over HTTPS on one origin, so HSTS sent from any response of
+    this service covers the whole origin (and its subdomains) for the browser.
+    """
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+    )
+    response.headers.setdefault(
+        "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+    )
+    if settings.hsts_enabled:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
 
 app.include_router(router)
 

@@ -3,11 +3,6 @@ output "app_url" {
   value       = local.app_url
 }
 
-output "custom_domain_enabled" {
-  description = "True when a custom domain is configured for the site."
-  value       = local.use_domain
-}
-
 output "ecr_registry" {
   description = "Registry that docker tag/push and CI use."
   value       = "${local.acct}.dkr.ecr.${var.region}.amazonaws.com"
@@ -98,6 +93,26 @@ output "grafana_url" {
   value       = "http://${module.alb.alb_dns_name}:3001"
 }
 
+output "admin_ingress" {
+  description = "Public admin load balancer: its DNS name (the CNAME target), the host names it serves and the certificate it uses. Null until both the domain and the certificate ARN are set."
+  value = local.admin_ingress_enabled ? {
+    alb_dns_name    = module.admin_ingress[0].admin_alb_dns_name
+    alb_zone_id     = module.admin_ingress[0].admin_alb_zone_id
+    hostnames       = module.admin_ingress[0].hostnames
+    certificate_arn = module.admin_ingress[0].certificate_arn
+  } : null
+}
+
+output "admin_console_public_url" {
+  description = "Public admin console address (null while the public admin load balancer is disabled)."
+  value       = local.admin_ingress_enabled ? "https://admin.${var.admin_ingress_domain}/admin/login" : null
+}
+
+output "grafana_public_url" {
+  description = "Public Grafana address (null while the public admin load balancer is disabled)."
+  value       = local.admin_ingress_enabled ? "https://grafana.${var.admin_ingress_domain}/grafana/" : null
+}
+
 output "amp_workspace_id" {
   description = "Amazon Managed Prometheus workspace that receives the metrics."
   value       = module.monitoring.workspace_id
@@ -108,9 +123,14 @@ output "secrets_arn" {
   value       = module.secrets.app_secret_arn
 }
 
-output "ses_identity" {
-  description = "Verified SES identity: the domain, or the single verified address."
-  value       = local.use_domain ? var.hosted_zone_name : local.ses_from
+output "email_sender" {
+  description = "Address the application sends from (belongs to the hand-made SES identity)."
+  value       = local.ses_from
+}
+
+output "smtp_secret_arn" {
+  description = "Secret that holds SMTP_USERNAME and SMTP_PASSWORD for the hand-made SES SMTP user."
+  value       = module.secrets.smtp_secret_arn
 }
 
 output "admin_bastion_instance_id" {

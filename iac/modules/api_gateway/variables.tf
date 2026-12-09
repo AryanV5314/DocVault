@@ -42,13 +42,3 @@ variable "throttle_burst" {
   description = "Burst request limit of the default stage."
   type        = number
 }
-
-variable "use_domain" {
-  description = "Verify the ALB certificate (HTTPS) instead of talking plain HTTP."
-  type        = bool
-}
-
-variable "alb_name" {
-  description = "Server name presented by the ALB certificate."
-  type        = string
-}

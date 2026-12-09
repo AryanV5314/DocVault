@@ -635,9 +635,3 @@ curl -s -X POST http://localhost:8082/api/admin/auth/login \
 ```
 
 
-
-
-
-
-
-now we have backend as microservice so we have authentication service include content preview form database to frontend homepage privact and other pages it is one docker container service so like that we have admin service right now so make it in one single dockerfile with individuale service so we have admin service right user service where we show frontend content and user login registration and authentication forogot password otp share this all in one container two service we do login register thing letter but make this two service sperated indipendent container which we have right now common so make seprate two service admin and user in user right now we have only frontend content show and admin have all admin thing in one container

@@ -8,17 +8,3 @@ variable "api_endpoint" {
   type        = string
 }
 
-variable "use_domain" {
-  description = "Attach a custom domain to the Amplify app."
-  type        = bool
-}
-
-variable "domain_name" {
-  description = "Public app domain, e.g. docvault.example.com."
-  type        = string
-}
-
-variable "hosted_zone_name" {
-  description = "Route 53 public hosted zone that holds the domain."
-  type        = string
-}

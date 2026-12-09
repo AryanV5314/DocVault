@@ -6,7 +6,7 @@ import logging
 import threading
 import time
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_fastapi_instrumentator import Instrumentator
 from sqlalchemy import text
@@ -51,6 +51,34 @@ app.add_middleware(
 )
 # Every admin route, including routers added later, is throttled per IP.
 app.add_middleware(RateLimitMiddleware, service="admin-service")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    """Hardening headers for the admin API.
+
+    This service is reached through admin-web's nginx (tunnel) or through the
+    public admin load balancer, which terminates HTTPS; both paths are covered by
+    the headers below. Credential responses are never cached.
+    """
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+    )
+    response.headers.setdefault(
+        "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+    )
+    if request.url.path.startswith("/api/admin/auth"):
+        response.headers.setdefault("Cache-Control", "no-store")
+    if settings.hsts_enabled:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
 
 app.include_router(auth_router)
 app.include_router(overview_router)
