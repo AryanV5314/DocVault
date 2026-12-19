@@ -220,6 +220,7 @@ class AdminUserOut(BaseModel):
     team_count: int
     email_verified: bool
     two_factor_enabled: bool
+    account_type: str = "customer"
     last_login_at: datetime | None = None
     created_at: datetime | None = None
 
@@ -240,6 +241,8 @@ class AdminUserList(BaseModel):
 class UserInviteIn(BaseModel):
     name: str = Field(min_length=1, max_length=150)
     email: str = Field(min_length=5, max_length=190)
+    account_type: Literal["customer", "admin"] = "customer"
+    role_id: int | None = None
 
     @field_validator("email")
     @classmethod

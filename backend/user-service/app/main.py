@@ -21,6 +21,7 @@ from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 from shared.schema import ensure_schema as ensure_database_schema
+from shared.schema import ensure_user_type_column
 from shared.throttle import RateLimitMiddleware
 from shared.models import (
     AuthCaptcha,
@@ -74,6 +75,10 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(ensure_database_schema)
     except Exception:  # pragma: no cover - surfaced through /health
         logger.exception("could not apply the database schema")
+    try:
+        await asyncio.to_thread(ensure_user_type_column)
+    except Exception:  # pragma: no cover - surfaced through /health
+        logger.exception("could not ensure the users.user_type column")
 
     try:
         Base.metadata.create_all(bind=engine, tables=tables)

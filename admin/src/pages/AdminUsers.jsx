@@ -57,7 +57,7 @@ export default function AdminUsers() {
   const [page, setPage] = useState(1)
 
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [invite, setInvite] = useState({ name: '', email: '' })
+  const [invite, setInvite] = useState({ name: '', email: '', account_type: 'customer' })
   const [inviteErrors, setInviteErrors] = useState({})
   const [inviteError, setInviteError] = useState('')
   const [inviting, setInviting] = useState(false)
@@ -179,7 +179,7 @@ export default function AdminUsers() {
   }
 
   function openInvite() {
-    setInvite({ name: '', email: '' })
+    setInvite({ name: '', email: '', account_type: 'customer' })
     setInviteErrors({})
     setInviteError('')
     setInvited(null)
@@ -227,6 +227,7 @@ export default function AdminUsers() {
       const created = await adminApi.inviteUser({
         name: invite.name.trim(),
         email: invite.email.trim(),
+        account_type: invite.account_type,
       })
       setInvited(created)
       setInviteError('')
@@ -679,6 +680,21 @@ export default function AdminUsers() {
                       ) : (
                         <small>Used to sign in and to verify the account.</small>
                       )}
+                    </label>
+                    <label className="content-field">
+                      <span>Account type</span>
+                      <select
+                        value={invite.account_type}
+                        onChange={(event) => updateInvite('account_type', event.target.value)}
+                      >
+                        <option value="customer">Customer — main site access only</option>
+                        <option value="admin">Administrator — admin console access only</option>
+                      </select>
+                      <small>
+                        {invite.account_type === 'admin'
+                          ? 'Gets an admin role. Signs in on the admin console only.'
+                          : 'Signs in on the main site only. No admin access.'}
+                      </small>
                     </label>
                   </div>
                   <ul className="invite-facts">

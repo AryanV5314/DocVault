@@ -292,6 +292,14 @@ def register(
             status_code=status.HTTP_400_BAD_REQUEST, detail=" ".join(problems)
         )
 
+    if payload.email.endswith(".local"):
+        # Platform administrator addresses are reserved and fixed. They are
+        # never created from the public registration form.
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This email domain is reserved. Use another email address.",
+        )
+
     existing = _active_user(db, payload.email)
     if existing is not None:
         if existing.email_verified_at is None:
@@ -317,6 +325,7 @@ def register(
         name=payload.name,
         email=payload.email,
         phone=payload.phone,
+        user_type="customer",
         password_hash=hash_password(payload.password),
         password_changed_at=now,
         status="pending",
@@ -430,6 +439,12 @@ def verify_otp(
     user = _active_user(db, payload.email)
     if user is None or user.status == "suspended":
         raise invalid
+    if user.user_type != "customer":
+        # Administrator accounts use the admin console only.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator accounts cannot sign in to the main site.",
+        )
     if payload.purpose == "login" and not user.two_factor_enabled:
         # A login code only completes a password step for accounts that have
         # two-factor enabled. It is never a standalone sign-in method.
@@ -533,6 +548,28 @@ def login(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email or password is incorrect.",
+        )
+
+    if user.user_type != "customer":
+        db.add(
+            LoginAttempt(
+                email=payload.email,
+                ip_address=ip,
+                succeeded=False,
+                attempted_at=utcnow(),
+            )
+        )
+        _audit(
+            db,
+            user_id=int(user.id),
+            action="auth.login_failed",
+            outcome="denied",
+            request=request,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator accounts cannot sign in to the main site.",
         )
 
     if user.status == "suspended":
@@ -650,7 +687,7 @@ def forgot_password(
     )
 
     user = _active_user(db, payload.email)
-    if user is None or user.status == "suspended":
+    if user is None or user.status == "suspended" or user.user_type != "customer":
         return generic
 
     token = secrets.token_urlsafe(32)

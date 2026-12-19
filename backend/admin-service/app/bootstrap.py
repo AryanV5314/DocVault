@@ -21,6 +21,7 @@ from shared.models import (
     User,
     UserStorage,
 )
+from shared.schema import ensure_user_type_column
 from shared.security import hash_password, utcnow
 
 from .permissions import PERMISSION_CATALOG, ROLE_DEFAULTS
@@ -128,6 +129,7 @@ def _ensure_first_admin(db, roles: dict[str, AdminRole]) -> None:
             public_id=secrets.token_hex(13).upper(),
             name="Platform Admin",
             email=email,
+            user_type="admin",
             password_hash=hash_password(settings.admin_password),
             status="active",
             email_verified_at=now,
@@ -143,6 +145,7 @@ def _ensure_first_admin(db, roles: dict[str, AdminRole]) -> None:
 
     if user.status != "active":
         user.status = "active"
+    user.user_type = "admin"
     user.deleted_at = None
     user.updated_at = now
 
@@ -163,12 +166,32 @@ def _ensure_first_admin(db, roles: dict[str, AdminRole]) -> None:
     db.commit()
 
 
+def _ensure_admin_types(db) -> None:
+    """Keep the fixed type column aligned with administrator assignments."""
+
+    assigned_ids = select(AdminRoleAssignment.user_id)
+    users = list(db.scalars(select(User).where(User.id.in_(assigned_ids))))
+    admin_email = settings.admin_email or "admin@docvault.local"
+    bootstrap_user = db.scalar(select(User).where(User.email == admin_email))
+    if bootstrap_user is not None and bootstrap_user not in users:
+        users.append(bootstrap_user)
+    changed = False
+    for user in users:
+        if user.user_type != "admin":
+            user.user_type = "admin"
+            changed = True
+    if changed:
+        db.commit()
+
+
 def bootstrap_admin() -> None:
     _ensure_tables()
+    ensure_user_type_column()
     db = SessionLocal()
     try:
         roles = _ensure_roles(db)
         _ensure_settings(db)
+        _ensure_admin_types(db)
         _ensure_first_admin(db, roles)
     finally:
         db.close()

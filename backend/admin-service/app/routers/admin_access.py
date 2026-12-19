@@ -181,6 +181,7 @@ def _access_payload(db: Session) -> AdminAccessOut:
             .where(
                 User.deleted_at.is_(None),
                 User.status.in_(("active", "pending")),
+                User.user_type == "customer",
                 User.id.not_in(select(AdminRoleAssignment.user_id)),
             )
             .order_by(User.name.asc(), User.id.asc())
@@ -349,6 +350,8 @@ def assign_admin(
         )
 
     db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
+    # An assigned administrator uses the admin console only, not the main site.
+    user.user_type = "admin"
     _audit(db, "admin.access_assigned", context, request=request)
     db.commit()
     return _access_payload(db)
@@ -407,6 +410,9 @@ def remove_admin(
     _guard_last_super_admin(db, user_id)
     for assignment in assignments:
         db.delete(assignment)
+    if not user.email.endswith(".local"):
+        # Removing console access returns a regular account to customers.
+        user.user_type = "customer"
     _audit(db, "admin.access_removed", context, request=request)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

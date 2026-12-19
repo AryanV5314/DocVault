@@ -117,6 +117,7 @@ class User(Base):
     public_id = Column(String(26), nullable=False, unique=True)
     name = Column(String(150), nullable=False)
     email = Column(String(190), nullable=False, unique=True)
+    user_type = Column(String(20), nullable=False, default="customer")
     phone = Column(String(40))
     display_name = Column(String(150))
     company = Column(String(150))

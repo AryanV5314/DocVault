@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from shared.audit import client_ip, log_audit, user_agent
 from shared.database import get_db
 from shared.models import (
+    AdminRole,
     AdminRoleAssignment,
     Plan,
     Subscription,
@@ -190,6 +191,7 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
                 team_count=team_counts.get(int(user.id), 0),
                 email_verified=user.email_verified_at is not None,
                 two_factor_enabled=bool(user.two_factor_enabled),
+                account_type=getattr(user, "user_type", "customer"),
                 last_login_at=user.last_login_at,
                 created_at=user.created_at,
             )
@@ -362,10 +364,37 @@ def invite_user(
             detail="An account with that email already exists.",
         )
 
+    if payload.account_type == "admin":
+        role = None
+        if payload.role_id is not None:
+            role = db.get(AdminRole, int(payload.role_id))
+            if role is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Role {payload.role_id} was not found.",
+                )
+        else:
+            role = db.scalar(
+                select(AdminRole).where(AdminRole.name == "Support Admin")
+            ) or db.scalar(select(AdminRole).where(AdminRole.name == "Super Admin"))
+        if role is None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="No administrator role is available yet. Start the admin service first.",
+            )
+    else:
+        role = None
+        if payload.email.endswith(".local"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="The .local domain is reserved for administrator accounts.",
+            )
+
     user = User(
         public_id=secrets.token_hex(13).upper(),
         name=payload.name.strip(),
         email=payload.email,
+        user_type="admin" if payload.account_type == "admin" else "customer",
         status="pending",
         two_factor_enabled=False,
         created_at=datetime.utcnow(),
@@ -379,6 +408,9 @@ def invite_user(
             status_code=status.HTTP_409_CONFLICT,
             detail="An account with that email already exists.",
         ) from exc
+
+    if role is not None:
+        db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
 
     db.add(
         UserStorage(

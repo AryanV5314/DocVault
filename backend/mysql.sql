@@ -25,6 +25,7 @@ CREATE TABLE users (
   public_id CHAR(26) NOT NULL UNIQUE,
   name VARCHAR(150) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
+  user_type ENUM('customer','admin') NOT NULL DEFAULT 'customer',
   phone VARCHAR(40) NULL,
   display_name VARCHAR(150) NULL,
   company VARCHAR(150) NULL,
@@ -41,6 +42,7 @@ CREATE TABLE users (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted_at DATETIME NULL,
   INDEX idx_users_status (status),
+  INDEX idx_users_type (user_type),
   INDEX idx_users_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

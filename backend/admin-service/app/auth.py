@@ -136,6 +136,11 @@ def _admin_identity(db: Session, user: User, session: UserSession | None = None)
         .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
         .where(AdminRoleAssignment.user_id == user.id)
     ).first() or (None, None)
+    if getattr(user, "user_type", "customer") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is not a platform administrator.",
+        )
     if assignment is None or role is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -232,6 +237,11 @@ def get_admin_context(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This administrator account is not active.",
         )
+    if getattr(user, "user_type", "customer") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is not a platform administrator.",
+        )
 
     session_row.last_seen_at = utcnow()
     db.commit()
@@ -302,8 +312,11 @@ def login(
             User.deleted_at.is_(None),
         )
     )
-    if user is None or user.status != "active" or not verify_password(
-        payload.password, user.password_hash
+    if (
+        user is None
+        or getattr(user, "user_type", "customer") != "admin"
+        or user.status != "active"
+        or not verify_password(payload.password, user.password_hash)
     ):
         db.add(
             LoginAttempt(
