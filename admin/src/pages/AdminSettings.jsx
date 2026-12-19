@@ -26,7 +26,12 @@ export default function AdminSettings() {
       setData(next)
       setDrafts(
         Object.fromEntries(
-          [...next.settings, ...next.notifications].map((item) => [item.key, item.value]),
+          [...next.settings, ...next.notifications].map((item) => {
+            const options = item.options ?? []
+            const value =
+              options.length && !options.includes(item.value) ? '' : item.value
+            return [item.key, value]
+          }),
         ),
       )
     } catch (err) {
@@ -79,28 +84,53 @@ export default function AdminSettings() {
   }
 
   function renderRows(rows) {
-    return rows.map((item) => (
-      <div className="admin-settings-edit-row" key={item.key}>
-        <div>
-          <strong>{item.label}</strong>
-          <small>{item.description}</small>
+    return rows.map((item) => {
+      const options = item.options ?? []
+      const hasOptions = options.length > 0
+      const draft = drafts[item.key] ?? ''
+      const invalid = hasOptions && !options.includes(draft)
+      return (
+        <div className="admin-settings-edit-row" key={item.key}>
+          <div>
+            <strong>{item.label}</strong>
+            <small>{item.description}</small>
+          </div>
+          {hasOptions ? (
+            <select
+              className="admin-setting-input"
+              value={draft}
+              onChange={(event) =>
+                setDrafts((current) => ({ ...current, [item.key]: event.target.value }))
+              }
+              aria-label={item.label}
+            >
+              {invalid && <option value="">Select a value…</option>}
+              {options.map((option) => (
+                <option key={option} value={option}>
+                  {option}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              className="admin-setting-input"
+              value={draft}
+              onChange={(event) =>
+                setDrafts((current) => ({ ...current, [item.key]: event.target.value }))
+              }
+              aria-label={item.label}
+            />
+          )}
+          <button
+            className="btn btn-white"
+            onClick={() => saveSetting(item.key)}
+            disabled={savingKey === item.key || invalid || draft === item.value}
+          >
+            <Save size={13} /> {savingKey === item.key ? 'Saving…' : 'Save'}
+          </button>
         </div>
-        <input
-          className="admin-setting-input"
-          value={drafts[item.key] ?? ''}
-          onChange={(event) =>
-            setDrafts((current) => ({ ...current, [item.key]: event.target.value }))
-          }
-        />
-        <button
-          className="btn btn-white"
-          onClick={() => saveSetting(item.key)}
-          disabled={savingKey === item.key || drafts[item.key] === item.value}
-        >
-          <Save size={13} /> {savingKey === item.key ? 'Saving…' : 'Save'}
-        </button>
-      </div>
-    ))
+      )
+    })
   }
 
   return (

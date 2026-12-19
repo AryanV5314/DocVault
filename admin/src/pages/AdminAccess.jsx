@@ -48,6 +48,13 @@ export default function AdminAccess() {
   const [savingRole, setSavingRole] = useState(false)
   const [roleError, setRoleError] = useState('')
 
+  const [createOpen, setCreateOpen] = useState(false)
+  const [newRoleName, setNewRoleName] = useState('')
+  const [newRoleDescription, setNewRoleDescription] = useState('')
+  const [newRolePermissions, setNewRolePermissions] = useState([])
+  const [createError, setCreateError] = useState('')
+  const [creatingRole, setCreatingRole] = useState(false)
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -65,15 +72,16 @@ export default function AdminAccess() {
   }, [load])
 
   useEffect(() => {
-    if (!addOpen && !removeTarget) return undefined
+    if (!addOpen && !removeTarget && !createOpen) return undefined
     function handleKey(event) {
       if (event.key !== 'Escape') return
       if (addOpen && !adding) closeAdd()
       if (removeTarget && !removing) closeRemove()
+      if (createOpen && !creatingRole) closeCreateRole()
     }
     document.addEventListener('keydown', handleKey)
     return () => document.removeEventListener('keydown', handleKey)
-  }, [addOpen, adding, removeTarget, removing])
+  }, [addOpen, adding, removeTarget, removing, createOpen, creatingRole])
 
   const permissionLabels = useMemo(() => {
     const labels = {}
@@ -246,6 +254,55 @@ export default function AdminAccess() {
     }
   }
 
+  function openCreateRole() {
+    setNewRoleName('')
+    setNewRoleDescription('')
+    setNewRolePermissions([])
+    setCreateError('')
+    setCreateOpen(true)
+  }
+
+  function closeCreateRole() {
+    if (creatingRole) return
+    setCreateOpen(false)
+    setCreateError('')
+  }
+
+  function toggleNewRolePermission(key) {
+    setNewRolePermissions((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    )
+  }
+
+  async function submitCreateRole(event) {
+    event.preventDefault()
+    const name = newRoleName.trim()
+    if (name.length < 2) {
+      setCreateError('Enter a role name with at least 2 characters.')
+      return
+    }
+    if (!newRolePermissions.length) {
+      setCreateError('Select at least one permission for this role.')
+      return
+    }
+    setCreatingRole(true)
+    setCreateError('')
+    try {
+      const next = await adminApi.createRole({
+        name,
+        description: newRoleDescription.trim() || null,
+        permissions: newRolePermissions,
+      })
+      setData(next)
+      setCreateOpen(false)
+      notify(`${name} role created`)
+    } catch (err) {
+      setCreateError(err.message)
+    } finally {
+      setCreatingRole(false)
+    }
+  }
+
   if (!data && loading) {
     return (
       <AdminLayout title="Access & Roles" subtitle={subtitle}>
@@ -413,7 +470,12 @@ export default function AdminAccess() {
       <section className="panel">
         <div className="panel-head">
           <span className="panel-title">Role definitions &amp; permissions</span>
-          <span className="admin-session">{formatCount(roles.length)} ROLES</span>
+          <span className="role-head-actions">
+            <span className="admin-session">{formatCount(roles.length)} ROLES</span>
+            <button className="btn btn-white" onClick={openCreateRole}>
+              <Plus size={13} /> Create role
+            </button>
+          </span>
         </div>
         {roles.map((role) => (
           <div className="admin-role-row" key={role.id}>
@@ -506,6 +568,98 @@ export default function AdminAccess() {
                 {savingRole ? 'Saving…' : 'Save permissions'}
               </button>
             </div>
+          </section>
+        </div>
+      )}
+
+      {createOpen && (
+        <div className="modal-overlay" onClick={closeCreateRole}>
+          <section
+            className="panel admin-modal access-modal"
+            onClick={(event) => event.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-role-title"
+          >
+            <form onSubmit={submitCreateRole}>
+              <div className="panel-head invite-head">
+                <div className="invite-head-copy">
+                  <span className="invite-head-icon"><ShieldCheck size={15} /></span>
+                  <div>
+                    <span className="panel-title" id="create-role-title">
+                      Create role
+                    </span>
+                    <p>Name the role and choose the sections it can open.</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="content-icon-btn"
+                  onClick={closeCreateRole}
+                  aria-label="Close"
+                  disabled={creatingRole}
+                >
+                  <X size={14} />
+                </button>
+              </div>
+              <div className="admin-modal-body">
+                <label className="content-field">
+                  <span>Role name</span>
+                  <input
+                    value={newRoleName}
+                    onChange={(event) => setNewRoleName(event.target.value)}
+                    maxLength={100}
+                    placeholder="For example: Support Agent"
+                    disabled={creatingRole}
+                    required
+                  />
+                </label>
+                <label className="content-field">
+                  <span>Description</span>
+                  <input
+                    value={newRoleDescription}
+                    onChange={(event) => setNewRoleDescription(event.target.value)}
+                    maxLength={255}
+                    placeholder="What this role is for"
+                    disabled={creatingRole}
+                  />
+                </label>
+                <div className="permission-list">
+                  {(data?.permissions ?? []).map((permission) => (
+                    <label className="permission-toggle" key={permission.key}>
+                      <input
+                        type="checkbox"
+                        checked={newRolePermissions.includes(permission.key)}
+                        onChange={() => toggleNewRolePermission(permission.key)}
+                        disabled={creatingRole}
+                      />
+                      <span>
+                        <strong>{permission.label}</strong>
+                        <small>{permission.description}</small>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                {createError && (
+                  <div className="content-alert" role="alert">
+                    <AlertCircle size={14} /> {createError}
+                  </div>
+                )}
+              </div>
+              <div className="content-editor-foot">
+                <button
+                  type="button"
+                  className="btn btn-white"
+                  onClick={closeCreateRole}
+                  disabled={creatingRole}
+                >
+                  Cancel
+                </button>
+                <button className="btn btn-primary" type="submit" disabled={creatingRole}>
+                  <Plus size={14} /> {creatingRole ? 'Creating…' : 'Create role'}
+                </button>
+              </div>
+            </form>
           </section>
         </div>
       )}

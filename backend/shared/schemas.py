@@ -583,6 +583,7 @@ class AdminSettingOut(BaseModel):
     description: str | None = None
     value: str
     category: str
+    options: list[str] = Field(default_factory=list)
 
 
 class AdminSettingsOut(BaseModel):

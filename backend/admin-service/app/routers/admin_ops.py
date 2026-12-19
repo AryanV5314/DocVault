@@ -53,6 +53,7 @@ from shared.schemas import (
 from shared.security import utcnow
 
 from ..auth import AdminContext, get_admin_context, require_permission
+from ..bootstrap import SETTING_OPTIONS
 from ..health_probe import run_remote_probes
 
 audit_router = APIRouter(
@@ -953,7 +954,8 @@ def _system_health_payload(db: Session) -> AdminSystemHealthOut:
     for probe in run_remote_probes():
         detail = probe.detail
         if probe.key == "file-storage" and used_pct is not None:
-            detail = f"{used_pct}% used · {_human_bytes(used)} of {_human_bytes(capacity)}"
+            usage = f"{used_pct}% used · {_human_bytes(used)} of {_human_bytes(capacity)}"
+            detail = f"{detail} · {usage}" if probe.status == "down" and detail else usage
         add(probe.key, probe.name, probe.status, probe.latency_ms, detail)
 
     # Record at most one sample per minute, then derive uptime from real history.
@@ -1038,6 +1040,7 @@ def _settings_out(row: AdminSetting) -> AdminSettingOut:
         description=row.description,
         value=row.value,
         category=row.category,
+        options=list(SETTING_OPTIONS.get(row.setting_key, ())),
     )
 
 
@@ -1083,7 +1086,14 @@ def update_setting(
         raise HTTPException(status_code=404, detail=f"Setting '{setting_key}' was not found.")
     if row.category == "service":
         raise HTTPException(status_code=409, detail="Connected service status is read-only.")
-    row.value = payload.value.strip()
+    value = payload.value.strip()
+    allowed = SETTING_OPTIONS.get(setting_key)
+    if allowed and value not in allowed:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Choose one of the allowed values for {row.label}: {', '.join(allowed)}.",
+        )
+    row.value = value
     row.updated_at = utcnow()
     log_audit(
         db,

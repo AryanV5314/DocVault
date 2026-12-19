@@ -41,7 +41,8 @@ def storage_health(
             probe.write_bytes(b"ok")
             probe.unlink(missing_ok=True)
         else:
-            key = f".health-probes/{secrets.token_hex(8)}"
+            # Stay under the prefix the task role can write to (users/*).
+            key = f"users/.health-probes/{secrets.token_hex(8)}"
             storage.put_object(key, b"ok")
             storage.delete_object(key)
     except Exception:

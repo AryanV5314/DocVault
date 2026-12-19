@@ -1168,6 +1168,12 @@
   align-items: flex-end;
 }
 
+.role-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .admin-settings-edit-row {
   display: grid;
   grid-template-columns: minmax(150px, 1.2fr) minmax(130px, 1fr) auto;

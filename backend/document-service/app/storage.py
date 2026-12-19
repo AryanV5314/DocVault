@@ -325,15 +325,24 @@ def delete_object_version(key: str, version_id: str | None) -> None:
         pass
 
 
+# Last state observed by ensure_versioning(). /health and the versions UI read
+# this cached value so a health probe never waits on an S3 round trip.
+_versioning_state: str | None = None
+
+
 def ensure_versioning() -> str:
     """Enable bucket versioning on startup when it is not already on."""
+    global _versioning_state
 
     if not settings.document_versioning_enabled:
-        return versioning_status()
+        _versioning_state = "disabled"
+        return _versioning_state
     if settings.storage_backend == "local":
-        return "enabled"
+        _versioning_state = "enabled"
+        return _versioning_state
     if not settings.s3_bucket:
-        return "unconfigured"
+        _versioning_state = "unconfigured"
+        return _versioning_state
     try:
         client = _s3_client()
         current = client.get_bucket_versioning(Bucket=settings.s3_bucket).get("Status")
@@ -343,23 +352,24 @@ def ensure_versioning() -> str:
                 VersioningConfiguration={"Status": "Enabled"},
             )
             logger.info("enabled object versioning on bucket %s", settings.s3_bucket)
-            return "enabled"
-        return current or "enabled"
+            current = "Enabled"
+        _versioning_state = (current or "enabled").lower()
     except Exception as exc:  # pragma: no cover - permissions/network
         logger.warning("could not enable bucket versioning: %s", exc)
-        return "unknown"
+        _versioning_state = "unknown"
+    return _versioning_state
 
 
 def versioning_status() -> str:
+    """Return the cached versioning state without calling S3."""
+
     if settings.storage_backend == "local":
         return "enabled"
     if not settings.s3_bucket:
         return "unconfigured"
-    try:
-        status = _s3_client().get_bucket_versioning(Bucket=settings.s3_bucket).get("Status")
-        return (status or "suspended").lower()
-    except Exception:  # pragma: no cover - permissions/network
-        return "unknown"
+    if _versioning_state is not None:
+        return _versioning_state
+    return "enabled" if settings.document_versioning_enabled else "disabled"
 
 
 def current_backend() -> str:

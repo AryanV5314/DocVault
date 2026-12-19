@@ -41,6 +41,22 @@ DEFAULT_SETTINGS: tuple[tuple[str, str, str, str, str], ...] = (
     ("weekly_digest", "Weekly usage digest", "Delivery schedule for the weekly platform digest", "Monday 09:00 IST", "notification"),
 )
 
+# Every value an administrator may save for a setting. The admin console renders
+# these as a dropdown and the API rejects anything else, so a typo such as
+# "enable" can never replace "Enabled".
+SETTING_OPTIONS: dict[str, tuple[str, ...]] = {
+    "default_region": ("ap-south-1", "ap-south-2", "us-east-1", "eu-west-1", "ap-southeast-1"),
+    "timezone": ("IST (UTC +05:30)", "UTC", "GST (UTC +04:00)", "SGT (UTC +08:00)", "EST (UTC -05:00)"),
+    "mfa_required": ("Enabled", "Disabled"),
+    "session_idle_timeout": ("15 minutes", "30 minutes", "60 minutes", "120 minutes"),
+    "failed_login_attempts": ("3 attempts", "5 attempts", "10 attempts"),
+    "password_min_length": ("8 characters", "12 characters", "16 characters"),
+    "audit_retention_days": ("90 days", "180 days", "365 days", "730 days"),
+    "incident_alerts": ("Enabled", "Disabled"),
+    "payment_failure_alerts": ("Enabled", "Disabled"),
+    "weekly_digest": ("Monday 09:00 IST", "Friday 17:00 IST", "Disabled"),
+}
+
 
 def _ensure_tables() -> None:
     with engine.begin() as connection:
