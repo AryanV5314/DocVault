@@ -171,8 +171,7 @@ jobs:
       tag: ${{ steps.tag.outputs.tag }}
     strategy:
       fail-fast: true
-      matrix:
-        include: ${{ fromJson(needs.changes.outputs.build_matrix) }}
+      matrix: ${{ fromJson(needs.changes.outputs.build_matrix) }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
