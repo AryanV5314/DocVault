@@ -9,7 +9,6 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
   const [error, setError] = useState('')
   const [deleting, setDeleting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
-  const [passwordValid, setPasswordValid] = useState(false)
   const [checking, setChecking] = useState(false)
   const dialogRef = useRef(null)
   const inputRef = useRef(null)
@@ -24,38 +23,6 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
     const first = dialogRef.current?.querySelector('[data-autofocus]') || focusables()[0]
     first?.focus()
   }, [stage, focusables])
-
-  // Check the typed password against the backend before enabling the danger
-  // button. The DELETE request verifies it again on the server.
-  useEffect(() => {
-    if (stage !== 2 || !confirmation) {
-      setPasswordValid(false)
-      setChecking(false)
-      return undefined
-    }
-    let active = true
-    setChecking(true)
-    const timer = setTimeout(() => {
-      authApi
-        .verifyAccountPassword(confirmation)
-        .then((data) => {
-          if (active) setPasswordValid(Boolean(data?.valid))
-        })
-        .catch((err) => {
-          if (active) {
-            setPasswordValid(false)
-            setError(err?.message || 'Could not verify your password.')
-          }
-        })
-        .finally(() => {
-          if (active) setChecking(false)
-        })
-    }, 300)
-    return () => {
-      active = false
-      clearTimeout(timer)
-    }
-  }, [stage, confirmation])
 
   useEffect(() => {
     function onKey(event) {
@@ -82,11 +49,31 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
   }, [deleting, focusables, onClose])
 
   async function destroy() {
-    if (deleting || !passwordValid) return
-    setDeleting(true)
+    if (deleting || checking) return
+    const value = confirmation.trim()
+    if (!value) {
+      setError('Enter your password to continue.')
+      return
+    }
+    // Verify once, on click, before sending the DELETE request.
+    setChecking(true)
     setError('')
     try {
-      await onDeleted(confirmation)
+      const data = await authApi.verifyAccountPassword(value)
+      if (!data?.valid) {
+        setChecking(false)
+        setError('Incorrect password. Check it and try again.')
+        return
+      }
+    } catch (err) {
+      setChecking(false)
+      setError(err?.message || 'Could not verify your password.')
+      return
+    }
+    setChecking(false)
+    setDeleting(true)
+    try {
+      await onDeleted(value)
     } catch (err) {
       setError(err?.message || 'We could not delete your account. Please try again.')
       setDeleting(false)
@@ -149,7 +136,6 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
                   value={confirmation}
                   onChange={(event) => {
                     setConfirmation(event.target.value)
-                    setPasswordValid(false)
                     setError('')
                   }}
                   onKeyDown={(event) => {
@@ -183,9 +169,7 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
           <span className="muted">
             {stage === 1
               ? 'Your data will not be changed until you confirm.'
-              : passwordValid
-                ? 'Password matched. You can delete your account.'
-                : 'Enter your password to continue.'}
+              : 'Enter your password, then click Delete permanently.'}
           </span>
           <div className="category-form-actions">
             {stage === 1 ? (
@@ -210,11 +194,11 @@ export default function DeleteAccountDialog({ onClose, onDeleted, notify }) {
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-danger ${passwordValid && !deleting ? 'glow' : ''}`}
+                  className="btn btn-danger"
                   onClick={destroy}
-                  disabled={deleting || !passwordValid || checking}
+                  disabled={deleting || checking || !confirmation.trim()}
                 >
-                  {deleting ? 'Deleting...' : 'Delete permanently'}
+                  {deleting ? 'Deleting...' : checking ? 'Checking...' : 'Delete permanently'}
                 </button>
               </>
             )}
