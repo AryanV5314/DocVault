@@ -38,7 +38,9 @@ from .ratelimit import hit_all
 
 logger = logging.getLogger("docvault.ratelimit")
 
-_EXEMPT_PATHS = frozenset({"/health", "/healthz", "/metrics"})
+_EXEMPT_PATHS = frozenset(
+    {"/health", "/healthz", "/metrics", "/api/documents/health/storage"}
+)
 _EXEMPT_PREFIXES = ("/docs", "/redoc", "/openapi.json")
 
 

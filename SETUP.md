@@ -466,7 +466,7 @@ no cost.
 If you see **Error**, copy the message: it names the file and line (see Appendix B).
 
 ```bash
-terraform apply -parallelism=2 tfplan
+terraform apply tfplan   # terraform apply -parallelism=2 tfplan
 cd ../..
 ```
 
@@ -853,9 +853,16 @@ Now in your browser:
   ```bash
   aws secretsmanager get-secret-value --secret-id docvault/prod/grafana --query SecretString --output text | jq -r .GRAFANA_ADMIN_PASSWORD
   ```
-  The dashboard **DocVault → DocVault services** is already there (requests, errors, latency per
-  service). Grafana queries Amazon Managed Prometheus with the task role, and the datasource and
-  dashboards are baked into the image, so nothing is downloaded at runtime.
+  Two dashboards are provisioned into the **DocVault** folder:
+  - **DocVault · API services** (Amazon Managed Prometheus): request rate, status mix, p50/p95/p99
+    latency, in-flight requests, 5xx/4xx rate, and rate-limit rejections per policy.
+  - **DocVault · ECS containers** (CloudWatch Container Insights): tasks running vs desired, per
+    service CPU/memory utilisation, container network in/out, and ephemeral disk used/reserved/free.
+
+  Grafana queries Amazon Managed Prometheus and CloudWatch with the task role, and the datasources and
+  dashboards are baked into the image, so nothing is downloaded at runtime. The CloudWatch datasource
+  needs the `cloudwatch:GetMetricData` permission added to the Grafana task role, so apply
+  `iac/` (**Infrastructure** workflow) before the second dashboard can draw.
 
 Close the tunnel with **Ctrl+C**. If it says the server is not "Online" yet, wait 2–3 minutes and run
 it again (the bastion reaches Session Manager through the NAT gateway).
@@ -1120,13 +1127,14 @@ variables.
 
 | You change… | Do this | What happens |
 |---|---|---|
-| `backend/**` (APIs, admin API, Prometheus sidecar, Grafana dashboards), `admin/**` (admin console) or `scripts/**` | `git push` to `main` → workflow **Deploy backend** | tests → build 7 images → security scan → all services rolled in parallel → smoke test. A failure puts updated services back automatically. |
+| `backend/**` (APIs, admin API, Prometheus sidecar, Grafana dashboards), `admin/**` (admin console) or `scripts/**` | `git push` to `main` → workflow **Deploy backend** | tests (when backend code changes) → build and scan only the affected images → roll only the affected services in parallel → smoke test. A failure puts updated services back automatically. |
 | `frontend/**` (user website) | `git push` → workflow **Deploy website** | build → Amplify → check the site **and** `/api/*` → auto-restore on failure |
 | `iac/**` (infrastructure) | `git push`, then **Actions → Infrastructure → Run workflow** | shows a plan, applies after your approval |
 
 The admin console code lives in `admin/` and is built into the `admin-web` image. After changing
 it, run **Actions → Deploy backend** (it rebuilds all images). Grafana dashboards live in
-`backend/grafana/dashboards/` and the Prometheus scrape/remote-write config in
+`backend/grafana/dashboards/` (app metrics) and `backend/grafana/dashboards-aws/` (CloudWatch, AWS
+only), the datasources in `backend/grafana/provisioning/datasources/`, and the Prometheus scrape/remote-write config in
 `backend/prometheus/`; both roll out with **Deploy backend**, because each API task carries its own
 sidecar.
 
@@ -1149,14 +1157,17 @@ Through CI instead: **Actions → Deploy backend → Run workflow** with
 `services = user-service document-service` (default: all), or **Actions → Rollback backend → Run
 workflow** with `component = user-service` and `target = previous` / an exact 12-character tag.
 
-The deploy job rolls every selected service at the same time, so it lasts as long as the slowest
-rollout rather than their total. Work that is already done is skipped: an image whose commit tag
+The workflow only builds and rolls services affected by the changed files, and it rolls every
+selected service at the same time. Work that is already done is skipped: an image whose commit tag
 is already in ECR is not rebuilt, rescanned or pushed, and a service already running that tag on
-the newest task definition is left alone (it is also left out of the automatic rollback). Setting
-`wait = false` on **Deploy backend** registers the new task definitions and hands the rollouts to
-ECS, then finishes immediately; that mode spends no runner time waiting, but it skips the smoke
-test and the automatic rollback, so a broken release shows up only through the ECS console and the
-circuit breaker.
+the newest task definition is left alone (it is also left out of the automatic rollback).
+
+Deployments are asynchronous by default: the workflow registers a new task definition revision for
+each changed image, starts the ECS rolling update, runs the smoke test and returns without waiting
+for the rollout to finish. ECS keeps minimum healthy 100% / maximum 200% and the deployment circuit
+breaker with automatic rollback. An EventBridge rule forwards deployment completion and failure
+events to the alarm SNS topic, so failures are still reported after the workflow has finished.
+Set `wait = true` on **Deploy backend** if you want the job to wait for the rollouts to finish.
 
 ---
 

@@ -90,7 +90,12 @@ app = FastAPI(
     docs_url="/docs" if settings.environment != "production" else None,
     redoc_url=None,
 )
-Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+# should_instrument_requests_inprogress: the library leaves this off by
+# default, and without it http_requests_inprogress is never registered, so
+# the "In-flight requests" panel has no series at all to plot.
+Instrumentator(should_instrument_requests_inprogress=True).instrument(app).expose(
+    app, endpoint="/metrics", include_in_schema=False
+)
 
 app.add_middleware(
     CORSMiddleware,

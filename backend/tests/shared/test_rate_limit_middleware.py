@@ -33,6 +33,10 @@ def _client() -> TestClient:
     def health() -> dict[str, bool]:
         return {"ok": True}
 
+    @app.get("/api/documents/health/storage")
+    def storage_health() -> dict[str, bool]:
+        return {"ok": True}
+
     return TestClient(app)
 
 
@@ -73,6 +77,7 @@ def test_health_probe_is_exempt(monkeypatch) -> None:
     monkeypatch.setattr(throttle, "hit_all", fail)
 
     assert _client().get("/health").status_code == 200
+    assert _client().get("/api/documents/health/storage").status_code == 200
 
 
 def test_limiter_defers_to_test_environment(monkeypatch) -> None:

@@ -39,7 +39,12 @@ app = FastAPI(
     version="1.0.0",
     description="Read-only landing and page content backed by MySQL.",
 )
-Instrumentator().instrument(app).expose(app, endpoint="/metrics", include_in_schema=False)
+# should_instrument_requests_inprogress: the library leaves this off by
+# default, and without it http_requests_inprogress is never registered, so
+# the "In-flight requests" panel has no series at all to plot.
+Instrumentator(should_instrument_requests_inprogress=True).instrument(app).expose(
+    app, endpoint="/metrics", include_in_schema=False
+)
 
 app.add_middleware(
     CORSMiddleware,

@@ -132,3 +132,78 @@ resource "aws_cloudwatch_metric_alarm" "apigw_5xx" {
 
   alarm_actions = [var.alarm_topic_arn]
 }
+
+# ---- ECS deployment monitoring --------------------------------------------
+# Backend deploys are asynchronous: GitHub hands the new task definitions to ECS
+# and returns. ECS sends deployment completion and circuit-breaker failure
+# events to EventBridge, which forwards them to the same SNS topic as the
+# alarms above.
+data "aws_caller_identity" "current" {}
+data "aws_region" "current" {}
+data "aws_partition" "current" {}
+
+locals {
+  ecs_service_arn_prefix = "arn:${data.aws_partition.current.partition}:ecs:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:service/${var.cluster_name}/"
+}
+
+resource "aws_cloudwatch_event_rule" "ecs_deployment" {
+  name        = "${var.name_prefix}-ecs-deployment"
+  description = "ECS deployment completion and failures for ${var.name_prefix}"
+
+  event_pattern = jsonencode({
+    source        = ["aws.ecs"]
+    "detail-type" = ["ECS Deployment State Change"]
+    resources     = [{ prefix = local.ecs_service_arn_prefix }]
+    detail = {
+      eventName = ["SERVICE_DEPLOYMENT_COMPLETED", "SERVICE_DEPLOYMENT_FAILED"]
+    }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "ecs_deployment_sns" {
+  rule = aws_cloudwatch_event_rule.ecs_deployment.name
+  arn  = var.alarm_topic_arn
+
+  input_transformer {
+    input_paths = {
+      service = "$.resources[0]"
+      event   = "$.detail.eventName"
+      reason  = "$.detail.reason"
+    }
+    input_template = "\"DocVault ECS <event> for <service>: <reason>\""
+  }
+}
+
+data "aws_iam_policy_document" "ecs_deployment_sns" {
+  statement {
+    sid       = "AllowAccountOwner"
+    effect    = "Allow"
+    actions   = ["sns:Publish"]
+    resources = [var.alarm_topic_arn]
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+
+  statement {
+    sid       = "AllowEventBridgePublish"
+    effect    = "Allow"
+    actions   = ["sns:Publish"]
+    resources = [var.alarm_topic_arn]
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [aws_cloudwatch_event_rule.ecs_deployment.arn]
+    }
+  }
+}
+
+resource "aws_sns_topic_policy" "ecs_deployment" {
+  arn    = var.alarm_topic_arn
+  policy = data.aws_iam_policy_document.ecs_deployment_sns.json
+}

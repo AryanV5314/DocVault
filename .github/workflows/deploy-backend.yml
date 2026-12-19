@@ -9,9 +9,9 @@ on:
         description: "Space-separated services to deploy (default: all)"
         default: "user-service document-service content-service admin-service admin-web grafana"
       wait:
-        description: "Wait for the rollouts to finish (false: hand them to ECS and exit, no smoke test)"
+        description: "Wait for the ECS rollouts to finish (default false: hand them to ECS and return)"
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -20,10 +20,117 @@ concurrency:
 
 env:
   AWS_REGION: ${{ vars.AWS_REGION }}
-  SERVICES: ${{ github.event.inputs.services || 'user-service document-service content-service admin-service admin-web grafana' }}
 
 jobs:
+  # Work out which images/services actually changed so a small change does not rebuild
+  # and roll every service. workflow_dispatch keeps its explicit service list.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      build_matrix: ${{ steps.detect.outputs.build_matrix }}
+      deploy_services: ${{ steps.detect.outputs.deploy_services }}
+      has_build: ${{ steps.detect.outputs.has_build }}
+      backend_changed: ${{ steps.detect.outputs.backend_changed }}
+      tag: ${{ steps.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SERVICES: ${{ github.event.inputs.services }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ORDER="user-service document-service content-service admin-service admin-web grafana"
+          API="user-service document-service content-service admin-service"
+          MAPPED=" "
+          BACKEND_CHANGED="false"
+          add() { for s in "$@"; do case " $MAPPED " in *" $s "*) ;; *) MAPPED="$MAPPED$s " ;; esac; done; }
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            for s in ${INPUT_SERVICES:-$ORDER}; do
+              case " $ORDER " in
+                *" $s "*) add "$s" ;;
+                *) echo "::error::unknown service: $s"; exit 1 ;;
+              esac
+            done
+            case " $MAPPED " in
+              *" user-service "*|*" document-service "*|*" content-service "*|*" admin-service "*)
+                BACKEND_CHANGED="true" ;;
+            esac
+          else
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              FILES=$(git ls-files)
+            else
+              FILES=$(git diff --name-only "$BEFORE" "$SHA")
+            fi
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                backend/user-service/*) BACKEND_CHANGED="true"; add user-service ;;
+                backend/document-service/*) BACKEND_CHANGED="true"; add document-service ;;
+                backend/content-service/*) BACKEND_CHANGED="true"; add content-service ;;
+                backend/admin-service/*) BACKEND_CHANGED="true"; add admin-service ;;
+                backend/grafana/*) add grafana ;;
+                admin/*) add admin-web ;;
+                # Shared code, schema and requirements are copied into every API image.
+                backend/shared/*|backend/requirements.txt|backend/mysql.sql)
+                  BACKEND_CHANGED="true"; add $API ;;
+                # Every API task runs the Prometheus sidecar, so a sidecar change
+                # rebuilds its image and rolls the API services that reference it.
+                backend/prometheus/*)
+                  BACKEND_CHANGED="true"; add $API ;;
+                backend/tests/*) BACKEND_CHANGED="true" ;;
+                backend/*) BACKEND_CHANGED="true" ;;
+              esac
+            done <<< "$FILES"
+          fi
+
+          DEPLOY=""
+          for s in $ORDER; do
+            case " $MAPPED " in *" $s "*) DEPLOY="${DEPLOY:+$DEPLOY }$s" ;; esac
+          done
+
+          JSON='{"include":['
+          first=1
+          add_build() {
+            [ "$first" = 1 ] || JSON="$JSON,"
+            first=0
+            JSON="$JSON{\"name\":\"$1\",\"file\":\"$2\",\"ctx\":\"$3\"}"
+          }
+          for s in $DEPLOY; do
+            case "$s" in
+              user-service)     add_build user-service backend/user-service/Dockerfile backend ;;
+              document-service) add_build document-service backend/document-service/Dockerfile backend ;;
+              content-service)  add_build content-service backend/content-service/Dockerfile backend ;;
+              admin-service)    add_build admin-service backend/admin-service/Dockerfile backend ;;
+              admin-web)        add_build admin-web admin/Dockerfile admin ;;
+              grafana)          add_build grafana backend/grafana/Dockerfile backend/grafana ;;
+            esac
+          done
+          # API task definitions reference the Prometheus sidecar by the same commit tag.
+          case " $DEPLOY " in
+            *" user-service "*|*" document-service "*|*" content-service "*|*" admin-service "*)
+              add_build prometheus backend/prometheus/Dockerfile backend/prometheus ;;
+          esac
+          JSON="$JSON]}"
+
+          HAS_BUILD="false"
+          [ -n "$DEPLOY" ] && HAS_BUILD="true"
+          echo "tag=${SHA::12}" >> "$GITHUB_OUTPUT"
+          echo "deploy_services=$DEPLOY" >> "$GITHUB_OUTPUT"
+          echo "build_matrix=$JSON" >> "$GITHUB_OUTPUT"
+          echo "has_build=$HAS_BUILD" >> "$GITHUB_OUTPUT"
+          echo "backend_changed=$BACKEND_CHANGED" >> "$GITHUB_OUTPUT"
+          echo "services: $DEPLOY"
+          echo "images: $JSON"
+
   test:
+    needs: changes
+    if: ${{ needs.changes.outputs.backend_changed == 'true' }}
     runs-on: ubuntu-latest
     env:
       APP_ENV: test
@@ -40,7 +147,8 @@ jobs:
           done
 
   build:
-    needs: test
+    needs: [changes, test]
+    if: ${{ !cancelled() && needs.changes.outputs.has_build == 'true' && (needs.test.result == 'success' || needs.test.result == 'skipped') }}
     runs-on: ubuntu-latest
     environment: production
     outputs:
@@ -48,14 +156,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - { name: user-service, file: backend/user-service/Dockerfile, ctx: backend }
-          - { name: document-service, file: backend/document-service/Dockerfile, ctx: backend }
-          - { name: content-service, file: backend/content-service/Dockerfile, ctx: backend }
-          - { name: admin-service, file: backend/admin-service/Dockerfile, ctx: backend }
-          - { name: admin-web, file: admin/Dockerfile, ctx: admin }
-          - { name: grafana, file: backend/grafana/Dockerfile, ctx: backend/grafana }
-          - { name: prometheus, file: backend/prometheus/Dockerfile, ctx: backend/prometheus }
+        include: ${{ fromJson(needs.changes.outputs.build_matrix) }}
     steps:
       - uses: actions/checkout@v4
       - id: tag
@@ -114,7 +215,8 @@ jobs:
           fi
 
   deploy:
-    needs: [build]
+    needs: [changes, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.changes.outputs.deploy_services != '' }}
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -127,36 +229,41 @@ jobs:
       - name: Resolve the site URL (custom domain if configured, else Amplify)
         id: urls
         run: echo "app=$(aws ssm get-parameter --name /docvault/prod/urls/app --query Parameter.Value --output text)" >> "$GITHUB_OUTPUT"
-      - name: Roll the services out together
+      - name: Roll the changed services out together
+        env:
+          DEPLOY_SERVICES: ${{ needs.changes.outputs.deploy_services }}
+          WAIT: ${{ github.event.inputs.wait }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
           set -uo pipefail
-          # Every service is rolled at once: each rollout keeps 100% healthy and ECS
-          # replaces tasks in the background, so the job costs the slowest service
+          # Every changed service is rolled at once: each rollout keeps 100% healthy and
+          # ECS replaces tasks in the background, so the job costs the slowest service
           # instead of the sum of all of them.
-          DETACH=""
-          [ "${{ github.event.inputs.wait }}" = "false" ] && DETACH="--detach"
+          # Deployments are asynchronous by default: after ECS accepts the update the job
+          # returns, and EventBridge reports completion and circuit-breaker failures.
+          DETACH="--detach"
+          [ "$WAIT" = "true" ] && DETACH=""
           # The script appends each service it actually rolled; services already on this
           # tag and task definition are skipped there and never reach this file.
           export DEPLOY_LOG="$RUNNER_TEMP/deployed.txt"
           : > "$DEPLOY_LOG"
           pids=(); names=()
-          for svc in $SERVICES; do
-            scripts/deploy-service.sh "$svc" "${{ needs.build.outputs.tag }}" $DETACH &
+          for svc in $DEPLOY_SERVICES; do
+            scripts/deploy-service.sh "$svc" "$TAG" $DETACH &
             pids+=("$!"); names+=("$svc")
           done
           failed=0
           for i in "${!pids[@]}"; do
             if ! wait "${pids[$i]}"; then
-              echo "::error::${names[$i]} did not roll out ${{ needs.build.outputs.tag }}"
+              echo "::error::${names[$i]} did not roll out $TAG"
               failed=1
             fi
           done
           exit $failed
       - name: Smoke test through Amplify
-        if: ${{ github.event.inputs.wait != 'false' }}
         run: scripts/smoke-test.sh "${{ steps.urls.outputs.app }}"
       - name: Roll everything back if the smoke test or a rollout failed
-        if: ${{ failure() && github.event.inputs.wait != 'false' }}
+        if: ${{ failure() }}
         run: |
           echo "::error::Deployment failed - restoring previous versions"
           NEW_TAG="${{ needs.build.outputs.tag }}"
@@ -164,6 +271,8 @@ jobs:
           for svc in $MOVED; do
             # Only services that actually moved to the new tag need reverting;
             # skipped ones never left the version they were already on.
+            # In asynchronous mode the new rollout may still be in progress; the update
+            # below supersedes it, and rollback-service.sh waits for the restore to finish.
             LAST=$(aws ssm get-parameter --name "/docvault/prod/last-good/$svc" --query Parameter.Value --output text 2>/dev/null || true)
             if [ "$LAST" = "$NEW_TAG" ]; then
               scripts/rollback-service.sh "$svc" previous || echo "::warning::could not roll back $svc automatically"

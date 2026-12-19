@@ -21,6 +21,36 @@ RATE_LIMIT_REJECTIONS = Counter(
     ("policy",),
 )
 
+# A Counter series only exists once `.labels()` has been called, so a dashboard
+# panel is blank until the first rejection of that family ever happens. That is
+# exactly the wrong way round for an on-call graph: "no rejections" and "no
+# data" must look different. Prime every policy family the code base uses at
+# import time, so each service exports the whole set from its first scrape and
+# an idle family reads as 0 instead of "No data".
+_KNOWN_POLICIES = (
+    "account-delete",
+    "admin-login",
+    "api",
+    "contact",
+    "download",
+    "export",
+    "login",
+    "otp",
+    "preview",
+    "register",
+    "reset",
+    "search",
+    "share",
+    "share-access",
+    "share-print",
+    "share-unlock",
+    "team",
+    "upload",
+)
+
+for _policy in _KNOWN_POLICIES:
+    RATE_LIMIT_REJECTIONS.labels(policy=_policy).inc(0)
+
 
 def record_rejection(key: str) -> None:
     """Count one rejection for the limit family encoded in a bucket key."""

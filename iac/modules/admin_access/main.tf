@@ -94,18 +94,38 @@ resource "aws_iam_role_policy" "grafana_task" {
 
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = [
-        "aps:QueryMetrics",
-        "aps:GetSeries",
-        "aps:GetLabels",
-        "aps:GetMetricMetadata",
-        "aps:ListWorkspaces",
-        "aps:DescribeWorkspace",
-      ]
-      Resource = "*"
-    }]
+    Statement = [
+      {
+        # Amazon Managed Prometheus: the app/service dashboard.
+        Effect = "Allow"
+        Action = [
+          "aps:QueryMetrics",
+          "aps:GetSeries",
+          "aps:GetLabels",
+          "aps:GetMetricMetadata",
+          "aps:ListWorkspaces",
+          "aps:DescribeWorkspace",
+        ]
+        Resource = "*"
+      },
+      {
+        # CloudWatch: the ECS container dashboard (Container Insights CPU,
+        # memory, ephemeral disk and network plus the AWS/ECS service metrics).
+        # Read-only, and GetMetricData is enough for every panel; the extra
+        # describe actions keep the picker and the alarm annotations working.
+        Effect = "Allow"
+        Action = [
+          "cloudwatch:GetMetricData",
+          "cloudwatch:GetMetricStatistics",
+          "cloudwatch:ListMetrics",
+          "cloudwatch:DescribeAlarms",
+          "cloudwatch:DescribeAlarmsForMetric",
+          "cloudwatch:DescribeAlarmHistory",
+          "cloudwatch:ListTagsForResource",
+        ]
+        Resource = "*"
+      }
+    ]
   })
 }
 
