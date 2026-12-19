@@ -160,6 +160,38 @@ def reset_link_email(*, link: str, ttl_minutes: int, email: str) -> tuple[str, s
     return subject, text, html
 
 
+def invite_email(*, name: str, link: str, account_type: str, ttl_days: int) -> tuple[str, str, str]:
+    """Invitation sent when an administrator creates a customer or admin account."""
+
+    display_name = (name or "there").strip().split(" ")[0] or "there"
+    safe_name = html.escape(display_name)
+    safe_link = html.escape(link, quote=True)
+    is_admin = account_type == "admin"
+    console = "admin console" if is_admin else "DocVault"
+    subject = (
+        f"You are invited to the {_BRAND} admin console"
+        if is_admin
+        else f"You are invited to {_BRAND}"
+    )
+    text = (
+        f"Hi {display_name},\n\n"
+        f"An administrator invited you to {console}.\n\n"
+        f"Open this link to set your password and activate your account:\n{link}\n\n"
+        f"The link works once and expires in {ttl_days} days.\n"
+        "If you did not expect this invitation, you can ignore this email.\n"
+    )
+    html_body = _layout(
+        "Set your password",
+        f"<p>Hi {safe_name},</p>"
+        f"<p>An administrator invited you to <strong>{html.escape(console)}</strong>.</p>"
+        f'<p style="margin:22px 0;"><a href="{safe_link}" style="display:inline-block;background:#1f1d1a;color:#fff;'
+        'text-decoration:none;padding:12px 20px;border-radius:10px;font-weight:600;">Set your password</a></p>'
+        f"<p>The link works once and expires in {ttl_days} days.</p>",
+        "If you did not expect this invitation, you can ignore this email.",
+    )
+    return subject, text, html_body
+
+
 def contact_received_email(
     *, name: str, topic: str, message: str
 ) -> tuple[str, str, str]:

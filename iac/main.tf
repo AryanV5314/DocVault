@@ -281,11 +281,11 @@ module "ecs" {
   security_group_id = module.security_groups.app_security_group_id
   vpc_cidr          = module.network.vpc_cidr
 
-  app_url       = local.app_url
-  support_email = local.support_email
-  admin_email   = var.admin_email
+  app_url           = local.app_url
+  support_email     = local.support_email
+  admin_email       = var.admin_email
   admin_console_url = local.admin_ingress_enabled ? "https://admin.${var.admin_ingress_domain}" : local.app_url
-  ses_from      = local.ses_from
+  ses_from          = local.ses_from
 
   documents_bucket           = module.s3.documents_bucket
   docs_key_arn               = module.kms.docs_key_arn

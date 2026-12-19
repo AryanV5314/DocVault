@@ -592,8 +592,9 @@ export default function AdminUsers() {
                   </span>
                   <h3>{invited.name} has been added</h3>
                   <p>
-                    The account is pending until {invited.email} opens the setup link below
-                    and sets a password.
+                    {invited.invite_email_sent
+                      ? `We emailed a password setup link to ${invited.email}. The account stays pending until the password is set.`
+                      : `The account is pending until ${invited.email} opens the setup link below and sets a password.`}
                   </p>
                   <dl className="admin-detail-grid">
                     <div>
@@ -656,8 +657,9 @@ export default function AdminUsers() {
                     </div>
                   )}
                   <p className="content-hint">
-                    No email is sent automatically — share this link with the person. The link
-                    expires in 7 days and works once.
+                    {invited.invite_email_sent
+                      ? 'You can also copy this link and share it directly. It expires in 7 days and works once.'
+                      : 'We could not send the email. Copy this link and share it with the person. It expires in 7 days and works once.'}
                   </p>
                 </div>
                 <div className="content-editor-foot">
@@ -780,8 +782,9 @@ export default function AdminUsers() {
                       password through the setup link.
                     </li>
                     <li>
-                      <span className="invite-fact-dot" /> Invitations are not emailed
-                      automatically — copy the setup link and share it directly.
+                      <span className="invite-fact-dot" /> The setup link is emailed to the person.
+                      Customers set their password on the main site. Administrators set it on the
+                      admin console.
                     </li>
                   </ul>
                   {inviteError && (

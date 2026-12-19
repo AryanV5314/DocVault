@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
+from shared.mailer import invite_email, send_email
 from shared.models import (
     AdminRole,
     AdminRoleAssignment,
@@ -536,8 +537,22 @@ def invite_user(
     token = _issue_invite_token(db, user)
     db.commit()
     db.refresh(user)
+    invite_url = _invite_url(user, token, request)
+    subject, text, html_body = invite_email(
+        name=user.name,
+        link=invite_url,
+        account_type=getattr(user, "user_type", "customer"),
+        ttl_days=7,
+    )
+    try:
+        email_sent = send_email(
+            to=user.email, subject=subject, text=text, html=html_body
+        ).sent
+    except Exception:  # pragma: no cover - invite must still succeed
+        email_sent = False
     result = _hydrate(db, [user])[0]
-    result.invite_url = _invite_url(user, token, request)
+    result.invite_url = invite_url
+    result.invite_email_sent = email_sent
     return result
 
 

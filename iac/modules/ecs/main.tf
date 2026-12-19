@@ -148,6 +148,8 @@ locals {
       { name = "ADMIN_PASSWORD", valueFrom = "${local.app_secret}:ADMIN_PASSWORD::" },
       { name = "REDIS_PASSWORD", valueFrom = "${local.app_secret}:REDIS_PASSWORD::" },
       { name = "DATABASE_PASSWORD", valueFrom = local.db_pass },
+      { name = "SMTP_USERNAME", valueFrom = "${local.smtp_secret}:SMTP_USERNAME::" },
+      { name = "SMTP_PASSWORD", valueFrom = "${local.smtp_secret}:SMTP_PASSWORD::" },
     ]
   }
 }

@@ -224,6 +224,7 @@ class AdminUserOut(BaseModel):
     role_id: int | None = None
     role_name: str | None = None
     invite_url: str | None = None
+    invite_email_sent: bool | None = None
     last_login_at: datetime | None = None
     created_at: datetime | None = None
 

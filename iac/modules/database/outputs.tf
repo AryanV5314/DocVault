@@ -15,7 +15,6 @@ output "master_user_secret_arn" {
 
 output "subnet_group_name" {
   description = "Name of the DB subnet group."
-  type        = string
   value       = aws_db_subnet_group.main.name
 }
 
