@@ -95,6 +95,11 @@ variable "admin_email" {
   type        = string
 }
 
+variable "admin_console_url" {
+  description = "Public origin of the admin console, used for administrator invite links."
+  type        = string
+}
+
 variable "ses_from" {
   description = "Verified SES sender address."
   type        = string

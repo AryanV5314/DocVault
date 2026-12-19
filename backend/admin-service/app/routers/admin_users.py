@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -14,23 +14,26 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from shared.audit import client_ip, log_audit, user_agent
+from shared.config import settings
 from shared.database import get_db
 from shared.models import (
     AdminRole,
     AdminRoleAssignment,
+    PasswordResetToken,
     Plan,
     Subscription,
     User,
     UserStorage,
 )
 from shared.schemas import (
+    AdminRoleOut,
     AdminUserList,
     AdminUserOut,
     AdminUserStatusIn,
     PlanOption,
     UserInviteIn,
 )
-from shared.security import utcnow
+from shared.security import hash_token, utcnow
 from ..auth import AdminContext, get_admin_context, require_permission
 
 router = APIRouter(
@@ -166,6 +169,17 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
         subscriptions.setdefault(int(user_id), (plan_name, plan_code, sub_status))
     # Team workspaces are not part of this release, so no membership rows exist.
     team_counts: dict[int, int] = {}
+    admin_roles: dict[int, tuple[int, str]] = {}
+    for user_id, role_id, role_name in db.execute(
+        select(
+            AdminRoleAssignment.user_id,
+            AdminRole.id,
+            AdminRole.name,
+        )
+        .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
+        .where(AdminRoleAssignment.user_id.in_(user_ids))
+    ).all():
+        admin_roles.setdefault(int(user_id), (int(role_id), str(role_name)))
 
     result: list[AdminUserOut] = []
     for user in users:
@@ -173,6 +187,7 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
         plan_name, plan_code, sub_status = subscriptions.get(
             int(user.id), ("Free", "free", None)
         )
+        role_id, role_name = admin_roles.get(int(user.id), (None, None))
         result.append(
             AdminUserOut(
                 id=int(user.id),
@@ -192,6 +207,8 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
                 email_verified=user.email_verified_at is not None,
                 two_factor_enabled=bool(user.two_factor_enabled),
                 account_type=getattr(user, "user_type", "customer"),
+                role_id=role_id,
+                role_name=role_name,
                 last_login_at=user.last_login_at,
                 created_at=user.created_at,
             )
@@ -257,6 +274,10 @@ def list_users(
         PlanOption(key=plan.plan_key, name=plan.name)
         for plan in db.scalars(select(Plan).order_by(Plan.sort_order, Plan.id))
     ]
+    roles = [
+        AdminRoleOut(id=int(role.id), name=role.name)
+        for role in db.scalars(select(AdminRole).order_by(AdminRole.id.asc()))
+    ]
     counts = {
         "all": _count_users(db, q=q, plan_key=plan_key),
         "active": _count_users(db, q=q, plan_key=plan_key, category="active"),
@@ -272,6 +293,7 @@ def list_users(
         page_size=page_size,
         counts=counts,
         plans=plans,
+        roles=roles,
     )
 
 
@@ -353,19 +375,59 @@ def export_users(
     )
 
 
+def _is_duplicate_email(exc: IntegrityError) -> bool:
+    message = str(getattr(exc, "orig", exc)).lower()
+    return "duplicate entry" in message and "email" in message
+
+
+def _invite_url(user: User, token: str, request: Request | None = None) -> str:
+    if getattr(user, "user_type", "customer") == "admin":
+        base = settings.admin_console_url.rstrip("/")
+        # If ADMIN_CONSOLE_URL was not set on the server, use the admin console
+        # origin that served this request (admin-web forwards the Host header).
+        if request is not None and ("localhost" in base or "127.0.0.1" in base):
+            host = request.headers.get("host") or request.url.netloc
+            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+            if host and "localhost" not in host and "127.0.0.1" not in host:
+                base = f"{proto}://{host}"
+        return f"{base}/admin/accept-invite?token={token}"
+    base = settings.frontend_base_url.rstrip("/")
+    return f"{base}/reset-password?token={token}"
+
+
+def _issue_invite_token(db: Session, user: User) -> str:
+    token = secrets.token_urlsafe(32)
+    now = utcnow()
+    db.execute(
+        delete(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    )
+    db.add(
+        PasswordResetToken(
+            user_id=int(user.id),
+            token_hash=hash_token(token),
+            expires_at=now + timedelta(days=7),
+            created_at=now,
+        )
+    )
+    return token
+
+
 @router.post("/invite", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
 def invite_user(
-    payload: UserInviteIn, db: Session = Depends(get_db)
+    payload: UserInviteIn,
+    request: Request,
+    db: Session = Depends(get_db),
 ) -> AdminUserOut:
-    existing = db.scalar(select(User).where(User.email == payload.email))
-    if existing is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with that email already exists.",
-        )
+    email = payload.email.strip().lower()
+    existing = db.scalar(
+        select(User).where(func.lower(User.email) == email).order_by(User.id.asc())
+    )
 
+    role = None
     if payload.account_type == "admin":
-        role = None
         if payload.role_id is not None:
             role = db.get(AdminRole, int(payload.role_id))
             if role is None:
@@ -382,47 +444,101 @@ def invite_user(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="No administrator role is available yet. Start the admin service first.",
             )
-    else:
-        role = None
-        if payload.email.endswith(".local"):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="The .local domain is reserved for administrator accounts.",
-            )
-
-    user = User(
-        public_id=secrets.token_hex(13).upper(),
-        name=payload.name.strip(),
-        email=payload.email,
-        user_type="admin" if payload.account_type == "admin" else "customer",
-        status="pending",
-        two_factor_enabled=False,
-        created_at=datetime.utcnow(),
-    )
-    db.add(user)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
+    elif email.endswith(".local"):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with that email already exists.",
-        ) from exc
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The .local domain is reserved for administrator accounts.",
+        )
+
+    if existing is not None and existing.deleted_at is None:
+        # A pending invite that was never accepted can be sent again with the
+        # new account type, role and name. Active accounts stay protected.
+        if existing.status != "pending" or existing.password_hash:
+            kind = "administrator" if getattr(existing, "user_type", "customer") == "admin" else "customer"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An account with that email already exists as a {kind}.",
+            )
+        user = existing
+        user.name = payload.name.strip()
+        user.email = email
+        user.user_type = "admin" if payload.account_type == "admin" else "customer"
+        user.status = "pending"
+        user.email_verified_at = None
+        user.password_hash = None
+        user.deleted_at = None
+        user.updated_at = utcnow()
+        db.execute(
+            delete(AdminRoleAssignment).where(
+                AdminRoleAssignment.user_id == user.id
+            )
+        )
+    elif existing is not None:
+        # Deleting an account is a soft delete. Re-inviting that email revives
+        # the row so the unique email constraint does not block it forever.
+        user = existing
+        user.name = payload.name.strip()
+        user.email = email
+        user.user_type = "admin" if payload.account_type == "admin" else "customer"
+        user.status = "pending"
+        user.email_verified_at = None
+        user.password_hash = None
+        user.password_changed_at = None
+        user.two_factor_enabled = False
+        user.last_login_at = None
+        user.last_login_ip = None
+        user.deleted_at = None
+        user.updated_at = utcnow()
+        db.execute(
+            delete(AdminRoleAssignment).where(
+                AdminRoleAssignment.user_id == user.id
+            )
+        )
+    else:
+        user = User(
+            public_id=secrets.token_hex(13).upper(),
+            name=payload.name.strip(),
+            email=email,
+            user_type="admin" if payload.account_type == "admin" else "customer",
+            status="pending",
+            two_factor_enabled=False,
+            created_at=utcnow(),
+            updated_at=utcnow(),
+        )
+        db.add(user)
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            if _is_duplicate_email(exc):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An account with that email already exists.",
+                ) from exc
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Could not create the account. Check the server logs.",
+            ) from exc
 
     if role is not None:
         db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
 
-    db.add(
-        UserStorage(
-            user_id=user.id,
-            storage_used_bytes=0,
-            storage_limit_bytes=DEFAULT_STORAGE_LIMIT,
-            document_count=0,
+    if db.get(UserStorage, user.id) is None:
+        db.add(
+            UserStorage(
+                user_id=user.id,
+                storage_used_bytes=0,
+                storage_limit_bytes=DEFAULT_STORAGE_LIMIT,
+                document_count=0,
+            )
         )
-    )
+
+    token = _issue_invite_token(db, user)
     db.commit()
     db.refresh(user)
-    return _hydrate(db, [user])[0]
+    result = _hydrate(db, [user])[0]
+    result.invite_url = _invite_url(user, token, request)
+    return result
 
 
 @router.patch("/{user_id}/status", response_model=AdminUserOut)

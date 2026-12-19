@@ -138,6 +138,7 @@ services:
       SERVICE_DISCOVERY_DOMAIN: ${SERVICE_DISCOVERY_DOMAIN:-}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@docvault.local}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-ChangeMe123!}
+      ADMIN_CONSOLE_URL: ${ADMIN_CONSOLE_URL:-http://localhost:5174}
       JWT_SECRET: ${JWT_SECRET:-dev-insecure-jwt-secret-change-me}
       JWT_ISSUER: ${JWT_ISSUER_ADMIN:-docvault-admin-api}
       ACCESS_TOKEN_TTL_MINUTES: ${ADMIN_ACCESS_TOKEN_TTL_MINUTES:-60}

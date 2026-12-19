@@ -101,6 +101,12 @@ export const adminApi = {
       body: { email, password },
       token: 'login',
     }),
+  acceptInvite: (data) =>
+    request('/api/admin/auth/accept-invite', {
+      method: 'POST',
+      body: data,
+      token: 'invite',
+    }),
   me: () => request('/api/admin/auth/me'),
   logout: () => request('/api/admin/auth/logout', { method: 'POST' }),
   changePassword: (data) =>

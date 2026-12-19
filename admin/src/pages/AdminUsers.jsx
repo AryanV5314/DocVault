@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
   Check,
+  Copy,
   Download,
   Plus,
   RefreshCw,
@@ -57,11 +58,12 @@ export default function AdminUsers() {
   const [page, setPage] = useState(1)
 
   const [inviteOpen, setInviteOpen] = useState(false)
-  const [invite, setInvite] = useState({ name: '', email: '', account_type: 'customer' })
+  const [invite, setInvite] = useState({ name: '', email: '', account_type: 'customer', role_id: '' })
   const [inviteErrors, setInviteErrors] = useState({})
   const [inviteError, setInviteError] = useState('')
   const [inviting, setInviting] = useState(false)
   const [invited, setInvited] = useState(null)
+  const [copied, setCopied] = useState(false)
   const nameInput = useRef(null)
   const [selectedUser, setSelectedUser] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -179,10 +181,18 @@ export default function AdminUsers() {
   }
 
   function openInvite() {
-    setInvite({ name: '', email: '', account_type: 'customer' })
+    const roles = data?.roles ?? []
+    const defaultRole = roles.find((role) => role.name !== 'Super Admin') ?? roles[0]
+    setInvite({
+      name: '',
+      email: '',
+      account_type: 'customer',
+      role_id: defaultRole ? String(defaultRole.id) : '',
+    })
     setInviteErrors({})
     setInviteError('')
     setInvited(null)
+    setCopied(false)
     setInviteOpen(true)
   }
 
@@ -203,7 +213,14 @@ export default function AdminUsers() {
   }
 
   function updateInvite(field, value) {
-    setInvite((current) => ({ ...current, [field]: value }))
+    setInvite((current) => {
+      if (field === 'account_type' && value === 'admin' && !current.role_id) {
+        const roles = data?.roles ?? []
+        const defaultRole = roles.find((role) => role.name !== 'Super Admin') ?? roles[0]
+        return { ...current, account_type: value, role_id: defaultRole ? String(defaultRole.id) : '' }
+      }
+      return { ...current, [field]: value }
+    })
     setInviteErrors((current) => (current[field] ? { ...current, [field]: '' } : current))
   }
 
@@ -221,6 +238,10 @@ export default function AdminUsers() {
     setInviteErrors(problems)
     if (Object.keys(problems).length) return
 
+    if (invite.account_type === 'admin' && !invite.role_id) {
+      setInviteError('Choose a role for this administrator.')
+      return
+    }
     setInviting(true)
     setInviteError('')
     try {
@@ -228,8 +249,10 @@ export default function AdminUsers() {
         name: invite.name.trim(),
         email: invite.email.trim(),
         account_type: invite.account_type,
+        ...(invite.account_type === 'admin' ? { role_id: Number(invite.role_id) } : {}),
       })
       setInvited(created)
+      setCopied(false)
       setInviteError('')
       if (page === 1) load()
       else setPage(1)
@@ -505,6 +528,8 @@ export default function AdminUsers() {
                   <div><dt>Job title</dt><dd>{selectedUser.job_title || '—'}</dd></div>
                   <div><dt>Last active</dt><dd>{relativeTime(selectedUser.last_login_at)}</dd></div>
                   <div><dt>Joined</dt><dd>{formatDate(selectedUser.created_at)}</dd></div>
+                  <div><dt>Account type</dt><dd>{selectedUser.account_type === 'admin' ? 'Administrator' : 'Customer'}</dd></div>
+                  <div><dt>Admin role</dt><dd>{selectedUser.role_name || '—'}</dd></div>
                   <div><dt>Account ID</dt><dd>#{selectedUser.id}</dd></div>
                 </dl>
               </div>
@@ -567,14 +592,24 @@ export default function AdminUsers() {
                   </span>
                   <h3>{invited.name} has been added</h3>
                   <p>
-                    The account is now in MySQL with a pending status, so it appears under
-                    Pending invites until {invited.email} is verified.
+                    The account is pending until {invited.email} opens the setup link below
+                    and sets a password.
                   </p>
                   <dl className="admin-detail-grid">
                     <div>
                       <dt>Email</dt>
                       <dd>{invited.email}</dd>
                     </div>
+                    <div>
+                      <dt>Account type</dt>
+                      <dd>{invited.account_type === 'admin' ? 'Administrator' : 'Customer'}</dd>
+                    </div>
+                    {invited.account_type === 'admin' && (
+                      <div>
+                        <dt>Admin role</dt>
+                        <dd>{invited.role_name || '—'}</dd>
+                      </div>
+                    )}
                     <div>
                       <dt>Status</dt>
                       <dd>
@@ -598,9 +633,31 @@ export default function AdminUsers() {
                       <dd>{formatDate(invited.created_at)}</dd>
                     </div>
                   </dl>
+                  {invited.invite_url && (
+                    <div className="content-field">
+                      <span>Password setup link</span>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input readOnly value={invited.invite_url} onFocus={(event) => event.target.select()} />
+                        <button
+                          type="button"
+                          className="btn btn-white"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(invited.invite_url)
+                              setCopied(true)
+                            } catch {
+                              setCopied(false)
+                            }
+                          }}
+                        >
+                          {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                  )}
                   <p className="content-hint">
-                    No email is sent automatically — share the sign-in link with this person and
-                    ask them to verify the address.
+                    No email is sent automatically — share this link with the person. The link
+                    expires in 7 days and works once.
                   </p>
                 </div>
                 <div className="content-editor-foot">
@@ -696,6 +753,21 @@ export default function AdminUsers() {
                           : 'Signs in on the main site only. No admin access.'}
                       </small>
                     </label>
+                    {invite.account_type === 'admin' && (
+                      <label className="content-field">
+                        <span>Administrator role</span>
+                        <select
+                          value={invite.role_id}
+                          onChange={(event) => updateInvite('role_id', event.target.value)}
+                        >
+                          <option value="" disabled>Choose a role</option>
+                          {(data?.roles ?? []).map((role) => (
+                            <option key={role.id} value={role.id}>{role.name}</option>
+                          ))}
+                        </select>
+                        <small>This role decides which admin console sections the account can open.</small>
+                      </label>
+                    )}
                   </div>
                   <ul className="invite-facts">
                     <li>
@@ -704,12 +776,12 @@ export default function AdminUsers() {
                       with 30 GB of storage.
                     </li>
                     <li>
-                      <span className="invite-fact-dot" /> Can sign in only after the email
-                      address is verified.
+                      <span className="invite-fact-dot" /> Can sign in only after setting a
+                      password through the setup link.
                     </li>
                     <li>
                       <span className="invite-fact-dot" /> Invitations are not emailed
-                      automatically — share access directly.
+                      automatically — copy the setup link and share it directly.
                     </li>
                   </ul>
                   {inviteError && (

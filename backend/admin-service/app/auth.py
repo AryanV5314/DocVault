@@ -25,11 +25,13 @@ from shared.models import (
     AdminRoleAssignment,
     AdminRolePermission,
     LoginAttempt,
+    PasswordResetToken,
     Session as UserSession,
     User,
 )
 from shared.ratelimit import hit_all
 from shared.schemas import (
+    AdminAcceptInviteIn,
     AdminLoginIn,
     AdminLoginOut,
     AdminPasswordChangeIn,
@@ -393,6 +395,63 @@ def login(
         expires_at=session_row.expires_at,
         admin=_profile(db, context),
     )
+
+
+@router.post("/accept-invite")
+def accept_invite(
+    payload: AdminAcceptInviteIn,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict[str, bool]:
+    """Set the first password for an invited administrator and activate it."""
+
+    problems = password_policy_errors(payload.password)
+    if problems:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail=" ".join(problems)
+        )
+
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="This invitation link is invalid or has expired. Ask an administrator for a new invite.",
+    )
+    record = db.scalar(
+        select(PasswordResetToken).where(
+            PasswordResetToken.token_hash == hash_token(payload.token)
+        )
+    )
+    if record is None or record.used_at is not None or record.expires_at < utcnow():
+        raise invalid
+
+    user = db.scalar(
+        select(User).where(User.id == record.user_id, User.deleted_at.is_(None))
+    )
+    if (
+        user is None
+        or getattr(user, "user_type", "customer") != "admin"
+        or user.status != "pending"
+    ):
+        raise invalid
+
+    now = utcnow()
+    user.password_hash = hash_password(payload.password)
+    user.password_changed_at = now
+    user.status = "active"
+    user.email_verified_at = user.email_verified_at or now
+    user.updated_at = now
+    record.used_at = now
+    _audit(
+        db,
+        "admin.invite_accepted",
+        "success",
+        int(user.id),
+        request=request,
+        target_type="user",
+        target_id=str(user.public_id) if user.public_id else int(user.id),
+        target_label=user.name,
+    )
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/me", response_model=AdminProfileOut)

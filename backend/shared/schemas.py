@@ -221,6 +221,9 @@ class AdminUserOut(BaseModel):
     email_verified: bool
     two_factor_enabled: bool
     account_type: str = "customer"
+    role_id: int | None = None
+    role_name: str | None = None
+    invite_url: str | None = None
     last_login_at: datetime | None = None
     created_at: datetime | None = None
 
@@ -236,6 +239,7 @@ class AdminUserList(BaseModel):
     page_size: int
     counts: dict[str, int]
     plans: list[PlanOption]
+    roles: list[AdminRoleOut] = Field(default_factory=list)
 
 
 class UserInviteIn(BaseModel):
@@ -406,6 +410,11 @@ class AdminLoginOut(BaseModel):
 class AdminPasswordChangeIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=12, max_length=200)
+
+
+class AdminAcceptInviteIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=1, max_length=200)
 
 
 class AdminRolePermissionIn(BaseModel):

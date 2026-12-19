@@ -142,6 +142,7 @@ class Settings:
 
     # --- product links ----------------------------------------------------
     frontend_base_url: str = os.getenv("FRONTEND_BASE_URL", "http://localhost:8080")
+    admin_console_url: str = os.getenv("ADMIN_CONSOLE_URL", "http://localhost:5174")
     support_email: str = os.getenv("SUPPORT_EMAIL", "support@docvault.app")
 
     # --- request throttling -----------------------------------------------

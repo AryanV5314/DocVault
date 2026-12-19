@@ -758,16 +758,22 @@ def reset_password(
             detail="This reset link is invalid or has expired. Request a new one.",
         )
 
-    if verify_password(payload.password, user.password_hash):
+    if user.password_hash and verify_password(payload.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Choose a password you have not used before.",
         )
 
     now = utcnow()
+    invited = user.status == "pending" and not user.password_hash
     user.password_hash = hash_password(payload.password)
     user.password_changed_at = now
     user.updated_at = now
+    if invited:
+        # An administrator-created customer invite has no password yet. Setting
+        # the first password through the invite link activates the account.
+        user.status = "active"
+        user.email_verified_at = user.email_verified_at or now
     record.used_at = now
 
     # Every existing session dies with a password reset.

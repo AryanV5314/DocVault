@@ -109,6 +109,7 @@ locals {
       # one hop.
       TRUSTED_PROXY_HOPS       = "1"
       ADMIN_EMAIL              = var.admin_email
+      ADMIN_CONSOLE_URL        = var.admin_console_url
       JWT_ISSUER               = "docvault-admin-api"
       SESSION_COOKIE_NAME      = "dv_admin_session"
       SERVICE_DISCOVERY_DOMAIN = var.namespace

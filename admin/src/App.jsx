@@ -6,6 +6,7 @@ import { ThemeProvider } from './lib/theme'
 import Toast from './components/Toast'
 import Admin from './pages/Admin'
 import AdminLogin from './pages/AdminLogin'
+import AdminAcceptInvite from './pages/AdminAcceptInvite'
 import AdminContent from './pages/AdminContent'
 import AdminUsers from './pages/AdminUsers'
 import AdminContact from './pages/AdminContact'
@@ -88,6 +89,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<Navigate to="/admin" replace />} />
             <Route path="/admin/login" element={<AdminLogin />} />
+            <Route path="/admin/accept-invite" element={<AdminAcceptInvite />} />
             <Route path="/admin" element={<Protected permission="overview.view"><Admin /></Protected>} />
             <Route path="/admin/content" element={<Protected permission="content.manage"><AdminContent /></Protected>} />
             <Route path="/admin/users" element={<Protected permission="users.manage"><AdminUsers /></Protected>} />

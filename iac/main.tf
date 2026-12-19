@@ -284,6 +284,7 @@ module "ecs" {
   app_url       = local.app_url
   support_email = local.support_email
   admin_email   = var.admin_email
+  admin_console_url = local.admin_ingress_enabled ? "https://admin.${var.admin_ingress_domain}" : local.app_url
   ses_from      = local.ses_from
 
   documents_bucket           = module.s3.documents_bucket
