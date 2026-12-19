@@ -65,7 +65,7 @@ variable "availability_zones" {
 # --- data tier
 variable "aurora_engine_version" {
   type        = string
-  default     = "8.0.mysql_aurora.3.08.2"
+  default     = "8.0.mysql_aurora.3.14.0"
   description = "Check: aws rds describe-db-engine-versions --engine aurora-mysql --query 'DBEngineVersions[].EngineVersion'"
 }
 variable "db_instance_class" {
