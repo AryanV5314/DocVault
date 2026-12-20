@@ -25,7 +25,6 @@ from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import (
-    AdminRoleAssignment,
     AuditEvent,
     AuthOtp,
     ContactMessage,
@@ -40,6 +39,7 @@ from shared.models import (
     Notification,
     NotificationPreference,
     PasswordResetToken,
+    PendingRegistration,
     Session as UserSession,
     SharedLink,
     Subscription,
@@ -297,9 +297,6 @@ def delete_account(
         # audit_events.user_id would otherwise reject the insert once the last
         # statement below has removed the account.
         db.flush()
-        db.execute(
-            delete(AdminRoleAssignment).where(AdminRoleAssignment.user_id == uid)
-        )
         db.execute(delete(UserOnboarding).where(UserOnboarding.user_id == uid))
         db.execute(
             delete(UserSecuritySettings).where(UserSecuritySettings.user_id == uid)
@@ -320,6 +317,11 @@ def delete_account(
         if email:
             db.execute(delete(AuthOtp).where(AuthOtp.email == email))
             db.execute(delete(LoginAttempt).where(LoginAttempt.email == email))
+            db.execute(
+                delete(PendingRegistration).where(
+                    PendingRegistration.email == email
+                )
+            )
         db.execute(delete(User).where(User.id == uid))
         db.commit()
     except Exception as exc:

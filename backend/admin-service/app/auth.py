@@ -1,9 +1,11 @@
 """Admin authentication and section authorization.
 
-The admin console signs in with a regular DocVault account that has an
-administrator role. Tokens are bearer tokens backed by the shared ``sessions``
-table. The legacy ADMIN_API_KEY remains a break-glass credential for internal
-automation, but the browser console always uses a real admin login.
+The admin console signs in with an account from the dedicated ``admin_users``
+table that has an administrator role. Administrator accounts are separate from
+client accounts in ``users``: they have their own sessions, password setup
+tokens and recovery flow. The legacy ADMIN_API_KEY remains a break-glass
+credential for internal automation, but the browser console always uses a real
+admin login.
 """
 
 from __future__ import annotations
@@ -21,13 +23,13 @@ from shared.audit import client_ip, log_audit, user_agent
 from shared.config import settings
 from shared.database import get_db
 from shared.models import (
+    AdminPasswordResetToken,
     AdminRole,
     AdminRoleAssignment,
     AdminRolePermission,
+    AdminSession,
+    AdminUser,
     LoginAttempt,
-    PasswordResetToken,
-    Session as UserSession,
-    User,
 )
 from shared.ratelimit import hit_all
 from shared.schemas import (
@@ -56,8 +58,8 @@ router = APIRouter(prefix="/api/admin/auth", tags=["admin-auth"])
 
 @dataclass
 class AdminContext:
-    user: User | None
-    session: UserSession | None
+    user: AdminUser | None
+    session: AdminSession | None
     role: AdminRole | None
     permissions: frozenset[str]
     via_api_key: bool = False
@@ -132,17 +134,12 @@ def _role_permissions(db: Session, role: AdminRole | None) -> frozenset[str]:
     )
 
 
-def _admin_identity(db: Session, user: User, session: UserSession | None = None) -> AdminContext:
+def _admin_identity(db: Session, user: AdminUser, session: AdminSession | None = None) -> AdminContext:
     assignment, role = db.execute(
         select(AdminRoleAssignment, AdminRole)
         .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
-        .where(AdminRoleAssignment.user_id == user.id)
+        .where(AdminRoleAssignment.admin_user_id == user.id)
     ).first() or (None, None)
-    if getattr(user, "user_type", "customer") != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This account is not a platform administrator.",
-        )
     if assignment is None or role is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -212,9 +209,9 @@ def get_admin_context(
         )
 
     session_row = db.scalar(
-        select(UserSession).where(
-            UserSession.id == int(payload.get("sid", 0)),
-            UserSession.session_token_hash == hash_token(supplied),
+        select(AdminSession).where(
+            AdminSession.id == int(payload.get("sid", 0)),
+            AdminSession.session_token_hash == hash_token(supplied),
         )
     )
     if (
@@ -229,20 +226,15 @@ def get_admin_context(
         )
 
     user = db.scalar(
-        select(User).where(
-            User.id == int(payload["sub"]),
-            User.deleted_at.is_(None),
+        select(AdminUser).where(
+            AdminUser.id == int(payload["sub"]),
+            AdminUser.deleted_at.is_(None),
         )
     )
     if user is None or user.status != "active":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This administrator account is not active.",
-        )
-    if getattr(user, "user_type", "customer") != "admin":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="This account is not a platform administrator.",
         )
 
     session_row.last_seen_at = utcnow()
@@ -309,14 +301,13 @@ def login(
             detail="Too many failed sign-in attempts. Try again later.",
         )
     user = db.scalar(
-        select(User).where(
-            User.email == email,
-            User.deleted_at.is_(None),
+        select(AdminUser).where(
+            AdminUser.email == email,
+            AdminUser.deleted_at.is_(None),
         )
     )
     if (
         user is None
-        or getattr(user, "user_type", "customer") != "admin"
         or user.status != "active"
         or not verify_password(payload.password, user.password_hash)
     ):
@@ -354,8 +345,8 @@ def login(
     token = create_access_token(int(user.id), 0)
     # create_access_token needs a real session id in its payload, so create the
     # row first with a unique placeholder hash and then replace the token/hash.
-    session_row = UserSession(
-        user_id=int(user.id),
+    session_row = AdminSession(
+        admin_user_id=int(user.id),
         session_token_hash=hash_token(f"{token}:{secrets.token_hex(8)}"),
         device_name="Admin console",
         browser=request.headers.get("user-agent", "")[:100] or None,
@@ -416,21 +407,19 @@ def accept_invite(
         detail="This invitation link is invalid or has expired. Ask an administrator for a new invite.",
     )
     record = db.scalar(
-        select(PasswordResetToken).where(
-            PasswordResetToken.token_hash == hash_token(payload.token)
+        select(AdminPasswordResetToken).where(
+            AdminPasswordResetToken.token_hash == hash_token(payload.token)
         )
     )
     if record is None or record.used_at is not None or record.expires_at < utcnow():
         raise invalid
 
     user = db.scalar(
-        select(User).where(User.id == record.user_id, User.deleted_at.is_(None))
+        select(AdminUser).where(
+            AdminUser.id == record.admin_user_id, AdminUser.deleted_at.is_(None)
+        )
     )
-    if (
-        user is None
-        or getattr(user, "user_type", "customer") != "admin"
-        or user.status != "pending"
-    ):
+    if user is None or user.status != "pending":
         raise invalid
 
     now = utcnow()
@@ -446,7 +435,7 @@ def accept_invite(
         "success",
         int(user.id),
         request=request,
-        target_type="user",
+        target_type="admin_user",
         target_id=str(user.public_id) if user.public_id else int(user.id),
         target_label=user.name,
     )

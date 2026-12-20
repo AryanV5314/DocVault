@@ -971,38 +971,53 @@
 .recovery-steps {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   margin: 18px 0;
 }
 
 .recovery-step {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   align-items: flex-start;
 }
 
 .recovery-step-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #f4f1ea;
-  color: var(--ink);
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(255, 138, 107, 0.14);
+  border: 1px solid rgba(255, 138, 107, 0.38);
+  color: var(--accent-light);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
+  line-height: 0;
 }
 
-.recovery-step strong {
+.recovery-step-icon svg {
+  display: block;
+  flex: none;
+  stroke-width: 1.8;
+}
+
+.recovery-step > div {
+  min-width: 0;
+  padding-top: 1px;
+}
+
+.recovery-step > div strong {
   display: block;
   font-size: 12px;
-  color: var(--ink);
+  font-weight: 600;
+  color: #f2f5f3;
+  letter-spacing: 0.01em;
 }
 
-.recovery-step span {
+.recovery-step > div span {
   display: block;
   font-size: 11px;
-  color: var(--muted);
-  line-height: 1.5;
-  margin-top: 2px;
+  color: #9aa3a0;
+  line-height: 1.55;
+  margin-top: 3px;
 }

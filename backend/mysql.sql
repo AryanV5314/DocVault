@@ -25,7 +25,6 @@ CREATE TABLE users (
   public_id CHAR(26) NOT NULL UNIQUE,
   name VARCHAR(150) NOT NULL,
   email VARCHAR(190) NOT NULL UNIQUE,
-  user_type ENUM('customer','admin') NOT NULL DEFAULT 'customer',
   phone VARCHAR(40) NULL,
   display_name VARCHAR(150) NULL,
   company VARCHAR(150) NULL,
@@ -34,6 +33,7 @@ CREATE TABLE users (
   password_hash VARCHAR(255) NULL,
   password_changed_at DATETIME NULL,
   status ENUM('active','pending','suspended','deleted') NOT NULL DEFAULT 'active',
+  email_verified BOOLEAN NOT NULL DEFAULT FALSE,
   email_verified_at DATETIME NULL,
   two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
   last_login_at DATETIME NULL,
@@ -42,7 +42,6 @@ CREATE TABLE users (
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   deleted_at DATETIME NULL,
   INDEX idx_users_status (status),
-  INDEX idx_users_type (user_type),
   INDEX idx_users_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -187,6 +186,18 @@ CREATE TABLE auth_otps (
   INDEX idx_auth_otp_expiry (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE pending_registrations (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  phone VARCHAR(40) NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_pending_reg_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE auth_captchas (
   id VARCHAR(40) NOT NULL PRIMARY KEY,
   answer_hash CHAR(64) NOT NULL,
@@ -217,7 +228,6 @@ CREATE TABLE audit_events (
   ip VARCHAR(64) NULL,
   user_agent VARCHAR(255) NULL,
   metadata TEXT NULL,
-  CONSTRAINT fk_audit_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_audit_user_time (user_id, occurred_at),
   INDEX idx_audit_action_time (action, occurred_at),
   INDEX idx_audit_outcome_time (outcome, occurred_at),
@@ -498,6 +508,59 @@ CREATE TABLE invoices (
 -- Platform administration
 -- ---------------------------------------------------------------------------
 
+-- Platform administrators live in their own table. Client accounts in `users`
+-- and administrator accounts in `admin_users` never share a login, password
+-- recovery or registration flow, even when both use the same email address.
+CREATE TABLE admin_users (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  public_id CHAR(26) NOT NULL UNIQUE,
+  name VARCHAR(150) NOT NULL,
+  email VARCHAR(190) NOT NULL UNIQUE,
+  phone VARCHAR(40) NULL,
+  avatar_url VARCHAR(500) NULL,
+  password_hash VARCHAR(255) NULL,
+  password_changed_at DATETIME NULL,
+  status ENUM('active','pending','suspended','deleted') NOT NULL DEFAULT 'active',
+  email_verified_at DATETIME NULL,
+  two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+  last_login_at DATETIME NULL,
+  last_login_ip VARCHAR(45) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  INDEX idx_admin_users_status (status),
+  INDEX idx_admin_users_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_sessions (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  admin_user_id BIGINT UNSIGNED NOT NULL,
+  session_token_hash CHAR(64) NOT NULL UNIQUE,
+  device_name VARCHAR(150) NULL,
+  browser VARCHAR(100) NULL,
+  platform VARCHAR(100) NULL,
+  ip_address VARCHAR(45) NULL,
+  location VARCHAR(150) NULL,
+  last_seen_at DATETIME NULL,
+  expires_at DATETIME NOT NULL,
+  revoked_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_admin_sessions_user FOREIGN KEY (admin_user_id) REFERENCES admin_users(id) ON DELETE CASCADE,
+  INDEX idx_admin_sessions_user (admin_user_id),
+  INDEX idx_admin_sessions_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE admin_password_reset_tokens (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  admin_user_id BIGINT UNSIGNED NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_admin_reset_user FOREIGN KEY (admin_user_id) REFERENCES admin_users(id) ON DELETE CASCADE,
+  INDEX idx_admin_reset_user (admin_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE admin_roles (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(100) NOT NULL UNIQUE,
@@ -506,10 +569,10 @@ CREATE TABLE admin_roles (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE admin_role_assignments (
-  user_id BIGINT UNSIGNED NOT NULL,
+  admin_user_id BIGINT UNSIGNED NOT NULL,
   role_id BIGINT UNSIGNED NOT NULL,
-  PRIMARY KEY (user_id, role_id),
-  CONSTRAINT fk_admin_assignment_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (admin_user_id, role_id),
+  CONSTRAINT fk_admin_assignment_user FOREIGN KEY (admin_user_id) REFERENCES admin_users(id) ON DELETE CASCADE,
   CONSTRAINT fk_admin_assignment_role FOREIGN KEY (role_id) REFERENCES admin_roles(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

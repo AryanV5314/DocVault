@@ -178,7 +178,9 @@ class UserOut(BaseModel):
             company=user.company,
             job_title=user.job_title,
             avatar_url=user.avatar_url,
-            email_verified=user.email_verified_at is not None,
+            email_verified=bool(
+                user.email_verified or user.email_verified_at is not None
+            ),
             two_factor_enabled=bool(user.two_factor_enabled),
             password_changed_at=user.password_changed_at,
             last_login_at=user.last_login_at,

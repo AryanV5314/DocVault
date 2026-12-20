@@ -322,7 +322,9 @@
 }
 
 [data-theme='dark'] .recovery-step-icon {
-  background: var(--s-2);
+  background: rgba(255, 155, 125, 0.14);
+  border-color: rgba(255, 155, 125, 0.38);
+  color: var(--accent-light);
 }
 
 [data-theme='dark'] .auth-field input {

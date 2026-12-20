@@ -307,11 +307,6 @@ def get_auth_context(
     )
     if user is None:
         raise _unauthorized()
-    if getattr(user, "user_type", "customer") != "customer":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator accounts cannot use the main site.",
-        )
     if user.status in {"suspended", "deleted"}:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

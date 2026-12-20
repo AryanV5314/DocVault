@@ -18,6 +18,7 @@ from shared.config import settings
 from shared.database import get_db
 from shared.health import THRESHOLDS, status_from_latency, worst_status
 from shared.models import (
+    AdminUser,
     AdminSetting,
     AuditEvent,
     BackgroundQueue,
@@ -135,6 +136,8 @@ def _audit_filters(
                 AuditEvent.action.ilike(pattern),
                 User.name.ilike(pattern),
                 User.email.ilike(pattern),
+                AdminUser.name.ilike(pattern),
+                AdminUser.email.ilike(pattern),
                 AuditEvent.target_label.ilike(pattern),
                 AuditEvent.target_id.ilike(pattern),
                 AuditEvent.ip.ilike(pattern),
@@ -171,8 +174,14 @@ def _audit_filters(
     return stmt
 
 
-def _audit_event(row: tuple[AuditEvent, User | None]) -> AdminAuditEventOut:
-    event, user = row
+def _audit_event(row: tuple[AuditEvent, User | None, AdminUser | None]) -> AdminAuditEventOut:
+    event, user, admin = row
+    # Admin actions carry an admin_users id; client actions carry a users id.
+    # Both id spaces overlap, so choose the actor table by the action prefix.
+    if admin is not None and (user is None or str(event.action).startswith("admin.")):
+        actor_user = admin
+    else:
+        actor_user = user
     detail = " · ".join(
         part for part in (event.target_label, event.ip) if part
     ) or None
@@ -180,8 +189,8 @@ def _audit_event(row: tuple[AuditEvent, User | None]) -> AdminAuditEventOut:
         id=int(event.id),
         occurred_at=event.occurred_at,
         user_id=int(event.user_id) if event.user_id else None,
-        actor=user.name if user else ("System" if event.user_id is None else f"User {event.user_id}"),
-        actor_email=user.email if user else None,
+        actor=actor_user.name if actor_user else ("System" if event.user_id is None else f"User {event.user_id}"),
+        actor_email=actor_user.email if actor_user else None,
         action=event.action,
         category=_action_category(event.action),
         outcome=event.outcome,
@@ -211,7 +220,11 @@ def list_audit(
     page_size: int = Query(default=25, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> AdminAuditList:
-    base = select(AuditEvent, User).outerjoin(User, User.id == AuditEvent.user_id)
+    base = (
+        select(AuditEvent, User, AdminUser)
+        .outerjoin(User, User.id == AuditEvent.user_id)
+        .outerjoin(AdminUser, AdminUser.id == AuditEvent.user_id)
+    )
     filtered = _audit_filters(
         base,
         q=q,
@@ -228,7 +241,7 @@ def list_audit(
         "occurred_at": AuditEvent.occurred_at,
         "id": AuditEvent.id,
         "action": AuditEvent.action,
-        "actor": User.name,
+        "actor": func.coalesce(AdminUser.name, User.name),
         "outcome": AuditEvent.outcome,
     }
     column = sort_columns[sort_by]
@@ -324,7 +337,9 @@ def export_audit(
         commit=True,
     )
     filtered = _audit_filters(
-        select(AuditEvent, User).outerjoin(User, User.id == AuditEvent.user_id),
+        select(AuditEvent, User, AdminUser)
+        .outerjoin(User, User.id == AuditEvent.user_id)
+        .outerjoin(AdminUser, AdminUser.id == AuditEvent.user_id),
         q=q,
         category=category,
         outcome=outcome or status,
@@ -337,7 +352,7 @@ def export_audit(
         "occurred_at": AuditEvent.occurred_at,
         "id": AuditEvent.id,
         "action": AuditEvent.action,
-        "actor": User.name,
+        "actor": func.coalesce(AdminUser.name, User.name),
         "outcome": AuditEvent.outcome,
     }
     column = sort_columns[sort_by]

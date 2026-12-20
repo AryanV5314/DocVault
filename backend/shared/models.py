@@ -117,7 +117,6 @@ class User(Base):
     public_id = Column(String(26), nullable=False, unique=True)
     name = Column(String(150), nullable=False)
     email = Column(String(190), nullable=False, unique=True)
-    user_type = Column(String(20), nullable=False, default="customer")
     phone = Column(String(40))
     display_name = Column(String(150))
     company = Column(String(150))
@@ -126,6 +125,7 @@ class User(Base):
     password_changed_at = Column(DateTime)
     avatar_url = Column(String(500))
     status = Column(String(20), nullable=False, default="active")
+    email_verified = Column(Boolean, nullable=False, default=False)
     email_verified_at = Column(DateTime)
     two_factor_enabled = Column(Boolean, nullable=False, default=False)
     last_login_at = Column(DateTime)
@@ -552,10 +552,65 @@ class AdminRole(Base):
     is_system = Column(Boolean, nullable=False, default=False)
 
 
+class AdminUser(Base):
+    """Platform administrator account. Separate from client `users` rows."""
+
+    __tablename__ = "admin_users"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    public_id = Column(String(26), nullable=False, unique=True)
+    name = Column(String(150), nullable=False)
+    email = Column(String(190), nullable=False, unique=True)
+    phone = Column(String(40))
+    avatar_url = Column(String(500))
+    password_hash = Column(String(255))
+    password_changed_at = Column(DateTime)
+    status = Column(String(20), nullable=False, default="active")
+    email_verified_at = Column(DateTime)
+    two_factor_enabled = Column(Boolean, nullable=False, default=False)
+    last_login_at = Column(DateTime)
+    last_login_ip = Column(String(45))
+    created_at = Column(DateTime)
+    updated_at = Column(DateTime)
+    deleted_at = Column(DateTime)
+
+
+class AdminSession(Base):
+    """Bearer-token session for one administrator."""
+
+    __tablename__ = "admin_sessions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    admin_user_id = Column(BigInteger, nullable=False)
+    session_token_hash = Column(String(64), nullable=False, unique=True)
+    device_name = Column(String(150))
+    browser = Column(String(100))
+    platform = Column(String(100))
+    ip_address = Column(String(45))
+    location = Column(String(150))
+    last_seen_at = Column(DateTime)
+    expires_at = Column(DateTime, nullable=False)
+    revoked_at = Column(DateTime)
+    created_at = Column(DateTime)
+
+
+class AdminPasswordResetToken(Base):
+    """Invitation / password setup token for one administrator."""
+
+    __tablename__ = "admin_password_reset_tokens"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    admin_user_id = Column(BigInteger, nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True)
+    expires_at = Column(DateTime, nullable=False)
+    used_at = Column(DateTime)
+    created_at = Column(DateTime)
+
+
 class AdminRoleAssignment(Base):
     __tablename__ = "admin_role_assignments"
 
-    user_id = Column(BigInteger, primary_key=True)
+    admin_user_id = Column(BigInteger, primary_key=True)
     role_id = Column(BigInteger, primary_key=True)
 
 
@@ -631,6 +686,27 @@ class AuthOtp(Base):
     created_at = Column(DateTime)
 
     __table_args__ = (Index("idx_auth_otp_email_purpose", "email", "purpose"),)
+
+
+class PendingRegistration(Base):
+    """Unverified sign-up data held until the email OTP is confirmed.
+
+    No row is written to `users` until `verify_otp` succeeds, so an abandoned
+    sign-up never blocks the same email from registering again.
+    """
+
+    __tablename__ = "pending_registrations"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    email = Column(String(190), nullable=False, unique=True)
+    name = Column(String(150), nullable=False)
+    phone = Column(String(40))
+    password_hash = Column(String(255), nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime)
+    updated_at = Column(DateTime)
+
+    __table_args__ = (Index("idx_pending_reg_expiry", "expires_at"),)
 
 
 class AuthCaptcha(Base):

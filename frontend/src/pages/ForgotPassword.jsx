@@ -85,14 +85,14 @@ export default function ForgotPassword() {
             </div>
           </div>
 
-          <p className="reset-note"><ShieldCheck size={13} /> We never say whether an email is registered.</p>
+          <p className="reset-note"><ShieldCheck size={13} /> Only verified accounts can reset a password.</p>
         </div>
       }
     >
       <span className="auth-icon"><KeyRound size={18} strokeWidth={1.6} /></span>
       <h1 className="serif">Forgot your password?</h1>
       <p className="auth-sub">
-        Enter the email you signed up with. If an account exists, we’ll send a link to choose a new password.
+        Enter the verified email you signed up with. We’ll send a link to choose a new password.
       </p>
 
       {error && (

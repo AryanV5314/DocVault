@@ -17,7 +17,7 @@ from shared.models import (
     AdminRole,
     AdminRoleAssignment,
     AdminRolePermission,
-    User,
+    AdminUser,
 )
 from shared.schemas import (
     AccessAdminOut,
@@ -53,9 +53,9 @@ def _audit(db: Session, action: str, context: AdminContext, request: Request | N
     )
 
 
-def _active_user(db: Session, user_id: int) -> User:
+def _active_user(db: Session, user_id: int) -> AdminUser:
     user = db.scalar(
-        select(User).where(User.id == user_id, User.deleted_at.is_(None))
+        select(AdminUser).where(AdminUser.id == user_id, AdminUser.deleted_at.is_(None))
     )
     if user is None:
         raise HTTPException(
@@ -77,7 +77,9 @@ def _role_or_404(db: Session, role_id: int) -> AdminRole:
 
 def _assignment_for(db: Session, user_id: int) -> AdminRoleAssignment | None:
     return db.scalar(
-        select(AdminRoleAssignment).where(AdminRoleAssignment.user_id == user_id)
+        select(AdminRoleAssignment).where(
+            AdminRoleAssignment.admin_user_id == user_id
+        )
     )
 
 
@@ -93,7 +95,7 @@ def _guard_last_super_admin(db: Session, user_id: int) -> None:
         return
     current_role_id = db.scalar(
         select(AdminRoleAssignment.role_id).where(
-            AdminRoleAssignment.user_id == user_id
+            AdminRoleAssignment.admin_user_id == user_id
         )
     )
     if current_role_id != super_role_id:
@@ -104,7 +106,7 @@ def _guard_last_super_admin(db: Session, user_id: int) -> None:
             .select_from(AdminRoleAssignment)
             .where(
                 AdminRoleAssignment.role_id == super_role_id,
-                AdminRoleAssignment.user_id != user_id,
+                AdminRoleAssignment.admin_user_id != user_id,
             )
         )
         or 0
@@ -118,11 +120,11 @@ def _guard_last_super_admin(db: Session, user_id: int) -> None:
 
 def _access_payload(db: Session) -> AdminAccessOut:
     rows = db.execute(
-        select(User, AdminRole)
-        .join(AdminRoleAssignment, AdminRoleAssignment.user_id == User.id)
+        select(AdminUser, AdminRole)
+        .join(AdminRoleAssignment, AdminRoleAssignment.admin_user_id == AdminUser.id)
         .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
-        .where(User.deleted_at.is_(None))
-        .order_by(AdminRole.id.asc(), User.name.asc(), User.id.asc())
+        .where(AdminUser.deleted_at.is_(None))
+        .order_by(AdminRole.id.asc(), AdminUser.name.asc(), AdminUser.id.asc())
     ).all()
 
     admins = [
@@ -177,14 +179,13 @@ def _access_payload(db: Session) -> AdminAccessOut:
             status=user.status,
         )
         for user in db.scalars(
-            select(User)
+            select(AdminUser)
             .where(
-                User.deleted_at.is_(None),
-                User.status.in_(("active", "pending")),
-                User.user_type == "customer",
-                User.id.not_in(select(AdminRoleAssignment.user_id)),
+                AdminUser.deleted_at.is_(None),
+                AdminUser.status.in_(("active", "pending")),
+                AdminUser.id.not_in(select(AdminRoleAssignment.admin_user_id)),
             )
-            .order_by(User.name.asc(), User.id.asc())
+            .order_by(AdminUser.name.asc(), AdminUser.id.asc())
             .limit(100)
         )
     ]
@@ -349,9 +350,7 @@ def assign_admin(
             detail=f"{user.email} is already an administrator.",
         )
 
-    db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
-    # An assigned administrator uses the admin console only, not the main site.
-    user.user_type = "admin"
+    db.add(AdminRoleAssignment(admin_user_id=int(user.id), role_id=int(role.id)))
     _audit(db, "admin.access_assigned", context, request=request)
     db.commit()
     return _access_payload(db)
@@ -397,7 +396,7 @@ def remove_admin(
     assignments = list(
         db.scalars(
             select(AdminRoleAssignment).where(
-                AdminRoleAssignment.user_id == user_id
+                AdminRoleAssignment.admin_user_id == user_id
             )
         )
     )
@@ -411,8 +410,10 @@ def remove_admin(
     for assignment in assignments:
         db.delete(assignment)
     if not user.email.endswith(".local"):
-        # Removing console access returns a regular account to customers.
-        user.user_type = "customer"
+        # Administrator accounts are separate from clients, so removing console
+        # access removes the administrator account (its sessions cascade).
+        db.flush()
+        db.delete(user)
     _audit(db, "admin.access_removed", context, request=request)
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -21,7 +21,6 @@ from shared.cache import status as cache_status
 from shared.config import settings
 from shared.database import engine, get_db
 from shared.schema import ensure_schema as ensure_database_schema
-from shared.schema import ensure_user_type_column
 from shared.throttle import RateLimitMiddleware
 from shared.models import (
     AuthCaptcha,
@@ -32,6 +31,7 @@ from shared.models import (
     Notification,
     NotificationPreference,
     PasswordResetToken,
+    PendingRegistration,
     RateLimit,
     Session as UserSession,
     UserOnboarding,
@@ -49,6 +49,35 @@ from .routers.vault import router as vault_router
 
 logger = logging.getLogger("docvault.user")
 
+
+def _ensure_user_email_verified_column() -> None:
+    """Add `users.email_verified` on older databases and backfill it once."""
+
+    if settings.environment.strip().lower() == "test":
+        return
+    with engine.begin() as connection:
+        has_column = connection.execute(
+            text(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                "WHERE table_schema = DATABASE() AND table_name = 'users' "
+                "AND column_name = 'email_verified'"
+            )
+        ).scalar()
+        if not has_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE users ADD COLUMN email_verified BOOLEAN NOT NULL "
+                    "DEFAULT FALSE AFTER email_verified_at"
+                )
+            )
+        connection.execute(
+            text(
+                "UPDATE users SET email_verified = TRUE "
+                "WHERE email_verified_at IS NOT NULL AND email_verified = FALSE"
+            )
+        )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """Create user-service tables on existing volumes without a migration step.
@@ -62,6 +91,7 @@ async def lifespan(_: FastAPI):
         PasswordResetToken.__table__,
         UserOnboarding.__table__,
         AuthOtp.__table__,
+        PendingRegistration.__table__,
         AuthCaptcha.__table__,
         LoginAttempt.__table__,
         UserSecuritySettings.__table__,
@@ -75,15 +105,15 @@ async def lifespan(_: FastAPI):
         await asyncio.to_thread(ensure_database_schema)
     except Exception:  # pragma: no cover - surfaced through /health
         logger.exception("could not apply the database schema")
-    try:
-        await asyncio.to_thread(ensure_user_type_column)
-    except Exception:  # pragma: no cover - surfaced through /health
-        logger.exception("could not ensure the users.user_type column")
 
     try:
         Base.metadata.create_all(bind=engine, tables=tables)
     except Exception:  # pragma: no cover - surfaced by /health
         logger.exception("could not ensure user-service tables")
+    try:
+        await asyncio.to_thread(_ensure_user_email_verified_column)
+    except Exception:  # pragma: no cover - surfaced by /health
+        logger.exception("could not ensure the users.email_verified column")
     yield
 
 

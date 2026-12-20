@@ -141,31 +141,4 @@ def ensure_schema() -> None:
                 cursor.close()
 
 
-def ensure_user_type_column() -> None:
-    """Add the fixed account type column to an existing `users` table.
-
-    `user_type` is `customer` for every main-site account and `admin` for a
-    platform administrator. The two audiences never share a login path.
-    """
-
-    if settings.environment.strip().lower() == "test":
-        return
-    try:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE users ADD COLUMN user_type "
-                    "ENUM('customer','admin') NOT NULL DEFAULT 'customer' "
-                    "AFTER email"
-                )
-            )
-            connection.execute(
-                text("CREATE INDEX idx_users_type ON users (user_type)")
-            )
-    except Exception as exc:  # noqa: BLE001 - inspected below
-        if _errno(exc) in {1060, 1061}:
-            return
-        raise
-
-
-__all__ = ["ensure_schema", "ensure_user_type_column", "statements"]
+__all__ = ["ensure_schema", "statements"]

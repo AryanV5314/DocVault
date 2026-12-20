@@ -18,8 +18,10 @@ from shared.config import settings
 from shared.database import get_db
 from shared.mailer import invite_email, send_email
 from shared.models import (
+    AdminPasswordResetToken,
     AdminRole,
     AdminRoleAssignment,
+    AdminUser,
     PasswordResetToken,
     Plan,
     Subscription,
@@ -169,18 +171,8 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
     ).all():
         subscriptions.setdefault(int(user_id), (plan_name, plan_code, sub_status))
     # Team workspaces are not part of this release, so no membership rows exist.
+    # This table only holds client accounts; administrators live in admin_users.
     team_counts: dict[int, int] = {}
-    admin_roles: dict[int, tuple[int, str]] = {}
-    for user_id, role_id, role_name in db.execute(
-        select(
-            AdminRoleAssignment.user_id,
-            AdminRole.id,
-            AdminRole.name,
-        )
-        .join(AdminRole, AdminRole.id == AdminRoleAssignment.role_id)
-        .where(AdminRoleAssignment.user_id.in_(user_ids))
-    ).all():
-        admin_roles.setdefault(int(user_id), (int(role_id), str(role_name)))
 
     result: list[AdminUserOut] = []
     for user in users:
@@ -188,7 +180,6 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
         plan_name, plan_code, sub_status = subscriptions.get(
             int(user.id), ("Free", "free", None)
         )
-        role_id, role_name = admin_roles.get(int(user.id), (None, None))
         result.append(
             AdminUserOut(
                 id=int(user.id),
@@ -205,16 +196,51 @@ def _hydrate(db: Session, users: list[User]) -> list[AdminUserOut]:
                 storage_limit_bytes=int(storage.storage_limit_bytes) if storage else 0,
                 document_count=int(storage.document_count) if storage else 0,
                 team_count=team_counts.get(int(user.id), 0),
-                email_verified=user.email_verified_at is not None,
+                email_verified=bool(
+                    user.email_verified or user.email_verified_at is not None
+                ),
                 two_factor_enabled=bool(user.two_factor_enabled),
-                account_type=getattr(user, "user_type", "customer"),
-                role_id=role_id,
-                role_name=role_name,
+                account_type="customer",
                 last_login_at=user.last_login_at,
                 created_at=user.created_at,
             )
         )
     return result
+
+
+def _admin_out(db: Session, admin: AdminUser, role: AdminRole | None = None) -> AdminUserOut:
+    """Serialize an administrator row for the shared invite response shape."""
+
+    if role is None:
+        role = db.scalar(
+            select(AdminRole)
+            .join(
+                AdminRoleAssignment,
+                AdminRoleAssignment.role_id == AdminRole.id,
+            )
+            .where(AdminRoleAssignment.admin_user_id == admin.id)
+        )
+    return AdminUserOut(
+        id=int(admin.id),
+        name=admin.name,
+        email=admin.email,
+        phone=admin.phone,
+        status=admin.status,
+        plan="Free",
+        plan_key="free",
+        subscription_status=None,
+        storage_used_bytes=0,
+        storage_limit_bytes=0,
+        document_count=0,
+        team_count=0,
+        email_verified=admin.email_verified_at is not None,
+        two_factor_enabled=bool(admin.two_factor_enabled),
+        account_type="admin",
+        role_id=int(role.id) if role is not None else None,
+        role_name=role.name if role is not None else None,
+        last_login_at=admin.last_login_at,
+        created_at=admin.created_at,
+    )
 
 
 def _ordered_users(
@@ -381,17 +407,19 @@ def _is_duplicate_email(exc: IntegrityError) -> bool:
     return "duplicate entry" in message and "email" in message
 
 
-def _invite_url(user: User, token: str, request: Request | None = None) -> str:
-    if getattr(user, "user_type", "customer") == "admin":
-        base = settings.admin_console_url.rstrip("/")
-        # If ADMIN_CONSOLE_URL was not set on the server, use the admin console
-        # origin that served this request (admin-web forwards the Host header).
-        if request is not None and ("localhost" in base or "127.0.0.1" in base):
-            host = request.headers.get("host") or request.url.netloc
-            proto = request.headers.get("x-forwarded-proto") or request.url.scheme
-            if host and "localhost" not in host and "127.0.0.1" not in host:
-                base = f"{proto}://{host}"
-        return f"{base}/admin/accept-invite?token={token}"
+def _admin_invite_url(token: str, request: Request | None = None) -> str:
+    base = settings.admin_console_url.rstrip("/")
+    # If ADMIN_CONSOLE_URL was not set on the server, use the admin console
+    # origin that served this request (admin-web forwards the Host header).
+    if request is not None and ("localhost" in base or "127.0.0.1" in base):
+        host = request.headers.get("host") or request.url.netloc
+        proto = request.headers.get("x-forwarded-proto") or request.url.scheme
+        if host and "localhost" not in host and "127.0.0.1" not in host:
+            base = f"{proto}://{host}"
+    return f"{base}/admin/accept-invite?token={token}"
+
+
+def _customer_invite_url(token: str) -> str:
     base = settings.frontend_base_url.rstrip("/")
     return f"{base}/reset-password?token={token}"
 
@@ -416,6 +444,132 @@ def _issue_invite_token(db: Session, user: User) -> str:
     return token
 
 
+def _issue_admin_invite_token(db: Session, admin: AdminUser) -> str:
+    token = secrets.token_urlsafe(32)
+    now = utcnow()
+    db.execute(
+        delete(AdminPasswordResetToken).where(
+            AdminPasswordResetToken.admin_user_id == admin.id,
+            AdminPasswordResetToken.used_at.is_(None),
+        )
+    )
+    db.add(
+        AdminPasswordResetToken(
+            admin_user_id=int(admin.id),
+            token_hash=hash_token(token),
+            expires_at=now + timedelta(days=7),
+            created_at=now,
+        )
+    )
+    return token
+
+
+def _invite_duplicate_error(db: Session) -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail="An account with that email already exists.",
+    )
+
+
+def _invite_admin(
+    db: Session, payload: UserInviteIn, request: Request, email: str, role: AdminRole
+) -> AdminUserOut:
+    """Create or re-invite a platform administrator in `admin_users`."""
+
+    # One email can belong to only one side: an existing client account in
+    # `users` blocks administrator invites, and vice versa.
+    client = db.scalar(
+        select(User)
+        .where(func.lower(User.email) == email, User.deleted_at.is_(None))
+        .order_by(User.id.asc())
+    )
+    if client is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This email already has a client account. Use a different email for an administrator.",
+        )
+
+    existing = db.scalar(
+        select(AdminUser)
+        .where(func.lower(AdminUser.email) == email)
+        .order_by(AdminUser.id.asc())
+    )
+    now = utcnow()
+    if existing is not None and existing.deleted_at is None:
+        if existing.status != "pending" or existing.password_hash:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with that email already exists as an administrator.",
+            )
+        admin = existing
+        admin.name = payload.name.strip()
+        admin.email = email
+        admin.status = "pending"
+        admin.email_verified_at = None
+        admin.password_hash = None
+        admin.password_changed_at = None
+        admin.deleted_at = None
+        admin.updated_at = now
+    elif existing is not None:
+        # Soft-deleted administrator re-invited: revive the row.
+        admin = existing
+        admin.name = payload.name.strip()
+        admin.email = email
+        admin.status = "pending"
+        admin.email_verified_at = None
+        admin.password_hash = None
+        admin.password_changed_at = None
+        admin.two_factor_enabled = False
+        admin.last_login_at = None
+        admin.last_login_ip = None
+        admin.deleted_at = None
+        admin.updated_at = now
+    else:
+        admin = AdminUser(
+            public_id=secrets.token_hex(13).upper(),
+            name=payload.name.strip(),
+            email=email,
+            status="pending",
+            two_factor_enabled=False,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(admin)
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise _invite_duplicate_error(db) from exc
+
+    db.execute(
+        delete(AdminRoleAssignment).where(
+            AdminRoleAssignment.admin_user_id == admin.id
+        )
+    )
+    db.add(AdminRoleAssignment(admin_user_id=int(admin.id), role_id=int(role.id)))
+    token = _issue_admin_invite_token(db, admin)
+    db.commit()
+    db.refresh(admin)
+
+    invite_url = _admin_invite_url(token, request)
+    subject, text, html_body = invite_email(
+        name=admin.name,
+        link=invite_url,
+        account_type="admin",
+        ttl_days=7,
+    )
+    try:
+        email_sent = send_email(
+            to=admin.email, subject=subject, text=text, html=html_body
+        ).sent
+    except Exception:  # pragma: no cover - invite must still succeed
+        email_sent = False
+    result = _admin_out(db, admin, role)
+    result.invite_url = invite_url
+    result.invite_email_sent = email_sent
+    return result
+
+
 @router.post("/invite", response_model=AdminUserOut, status_code=status.HTTP_201_CREATED)
 def invite_user(
     payload: UserInviteIn,
@@ -423,11 +577,7 @@ def invite_user(
     db: Session = Depends(get_db),
 ) -> AdminUserOut:
     email = payload.email.strip().lower()
-    existing = db.scalar(
-        select(User).where(func.lower(User.email) == email).order_by(User.id.asc())
-    )
 
-    role = None
     if payload.account_type == "admin":
         if payload.role_id is not None:
             role = db.get(AdminRole, int(payload.role_id))
@@ -445,43 +595,54 @@ def invite_user(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="No administrator role is available yet. Start the admin service first.",
             )
-    elif email.endswith(".local"):
+        return _invite_admin(db, payload, request, email, role)
+
+    if email.endswith(".local"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="The .local domain is reserved for administrator accounts.",
         )
 
+    admin_owner = db.scalar(
+        select(AdminUser)
+        .where(func.lower(AdminUser.email) == email, AdminUser.deleted_at.is_(None))
+        .order_by(AdminUser.id.asc())
+    )
+    if admin_owner is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This email already has an administrator account. Use a different email for a client.",
+        )
+
+    existing = db.scalar(
+        select(User).where(func.lower(User.email) == email).order_by(User.id.asc())
+    )
+
     if existing is not None and existing.deleted_at is None:
         # A pending invite that was never accepted can be sent again with the
-        # new account type, role and name. Active accounts stay protected.
+        # new name. Active accounts stay protected.
         if existing.status != "pending" or existing.password_hash:
-            kind = "administrator" if getattr(existing, "user_type", "customer") == "admin" else "customer"
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail=f"An account with that email already exists as a {kind}.",
+                detail="An account with that email already exists as a customer.",
             )
         user = existing
         user.name = payload.name.strip()
         user.email = email
-        user.user_type = "admin" if payload.account_type == "admin" else "customer"
         user.status = "pending"
+        user.email_verified = False
         user.email_verified_at = None
         user.password_hash = None
         user.deleted_at = None
         user.updated_at = utcnow()
-        db.execute(
-            delete(AdminRoleAssignment).where(
-                AdminRoleAssignment.user_id == user.id
-            )
-        )
     elif existing is not None:
         # Deleting an account is a soft delete. Re-inviting that email revives
         # the row so the unique email constraint does not block it forever.
         user = existing
         user.name = payload.name.strip()
         user.email = email
-        user.user_type = "admin" if payload.account_type == "admin" else "customer"
         user.status = "pending"
+        user.email_verified = False
         user.email_verified_at = None
         user.password_hash = None
         user.password_changed_at = None
@@ -490,17 +651,11 @@ def invite_user(
         user.last_login_ip = None
         user.deleted_at = None
         user.updated_at = utcnow()
-        db.execute(
-            delete(AdminRoleAssignment).where(
-                AdminRoleAssignment.user_id == user.id
-            )
-        )
     else:
         user = User(
             public_id=secrets.token_hex(13).upper(),
             name=payload.name.strip(),
             email=email,
-            user_type="admin" if payload.account_type == "admin" else "customer",
             status="pending",
             two_factor_enabled=False,
             created_at=utcnow(),
@@ -512,17 +667,11 @@ def invite_user(
         except IntegrityError as exc:
             db.rollback()
             if _is_duplicate_email(exc):
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="An account with that email already exists.",
-                ) from exc
+                raise _invite_duplicate_error(db) from exc
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail="Could not create the account. Check the server logs.",
             ) from exc
-
-    if role is not None:
-        db.add(AdminRoleAssignment(user_id=int(user.id), role_id=int(role.id)))
 
     if db.get(UserStorage, user.id) is None:
         db.add(
@@ -537,11 +686,11 @@ def invite_user(
     token = _issue_invite_token(db, user)
     db.commit()
     db.refresh(user)
-    invite_url = _invite_url(user, token, request)
+    invite_url = _customer_invite_url(token)
     subject, text, html_body = invite_email(
         name=user.name,
         link=invite_url,
-        account_type=getattr(user, "user_type", "customer"),
+        account_type="customer",
         ttl_days=7,
     )
     try:
@@ -572,15 +721,6 @@ def set_user_status(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Account {user_id} was not found.",
         )
-    if payload.status == "suspended" and db.scalar(
-        select(AdminRoleAssignment.user_id).where(
-            AdminRoleAssignment.user_id == user_id
-        )
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Remove this account's administrator access before suspending it.",
-        )
     user.status = payload.status
     user.updated_at = utcnow()
     log_audit(
@@ -600,10 +740,12 @@ def set_user_status(
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_user(user_id: int, db: Session = Depends(get_db)) -> Response:
-    """Soft-delete an account and revoke any administrator role.
+    """Soft-delete a client account.
 
     The row stays in MySQL so storage, billing and audit history remain intact,
     but the account disappears from the console and can no longer sign in.
+    Administrator accounts live in `admin_users` and are managed on the Access
+    page instead.
     """
 
     user = db.scalar(
@@ -617,10 +759,5 @@ def delete_user(user_id: int, db: Session = Depends(get_db)) -> Response:
 
     user.status = "deleted"
     user.deleted_at = datetime.utcnow()
-    db.execute(
-        delete(AdminRoleAssignment).where(
-            AdminRoleAssignment.user_id == user_id
-        )
-    )
     db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

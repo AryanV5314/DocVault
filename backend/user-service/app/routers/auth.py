@@ -43,9 +43,11 @@ from shared.config import settings
 from shared.database import get_db
 from ..mailer import otp_email, reset_link_email, send_email
 from shared.models import (
+    AdminUser,
     AuthOtp,
     LoginAttempt,
     PasswordResetToken,
+    PendingRegistration,
     Session as UserSession,
     User,
     UserStorage,
@@ -300,10 +302,36 @@ def register(
             detail="This email domain is reserved. Use another email address.",
         )
 
+    # Client accounts and administrator accounts must use different emails.
+    admin_owner = db.scalar(
+        select(AdminUser).where(
+            func.lower(AdminUser.email) == payload.email,
+            AdminUser.deleted_at.is_(None),
+        )
+    )
+    if admin_owner is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Try signing in instead.",
+        )
+
     existing = _active_user(db, payload.email)
     if existing is not None:
-        if existing.email_verified_at is None:
-            # Unverified sign-up: resend instead of creating a duplicate.
+        legacy_unverified = (
+            existing.status == "pending"
+            and not existing.email_verified
+            and existing.email_verified_at is None
+            and bool(existing.password_hash)
+        )
+        if legacy_unverified:
+            # Old half-finished sign-up: refresh that row instead of creating
+            # a duplicate. New sign-ups never write to `users` before OTP.
+            now = utcnow()
+            existing.name = payload.name
+            existing.phone = payload.phone
+            existing.password_hash = hash_password(payload.password)
+            existing.password_changed_at = now
+            existing.updated_at = now
             _issue_otp(
                 db, email=payload.email, purpose="signup", background=background
             )
@@ -320,43 +348,41 @@ def register(
         )
 
     now = utcnow()
-    user = User(
-        public_id=secrets.token_hex(13).upper(),
-        name=payload.name,
-        email=payload.email,
-        phone=payload.phone,
-        user_type="customer",
-        password_hash=hash_password(payload.password),
-        password_changed_at=now,
-        status="pending",
-        two_factor_enabled=False,
-        created_at=now,
-        updated_at=now,
+    password_hash = hash_password(payload.password)
+    pending = db.scalar(
+        select(PendingRegistration).where(PendingRegistration.email == payload.email)
     )
-    db.add(user)
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="An account with this email already exists. Try signing in instead.",
-        ) from exc
-
-    db.add(
-        UserStorage(
-            user_id=user.id,
-            storage_used_bytes=0,
-            storage_limit_bytes=DEFAULT_STORAGE_LIMIT,
-            document_count=0,
+    if pending is None:
+        pending = PendingRegistration(
+            email=payload.email,
+            name=payload.name,
+            phone=payload.phone,
+            password_hash=password_hash,
+            expires_at=now + timedelta(seconds=settings.otp_ttl_seconds),
+            created_at=now,
+            updated_at=now,
         )
+        db.add(pending)
+    else:
+        # An abandoned sign-up with the same email is replaced cleanly.
+        pending.name = payload.name
+        pending.phone = payload.phone
+        pending.password_hash = password_hash
+        pending.expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
+        pending.updated_at = now
+    _issue_otp(db, email=payload.email, purpose="signup", background=background)
+    _audit(
+        db,
+        user_id=None,
+        action="auth.register",
+        request=request,
+        target_type="email",
+        target_id=payload.email,
     )
-    _issue_otp(db, email=user.email, purpose="signup", background=background)
-    _audit(db, user_id=int(user.id), action="auth.register")
     db.commit()
 
     return RegisterOut(
-        email=user.email,
+        email=payload.email,
         otp_expires_in=settings.otp_ttl_seconds,
         verification_required=True,
         message="We sent a 6-digit code to your email.",
@@ -385,20 +411,45 @@ def resend_otp(
         )
 
     user = _active_user(db, payload.email)
-    if user is not None and user.status != "suspended":
+    now = utcnow()
+    if payload.purpose == "signup":
+        pending_reg = db.scalar(
+            select(PendingRegistration).where(
+                PendingRegistration.email == payload.email
+            )
+        )
+        legacy_unverified = (
+            user is not None
+            and user.status != "suspended"
+            and not user.email_verified
+            and user.email_verified_at is None
+        )
+        if pending_reg is not None:
+            pending_reg.expires_at = now + timedelta(seconds=settings.otp_ttl_seconds)
+            pending_reg.updated_at = now
+            _issue_otp(
+                db, email=payload.email, purpose="signup", background=background
+            )
+            db.commit()
+        elif legacy_unverified:
+            _issue_otp(
+                db, email=payload.email, purpose="signup", background=background
+            )
+            db.commit()
+    elif user is not None and user.status != "suspended":
         if payload.purpose == "login":
             # Only continue an OTP flow that started with a correct password.
             # Without this check, anyone could request a login code by email
             # and use it as a passwordless sign-in.
-            pending = db.scalar(
+            pending_otp = db.scalar(
                 select(AuthOtp.id).where(
                     AuthOtp.email == payload.email,
                     AuthOtp.purpose == "login",
                     AuthOtp.consumed_at.is_(None),
-                    AuthOtp.expires_at > utcnow(),
+                    AuthOtp.expires_at > now,
                 )
             )
-            if pending is None:
+            if pending_otp is None:
                 db.commit()
                 return MessageOut(
                     message="If that address has a pending code, a new one is on the way."
@@ -436,20 +487,7 @@ def verify_otp(
         detail="That code is not valid or has expired. Request a new one.",
     )
 
-    user = _active_user(db, payload.email)
-    if user is None or user.status == "suspended":
-        raise invalid
-    if user.user_type != "customer":
-        # Administrator accounts use the admin console only.
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator accounts cannot sign in to the main site.",
-        )
-    if payload.purpose == "login" and not user.two_factor_enabled:
-        # A login code only completes a password step for accounts that have
-        # two-factor enabled. It is never a standalone sign-in method.
-        raise invalid
-
+    now = utcnow()
     record = db.scalar(
         select(AuthOtp)
         .where(
@@ -459,23 +497,100 @@ def verify_otp(
         )
         .order_by(AuthOtp.id.desc())
     )
-    if record is None or record.expires_at < utcnow():
+    if record is None or record.expires_at < now:
         raise invalid
     if record.attempts >= settings.otp_max_attempts:
         raise _too_many("Too many incorrect codes. Request a new one.")
 
+    user = _active_user(db, payload.email)
+    if payload.purpose != "signup" and (
+        user is None or user.status == "suspended"
+    ):
+        raise invalid
+    if payload.purpose == "login" and not user.two_factor_enabled:
+        # A login code only completes a password step for accounts that have
+        # two-factor enabled. It is never a standalone sign-in method.
+        raise invalid
+
     if not secrets.compare_digest(record.code_hash, hash_otp(payload.email, payload.code)):
         record.attempts += 1
-        _audit(db, user_id=int(user.id), action="auth.otp_failed", outcome="failed", request=request)
+        _audit(
+            db,
+            user_id=int(user.id) if user is not None else None,
+            action="auth.otp_failed",
+            outcome="failed",
+            request=request,
+        )
         db.commit()
         raise invalid
 
-    record.consumed_at = utcnow()
-    if payload.purpose in {"signup", "email_verification"} and user.email_verified_at is None:
-        user.email_verified_at = utcnow()
-        user.status = "active"
-    user.last_login_at = utcnow()
-    user.updated_at = utcnow()
+    if payload.purpose == "signup":
+        pending = db.scalar(
+            select(PendingRegistration).where(
+                PendingRegistration.email == payload.email
+            )
+        )
+        if pending is not None:
+            if pending.expires_at < now:
+                raise invalid
+            record.consumed_at = now
+            # The first moment a client account exists in `users`: the email
+            # OTP is now verified. An abandoned sign-up never leaves a row.
+            user = User(
+                public_id=secrets.token_hex(13).upper(),
+                name=pending.name,
+                email=pending.email,
+                phone=pending.phone,
+                password_hash=pending.password_hash,
+                password_changed_at=now,
+                status="active",
+                email_verified=True,
+                email_verified_at=now,
+                two_factor_enabled=False,
+                last_login_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            db.add(user)
+            try:
+                db.flush()
+            except IntegrityError as exc:
+                db.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="An account with this email already exists. Try signing in instead.",
+                ) from exc
+            db.add(
+                UserStorage(
+                    user_id=user.id,
+                    storage_used_bytes=0,
+                    storage_limit_bytes=DEFAULT_STORAGE_LIMIT,
+                    document_count=0,
+                )
+            )
+            db.delete(pending)
+        elif (
+            user is not None
+            and user.status != "suspended"
+            and not user.email_verified
+        ):
+            # Legacy half-registered row created by an older version.
+            record.consumed_at = now
+            user.email_verified = True
+            user.email_verified_at = user.email_verified_at or now
+            if user.status == "pending":
+                user.status = "active"
+            user.last_login_at = now
+            user.updated_at = now
+        else:
+            raise invalid
+    elif user is not None:
+        record.consumed_at = now
+        if payload.purpose == "email_verification" and not user.email_verified:
+            user.email_verified = True
+            user.email_verified_at = user.email_verified_at or now
+        user.last_login_at = now
+        user.updated_at = now
 
     _start_session(db, user, request, response, trust_device=False)
     _audit(db, user_id=int(user.id), action="auth.verify_otp", request=request)
@@ -522,10 +637,41 @@ def login(
         )
 
     user = _active_user(db, payload.email)
-    stored_hash = user.password_hash if user else None
+    pending = None
+    if user is None:
+        pending = db.scalar(
+            select(PendingRegistration).where(
+                PendingRegistration.email == payload.email
+            )
+        )
+        if pending is not None and pending.expires_at < utcnow():
+            pending = None
+    stored_hash = (
+        user.password_hash if user else (pending.password_hash if pending else None)
+    )
     # Always run one scrypt verification so response timing does not reveal
     # whether the email exists.
     password_ok = verify_password(payload.password, stored_hash or _DUMMY_HASH)
+
+    if user is None and pending is not None and password_ok:
+        # The sign-up is waiting for its OTP. Send a fresh code so the user
+        # can finish verification; no account row exists yet.
+        _issue_otp(db, email=payload.email, purpose="signup", background=background)
+        _audit(
+            db,
+            user_id=None,
+            action="auth.login_unverified",
+            outcome="denied",
+            request=request,
+        )
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "email_unverified",
+                "message": "Verify your email first. We sent you a new code.",
+            },
+        )
 
     if user is None or not password_ok:
         db.add(
@@ -550,35 +696,13 @@ def login(
             detail="Email or password is incorrect.",
         )
 
-    if user.user_type != "customer":
-        db.add(
-            LoginAttempt(
-                email=payload.email,
-                ip_address=ip,
-                succeeded=False,
-                attempted_at=utcnow(),
-            )
-        )
-        _audit(
-            db,
-            user_id=int(user.id),
-            action="auth.login_failed",
-            outcome="denied",
-            request=request,
-        )
-        db.commit()
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Administrator accounts cannot sign in to the main site.",
-        )
-
     if user.status == "suspended":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account is not active. Contact support.",
         )
 
-    if user.email_verified_at is None:
+    if not user.email_verified or user.email_verified_at is None:
         _issue_otp(db, email=user.email, purpose="signup", background=background)
         _audit(db, user_id=int(user.id), action="auth.login_unverified", outcome="denied")
         db.commit()
@@ -682,13 +806,36 @@ def forgot_password(
             detail="That check did not match. Please try again.",
         )
 
+    user = _active_user(db, payload.email)
+    # Only verified client accounts can reset a password. Administrator
+    # accounts live in `admin_users`, not `users`, so they fail here too.
+    if user is None:
+        pending = db.scalar(
+            select(PendingRegistration).where(PendingRegistration.email == payload.email)
+        )
+        if pending is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This email is not verified yet. Finish signing up and verify your email first.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account exists for this email. Check the address or sign up first.",
+        )
+    if user.status == "suspended":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is suspended. Contact support for help.",
+        )
+    if not user.email_verified or user.email_verified_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This email is not verified yet. Finish signing up and verify your email first.",
+        )
+
     generic = MessageOut(
         message="If an account exists for that email, a reset link is on its way."
     )
-
-    user = _active_user(db, payload.email)
-    if user is None or user.status == "suspended" or user.user_type != "customer":
-        return generic
 
     token = secrets.token_urlsafe(32)
     now = utcnow()
@@ -773,6 +920,7 @@ def reset_password(
         # An administrator-created customer invite has no password yet. Setting
         # the first password through the invite link activates the account.
         user.status = "active"
+        user.email_verified = True
         user.email_verified_at = user.email_verified_at or now
     record.used_at = now
 
